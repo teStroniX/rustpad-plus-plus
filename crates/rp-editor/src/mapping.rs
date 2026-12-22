@@ -2,20 +2,72 @@
 use rp_text::Edit;
 use std::ops::Range;
 
+/// Eklenen metni taşımayan düzenleme; konum kaydırmak için yeterlidir.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EditSpan {
+    /// Düzenleme öncesi koordinatlarda değişen aralık.
+    pub range: Range<usize>,
+    /// Eklenen bayt sayısı.
+    pub inserted: usize,
+    /// Eklenen metin `\n` ile mi bitiyor? Yer imlerinin satırla kayması buna bağlıdır.
+    pub ends_line: bool,
+}
+
+impl From<&Edit> for EditSpan {
+    fn from(e: &Edit) -> Self {
+        Self {
+            range: e.range.clone(),
+            inserted: e.inserted(),
+            ends_line: e.ends_line(),
+        }
+    }
+}
+
+/// Kaydırma için gereken bilgi.
+pub trait Change {
+    fn range(&self) -> &Range<usize>;
+    fn inserted(&self) -> usize;
+    fn ends_line(&self) -> bool;
+}
+
+impl Change for Edit {
+    fn range(&self) -> &Range<usize> {
+        &self.range
+    }
+    fn inserted(&self) -> usize {
+        self.insert.len()
+    }
+    fn ends_line(&self) -> bool {
+        self.insert.last() == Some(&b'\n')
+    }
+}
+
+impl Change for EditSpan {
+    fn range(&self) -> &Range<usize> {
+        &self.range
+    }
+    fn inserted(&self) -> usize {
+        self.inserted
+    }
+    fn ends_line(&self) -> bool {
+        self.ends_line
+    }
+}
+
 /// Eski koordinatları yeniye çevirir. Kurulumu O(düzenleme), sorgusu O(log).
-pub struct Mapper<'a> {
-    edits: &'a [Edit],
+pub struct Mapper<'a, E> {
+    edits: &'a [E],
     /// `cum[i]`: ilk `i` düzenlemenin toplam uzunluk farkı.
     cum: Vec<isize>,
 }
 
-impl<'a> Mapper<'a> {
-    pub fn new(edits: &'a [Edit]) -> Self {
+impl<'a, E: Change> Mapper<'a, E> {
+    pub fn new(edits: &'a [E]) -> Self {
         let mut cum = Vec::with_capacity(edits.len() + 1);
         let mut d = 0;
         cum.push(0);
         for e in edits {
-            d += e.insert.len() as isize - e.range.len() as isize;
+            d += e.inserted() as isize - e.range().len() as isize;
             cum.push(d);
         }
         Self { edits, cum }
@@ -23,20 +75,20 @@ impl<'a> Mapper<'a> {
 
     /// `right`: tam bu konuma yapılan eklemenin sağında kal.
     pub fn map(&self, p: usize, right: bool) -> usize {
-        self.from(self.edits.partition_point(|e| e.range.end < p), p, right)
+        self.from(self.edits.partition_point(|e| e.range().end < p), p, right)
     }
 
     fn from(&self, mut i: usize, p: usize, right: bool) -> usize {
-        while let Some(e) = self.edits.get(i).filter(|e| e.range.start <= p) {
+        while let Some(e) = self.edits.get(i).filter(|e| e.range().start <= p) {
             let at = |x: usize| (x as isize + self.cum[i]) as usize;
-            if e.range.is_empty() {
+            if e.range().is_empty() {
                 if !right {
                     return at(p);
                 }
-            } else if e.range.start == p {
+            } else if e.range().start == p {
                 return at(p);
-            } else if p < e.range.end {
-                return at(e.range.start) + if right { e.insert.len() } else { 0 };
+            } else if p < e.range().end {
+                return at(e.range().start) + if right { e.inserted() } else { 0 };
             }
             i += 1;
         }
@@ -47,7 +99,7 @@ impl<'a> Mapper<'a> {
     pub fn cursor(&self) -> impl FnMut(usize, bool) -> usize + '_ {
         let mut i = 0;
         move |p, right| {
-            while self.edits.get(i).is_some_and(|e| e.range.end < p) {
+            while self.edits.get(i).is_some_and(|e| e.range().end < p) {
                 i += 1;
             }
             self.from(i, p, right)
@@ -55,13 +107,13 @@ impl<'a> Mapper<'a> {
     }
 
     pub fn first(&self) -> usize {
-        self.edits.first().map_or(usize::MAX, |e| e.range.start)
+        self.edits.first().map_or(usize::MAX, |e| e.range().start)
     }
 
     /// `r`'ye değen ilk düzenlemenin başlangıcı.
     pub fn touching(&self, r: &Range<usize>) -> Option<usize> {
-        let i = self.edits.partition_point(|e| e.range.end < r.start);
-        self.edits.get(i).map(|e| e.range.start).filter(|s| *s <= r.end)
+        let i = self.edits.partition_point(|e| e.range().end < r.start);
+        self.edits.get(i).map(|e| e.range().start).filter(|s| *s <= r.end)
     }
 
     /// Yer imleri satırla birlikte kalır: satır başına yazmak itmez, satır eklemek iter.
@@ -69,11 +121,11 @@ impl<'a> Mapper<'a> {
         let from = marks.partition_point(|p| *p < self.first());
         let mut map = self.cursor();
         for p in &mut marks[from..] {
-            let i = self.edits.partition_point(|e| e.range.start < *p);
+            let i = self.edits.partition_point(|e| e.range().start < *p);
             let pushed = self.edits[i..]
                 .iter()
-                .take_while(|e| e.range.start == *p)
-                .any(|e| e.range.is_empty() && e.insert.last() == Some(&b'\n'));
+                .take_while(|e| e.range().start == *p)
+                .any(|e| e.range().is_empty() && e.ends_line());
             *p = map(*p, pushed);
         }
     }

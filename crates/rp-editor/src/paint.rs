@@ -26,6 +26,8 @@ pub struct Painted {
 /// Son çizilen kare; fare isabeti bununla bulunur.
 #[derive(Default)]
 pub struct Frame {
+    /// Çizilen bayt aralıkları: sıralı, ayrık, her biri sınırlı.
+    pub visible: Vec<Range<usize>>,
     pub revision: Option<u64>,
     pub rows: Vec<Painted>,
     pub text_left: f32,

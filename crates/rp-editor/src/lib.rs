@@ -23,6 +23,8 @@ mod widget;
 #[cfg(test)]
 mod ui_tests;
 
+pub use mapping::EditSpan;
+
 use egui::Color32;
 use rp_syntax::{Highlighter, TokenKind};
 use rp_text::{Buffer, Edit, EditError, Eol, Selection};
@@ -86,6 +88,8 @@ pub struct EditorResponse {
     pub focused: bool,
     /// Ctrl+tekerlek; +1 / -1 adım.
     pub zoom_steps: i32,
+    /// Yazma, yapıştırma veya başka bir düzenleme indeks bitmediği için reddedildi.
+    pub rejected: bool,
     /// Metin alanının egui yanıtı (ör. sağ tık menüsü için).
     pub response: Option<egui::Response>,
 }
@@ -222,7 +226,34 @@ impl EditorView {
         self.state.log = on.then(|| self.state.log.take().unwrap_or_default());
     }
     /// Biriken düzenleme adımları, sırayla. Her biri diğer görünümde ayrı `rebase` çağrısı ister.
+    /// Eklenen metinleri kopyalar; yalnızca konumlar gerekiyorsa `take_edit_spans` ucuzdur.
     pub fn take_edits(&mut self) -> Vec<Vec<Edit>> {
-        self.state.log.as_mut().map(std::mem::take).unwrap_or_default()
+        let log = self.state.log.as_mut().map(std::mem::take).unwrap_or_default();
+        log.iter().map(state::Step::edits).collect()
+    }
+    /// `take_edits` gibi, ama metin kopyalamadan. İkisi aynı birikimi boşaltır.
+    pub fn take_edit_spans(&mut self) -> Vec<Vec<EditSpan>> {
+        let log = self.state.log.as_mut().map(std::mem::take).unwrap_or_default();
+        log.into_iter().map(|s| s.spans).collect()
+    }
+    /// `rebase` ile aynı; `take_edit_spans` adımları için.
+    pub fn rebase_spans(&mut self, spans: &[EditSpan]) {
+        self.shift(spans, true);
+        self.state.rebased = true;
+    }
+    /// Son karede çizilen bayt aralığı; ilk kareden önce boştur. Çok uzun satırda yalnız görünen
+    /// sütunları (ve küçük bir payı) kapsar. Ekranda böyle bir satırın altında başka satırlar da
+    /// varsa ilk parçayı verir; tümü için `visible_ranges`.
+    pub fn visible_range(&self) -> Range<usize> {
+        self.visible_ranges().first().cloned().unwrap_or_default()
+    }
+    /// Çizilen tüm bayt aralıkları: sıralı ve ayrık. Çoğu zaman tek öğedir.
+    pub fn visible_ranges(&self) -> &[Range<usize>] {
+        &self.caches.frame.visible
+    }
+    /// Seçim çok büyük olduğu için yapılmayan `Indent`/`Outdent`; uygulama arka planda çalıştırmalıdır.
+    /// `exec` ve `ui` sonrasında sorulur.
+    pub fn take_deferred(&mut self) -> Option<Command> {
+        self.state.deferred.take()
     }
 }

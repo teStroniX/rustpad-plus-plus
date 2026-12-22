@@ -52,6 +52,13 @@ impl RowLayout {
     }
 }
 
+#[cfg(test)]
+impl RowLayout {
+    pub fn color_runs(&self) -> usize {
+        self.key.colors.len()
+    }
+}
+
 #[derive(Clone, PartialEq, Hash)]
 struct Key {
     bytes: Vec<u8>,
@@ -72,6 +79,7 @@ pub struct LayoutCache {
     map: HashMap<u64, Entry>,
     tick: u64,
     metrics: usize,
+    pub builds: usize,
 }
 
 pub struct Request {
@@ -123,6 +131,7 @@ impl LayoutCache {
                 return e.layout.clone();
             }
         }
+        self.builds += 1;
         let layout = Arc::new(Builder::new(ctx, m, &key).build(key));
         self.map.insert(
             h,
