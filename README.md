@@ -1,90 +1,90 @@
 # Rustpad++
 
-Windows için hafif bir metin editörü. Notepad++ alışkanlıklarını korur, çok büyük dosyaları bekletmeden açar. Rust ve egui ile yazılmıştır.
+A lightweight text editor for Windows. It keeps the habits you know from Notepad++ and opens very large files without making you wait. Written in Rust with egui.
 
-## Özellikler
+## Features
 
-- Sekmeler, bölünmüş görünüm, klasör ağacı, komut paleti, koyu/açık tema, Türkçe/İngilizce arayüz
-- Çoklu imleç, sütun seçimi, yer imleri, satır işlemleri, JSON biçimlendirme
-- Regex destekli bul/değiştir ve klasörde arama
-- İki dosyayı yan yana, hizalı ve düzenlenebilir biçimde karşılaştırma (satır numarasının yanında `+` eklenen, `−` silinen, `●` değişen); farkları bir taraftan diğerine aktarma
-- 191 dil seçeneği, minimap, sözcük kaydırma
-- Kodlama algılama ve dönüştürme (UTF-8, UTF-16, Windows-1254 ve diğerleri)
-- Oturum geri yükleme ve kaydedilmemiş metnin yedeklenmesi
+- Tabs, split view, folder tree, command palette, dark/light theme, Turkish and English interface
+- Multiple cursors, column selection, bookmarks, line operations, JSON formatting
+- Find and replace with regex support, and search in folders
+- Side-by-side file comparison: aligned, editable on both sides (`+` added, `−` removed and `●` changed next to the line numbers), with copying of differences from one side to the other
+- 191 language options, minimap, word wrap
+- Encoding detection and conversion (UTF-8, UTF-16, Windows-1254 and others)
+- Session restore and backup of unsaved text
 
-## Derleme
+## Building
 
-Rust (sürüm `rust-toolchain.toml` içinde), Visual Studio C++ derleme araçları ve Windows SDK gerekir.
+You need Rust (version in `rust-toolchain.toml`), the Visual Studio C++ build tools and the Windows SDK.
 
 ```powershell
 cargo build --release -p rp-app
 ```
 
-Çıktı: `target\release\rustpad.exe`. Tek dosyadır, kurulum gerektirmez.
+Output: `target\release\rustpad.exe`. It is a single file and needs no installation.
 
 ```powershell
 cargo test --workspace
 ```
 
-## Kurulum
+## Installation
 
-Uygulamayı `%USERPROFILE%\Apps\Rustpad++` altına kopyalar ve dosyaların sağ tık menüsüne "Rustpad++ ile aç" ekler. Yönetici izni gerekmez. Güncellemek için Rustpad++'ı kapatıp yeniden çalıştırın.
+The script copies the app to `%USERPROFILE%\Apps\Rustpad++` and adds "Rustpad++ ile aç" (Turkish for "Open with Rustpad++") to the context menu of files. It does not need administrator rights. To update, close Rustpad++ and run it again.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 ```
 
-Kaldırmak için sonuna `-Uninstall` ekleyin; ayarlar ve yedekler kalır.
+Add `-Uninstall` to remove it; settings and backups are kept.
 
-## Kullanım
+## Usage
 
-`rustpad.exe [dosya[:satır[:sütun]]] [-n<satır>] [-multiInst]`
+`rustpad.exe [file[:line[:column]]] [-n<line>] [-multiInst]`
 
-Uygulama açıksa dosya mevcut pencerede sekme olarak açılır. `-multiInst` yeni pencere açar.
+If the app is already running, the file opens as a tab in the existing window. `-multiInst` opens a new window.
 
-| Kısayol | İşlem |
+| Shortcut | Action |
 |---|---|
-| Ctrl+Shift+P | Komut paleti (bütün komutlar) |
-| Ctrl+F / Ctrl+H / Ctrl+Shift+F | Bul / değiştir / klasörde ara |
-| F3 / Shift+F3 | Sonraki / önceki eşleşme |
-| Ctrl+G | Satıra git |
-| Ctrl+D / Ctrl+L | Satırı çoğalt / sil |
-| Ctrl+Shift+↑ / ↓ | Satırı taşı |
-| Ctrl+Q | Yorum aç/kapat |
-| Ctrl+Shift+D | Sonraki eşi de seç |
-| Ctrl+Alt+↑ / ↓ | Üste / alta imleç ekle |
-| Alt+sürükle | Sütun seçimi |
-| Ctrl+F7 | Karşılaştırmayı başlat / bitir |
-| F7 / Shift+F7 | Sonraki / önceki fark |
-| F9 / Shift+F9 | Farkı sağa / sola aktar (seçim varsa seçimdeki farkları) |
-| Ctrl+F2 / F2 | Yer imi koy / sonrakine git |
+| Ctrl+Shift+P | Command palette (all commands) |
+| Ctrl+F / Ctrl+H / Ctrl+Shift+F | Find / replace / find in folder |
+| F3 / Shift+F3 | Next / previous match |
+| Ctrl+G | Go to line |
+| Ctrl+D / Ctrl+L | Duplicate / delete line |
+| Ctrl+Shift+↑ / ↓ | Move line |
+| Ctrl+Q | Toggle comment |
+| Ctrl+Shift+D | Also select the next occurrence |
+| Ctrl+Alt+↑ / ↓ | Add a cursor above / below |
+| Alt+drag | Column selection |
+| Ctrl+F7 | Start / end comparison |
+| F7 / Shift+F7 | Next / previous difference |
+| F9 / Shift+F9 | Copy the difference to the right / left (or all differences in the selection) |
+| Ctrl+F2 / F2 | Toggle bookmark / go to the next one |
 
-Ayarlar ve yedekler `%APPDATA%\Rustpad++` altındadır. Başka bir konum için `RUSTPAD_DATA_DIR` ortam değişkenini kullanın.
+Settings and backups are stored in `%APPDATA%\Rustpad++`. Set the `RUSTPAD_DATA_DIR` environment variable to use another location.
 
-## Bilinen sınırlar
+## Known limitations
 
-- Kaydedilmemiş değişiklikler 64 MB'tan büyük belgelerde yedeklenmez; çökmede kaybolur. Normal kapatmada kaydetmek isteyip istemediğiniz sorulur.
-- UTF-8 olmayan 64 MB üstü dosyalar açılırken önce dönüştürülür; bu adım iptal edilemez.
-- 16 KB'tan uzun satırlar renklendirilmez. 64 MB üstü dosyalarda uzun blok yorumların rengi hatalı olabilir.
-- Açık bir büyük dosyanın diski veya ağ paylaşımı koparsa uygulama çökebilir.
-- Çok büyük bir belge sıralandıktan sonra yer imleri yerlerine kısa bir gecikmeyle (100 MB için yaklaşık 1 sn) gelir.
-- Karşılaştırmada satır sonu türü (CRLF/LF) fark sayılmaz, sözcük kaydırma kapanır. 4 KB'tan uzun satırların içindeki fark işaretlenmez. Yaklaşık 4000 satırdan uzun değişen bloklarda satırlar benzerliğe göre değil sırayla eşleşir.
-- Eklenti, makro, yazdırma ve sağdan sola yazım yoktur.
+- Unsaved changes in documents larger than 64 MB are not backed up and are lost in a crash. On a normal exit you are asked whether to save them.
+- Files over 64 MB that are not UTF-8 are converted first when opened; this step cannot be cancelled.
+- Lines longer than 16 KB are not highlighted. In files over 64 MB, long block comments may be coloured incorrectly.
+- The app may crash if the disk or network share of an open large file is disconnected.
+- After sorting a very large document, bookmarks reach their places with a short delay (about 1 s for 100 MB).
+- Comparison does not count line ending types (CRLF/LF) as differences and turns word wrap off. Differences inside lines longer than 4 KB are not marked. In changed blocks longer than about 4000 lines, lines are paired in order rather than by similarity.
+- There are no plugins, macros, printing or right-to-left text.
 
-## Yapı
+## Structure
 
-| Crate | Görev |
+| Crate | Purpose |
 |---|---|
-| `rp-text` | Piece tree, satır indeksi, geri alma, kodlama, güvenli kaydetme |
-| `rp-search` | Belge ve klasör araması |
-| `rp-ops` | Satır ve seçim işlemleri |
-| `rp-diff` | İki belgenin satır ve satır içi farkı |
-| `rp-syntax` | Dil algılama, renklendirme |
-| `rp-editor` | egui editör bileşeni |
-| `rp-app` | Uygulama |
+| `rp-text` | Piece tree, line index, undo, encodings, safe saving |
+| `rp-search` | Document and folder search |
+| `rp-ops` | Line and selection operations |
+| `rp-diff` | Line and in-line differences between two documents |
+| `rp-syntax` | Language detection, highlighting |
+| `rp-editor` | egui editor widget |
+| `rp-app` | The application |
 
-Tasarım kararları: [docs/PROJE_PLANI.md](docs/PROJE_PLANI.md)
+Design decisions (in Turkish): [docs/PROJE_PLANI.md](docs/PROJE_PLANI.md)
 
-## Lisans
+## License
 
-[MIT](LICENSE). Kullanılan kütüphaneler kendi lisanslarına tabidir.
+[MIT](LICENSE). Third-party libraries are covered by their own licenses.
