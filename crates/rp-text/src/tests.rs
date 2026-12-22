@@ -193,6 +193,197 @@ fn coalescing_rules() {
     assert_eq!(undo_steps(&mut b), 2);
 }
 
+/// Çok imleçli editör modeli: imleçler sıralı ve ayrıktır.
+struct Carets {
+    b: Buffer,
+    model: Vec<u8>,
+    carets: Vec<usize>,
+}
+
+#[derive(Clone, Debug)]
+enum Key {
+    Type(Vec<u8>),
+    Backspace,
+    Delete,
+    Undo,
+    Redo,
+    Save,
+    Move(Vec<usize>),
+}
+
+impl Carets {
+    fn new(model: &[u8], carets: &[usize]) -> Self {
+        let mut s = Self {
+            b: Buffer::from_bytes(model.to_vec()),
+            model: model.to_vec(),
+            carets: vec![],
+        };
+        s.place(carets);
+        s
+    }
+    fn place(&mut self, carets: &[usize]) {
+        self.carets = carets.iter().map(|c| c % (self.model.len() + 1)).collect();
+        self.carets.sort_unstable();
+        self.carets.dedup();
+    }
+    fn sels(&self) -> Vec<Selection> {
+        self.carets.iter().map(|&c| Selection::caret(c)).collect()
+    }
+    fn replay(&mut self, o: Option<UndoOutcome>) -> bool {
+        let Some(o) = o else { return false };
+        let mut last = 0;
+        for e in &o.edits {
+            assert!(last <= e.range.start && e.range.start <= e.range.end);
+            last = e.range.end;
+        }
+        assert!(last <= self.model.len());
+        self.model = splice(&self.model, &o.edits);
+        self.carets = o.selections.iter().map(|s| s.head).collect();
+        true
+    }
+    fn key(&mut self, k: &Key) {
+        let len = self.model.len();
+        let edits: Vec<Edit> = match k {
+            Key::Type(t) => self.carets.iter().map(|&c| ed(c..c, t)).collect(),
+            Key::Backspace => {
+                let on = self.carets.iter().filter(|c| **c > 0);
+                on.map(|&c| ed(c - 1..c, b"")).collect()
+            }
+            Key::Delete => {
+                let on = self.carets.iter().filter(|c| **c < len);
+                on.map(|&c| ed(c..c + 1, b"")).collect()
+            }
+            Key::Undo => {
+                let o = self.b.undo();
+                self.replay(o);
+                return;
+            }
+            Key::Redo => {
+                let o = self.b.redo();
+                self.replay(o);
+                return;
+            }
+            Key::Save => return self.b.mark_saved(self.b.snapshot().revision()),
+            Key::Move(c) => return self.place(c),
+        };
+        let before = self.sels();
+        // İmleç, kendisine kadar olan düzenlemeler kadar kayar.
+        for c in &mut self.carets {
+            let upto = edits.iter().filter(|e| e.range.end <= *c);
+            let (add, del) = upto.fold((0, 0), |(a, d), e| (a + e.insert.len(), d + e.range.len()));
+            *c = *c + add - del;
+        }
+        self.carets.dedup();
+        self.b.edit(&edits, &before, &self.sels(), true).unwrap();
+        self.model = splice(&self.model, &edits);
+    }
+}
+
+fn key() -> impl Strategy<Value = Vec<Key>> {
+    let letters = prop::collection::vec(b'a'..=b'z', 1..4);
+    let one = prop_oneof![
+        6 => letters.prop_map(Key::Type),
+        1 => Just(Key::Type(b"\n".to_vec())),
+        5 => Just(Key::Backspace),
+        5 => Just(Key::Delete),
+        4 => Just(Key::Undo),
+        3 => Just(Key::Redo),
+        1 => Just(Key::Save),
+        2 => prop::collection::vec(any::<usize>(), 1..12).prop_map(Key::Move),
+    ];
+    // Aynı tuş art arda basılır ki birleştirme gerçekten çalışsın.
+    (one, 1usize..6).prop_map(|(k, n)| vec![k; n])
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(256))]
+    #[test]
+    fn multi_caret_runs_match_model(
+        seed in text(200),
+        carets in prop::collection::vec(any::<usize>(), 1..12),
+        runs in prop::collection::vec(key(), 1..30),
+    ) {
+        let mut s = Carets::new(&seed, &carets);
+        let mut saved = seed.clone();
+        for k in runs.iter().flatten() {
+            s.key(k);
+            if matches!(k, Key::Save) { saved = s.model.clone(); }
+            prop_assert_eq!(&all(&s.b), &s.model);
+            prop_assert!(s.b.is_dirty() || s.model == saved);
+        }
+        let end = s.model.clone();
+        // Bu noktadan geriye ve sonra en ileriye: ara adımlar da modelle aynı kalmalı.
+        let mut back = vec![end];
+        while { let o = s.b.undo(); s.replay(o) } {
+            prop_assert_eq!(&all(&s.b), &s.model);
+            back.push(s.model.clone());
+        }
+        prop_assert_eq!(&s.model, &seed);
+        while let Some(want) = back.pop() {
+            prop_assert_eq!(&s.model, &want);
+            if !back.is_empty() { let o = s.b.redo(); prop_assert!(s.replay(o)); }
+        }
+    }
+}
+
+#[test]
+fn multi_caret_coalescing_rules() {
+    let steps = |s: &Carets| s.b.undo_len();
+    let ty = |t: &str| Key::Type(t.as_bytes().to_vec());
+    let base = b"abcdef\nabcdef\nabcdef";
+    let mut s = Carets::new(base, &[3, 10, 17]);
+    for t in ["x", "yz", "w"] {
+        s.key(&ty(t));
+    }
+    assert_eq!(s.model, b"abcxyzwdef\nabcxyzwdef\nabcxyzwdef");
+    assert_eq!(steps(&s), 1);
+    // Dönen aralıklar işlem öncesi koordinatlardadır.
+    let u = s.b.undo().unwrap();
+    assert_eq!(u.edits, [ed(3..7, b""), ed(14..18, b""), ed(25..29, b"")]);
+    assert_eq!(u.selections, [at(3), at(10), at(17)].concat());
+    assert_eq!(all(&s.b), base);
+    let r = s.b.redo().unwrap();
+    assert_eq!(
+        r.edits,
+        [ed(3..3, b"xyzw"), ed(10..10, b"xyzw"), ed(17..17, b"xyzw")]
+    );
+
+    for (k, want) in [
+        (
+            Key::Backspace,
+            [ed(1..1, b"bc"), ed(6..6, b"bc"), ed(11..11, b"bc")],
+        ),
+        (Key::Delete, [ed(3..3, b"de"), ed(8..8, b"de"), ed(13..13, b"de")]),
+    ] {
+        let mut s = Carets::new(base, &[3, 10, 17]);
+        s.key(&k);
+        s.key(&k);
+        assert_eq!(steps(&s), 1, "{k:?}");
+        assert_eq!(s.b.undo().unwrap().edits, want);
+        assert_eq!(all(&s.b), base);
+    }
+
+    // Bölen durumlar: satır sonu, sıçrama, imleç sayısı, yön, kaydetme, geri alma.
+    for (keys, want) in [
+        (vec![ty("a"), ty("\n"), ty("b")], 3),
+        (vec![ty("a"), Key::Move(vec![2, 9, 16]), ty("b")], 2),
+        (vec![ty("a"), Key::Move(vec![4, 11]), ty("b")], 2),
+        (vec![ty("a"), Key::Backspace], 2),
+        (vec![Key::Backspace, Key::Backspace, Key::Delete], 2),
+        (vec![ty("a"), Key::Save, ty("b"), ty("c")], 2),
+        (vec![ty("a"), ty("\n"), Key::Undo, ty("b")], 2),
+    ] {
+        let mut s = Carets::new(base, &[3, 10, 17]);
+        keys.iter().for_each(|k| s.key(k));
+        assert_eq!(steps(&s), want, "{keys:?}");
+    }
+    let mut s = Carets::new(base, &[3, 10, 17]);
+    [ty("a"), Key::Save, ty("b"), ty("c"), Key::Undo]
+        .iter()
+        .for_each(|k| s.key(k));
+    assert!(!s.b.is_dirty());
+}
+
 #[test]
 fn dirty_across_save_while_typing() {
     let mut b = Buffer::default();
