@@ -1,8 +1,8 @@
 //! Satırların tamamını taşıyan, silen, çoğaltan ve sıralayan işlemler.
 use crate::OpContext;
+use crate::collate;
 use crate::map::Mapper;
 use rp_text::{Edit, Eol, Selection, Snapshot};
-use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::ops::Range;
 
@@ -391,7 +391,7 @@ pub(crate) fn join(s: &Snapshot, sels: &[Selection]) -> Outcome {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Order {
-    /// Bayt (Unicode kod noktası) sırası; büyük/küçük harf ayrı.
+    /// Türk alfabesi sırası (bkz. `collate`).
     Ascending,
     Descending,
     Natural,
@@ -412,12 +412,12 @@ pub(crate) fn reorder(s: &Snapshot, sels: &[Selection], order: Order) -> Outcome
         });
         let text = |i: usize| &data[lines[i].clone()];
         // `perm[yeni] = eski`
-        let mut perm: Vec<usize> = (0..lines.len()).collect();
-        match order {
-            Order::Ascending => perm.sort_by(|&a, &b| text(a).cmp(text(b))),
-            Order::Descending => perm.sort_by(|&a, &b| text(b).cmp(text(a))),
-            Order::Natural => perm.sort_by(|&a, &b| natural_cmp(text(a), text(b))),
-            Order::Reverse => perm.reverse(),
+        let mut perm: Vec<usize> = match order {
+            Order::Reverse => (0..lines.len()).collect(),
+            _ => collate::sorted(&data, &lines, order == Order::Natural),
+        };
+        if matches!(order, Order::Descending | Order::Reverse) {
+            perm.reverse();
         }
         let differs = |i: &usize| text(*i) != text(perm[*i]);
         let Some(lo) = (0..perm.len()).find(differs) else {
@@ -467,35 +467,6 @@ pub(crate) fn reorder(s: &Snapshot, sels: &[Selection], order: Order) -> Outcome
         }
     }
     (edits, out)
-}
-
-/// Rakam dizilerini sayı olarak karşılaştırır; eşitlikte bayt sırası belirler.
-pub(crate) fn natural_cmp(a: &[u8], b: &[u8]) -> Ordering {
-    let digits = |x: &[u8]| x.iter().take_while(|c| c.is_ascii_digit()).count();
-    let (mut i, mut j) = (0, 0);
-    while i < a.len() && j < b.len() {
-        let (n, m) = (digits(&a[i..]), digits(&b[j..]));
-        if n > 0 && m > 0 {
-            let strip = |x: &[u8]| x.iter().take_while(|&&c| c == b'0').count();
-            let x = &a[i..i + n];
-            let y = &b[j..j + m];
-            let (x, y) = (&x[strip(x)..], &y[strip(y)..]);
-            let o = x.len().cmp(&y.len()).then_with(|| x.cmp(y));
-            if o.is_ne() {
-                return o;
-            }
-            i += n;
-            j += m;
-        } else {
-            let o = a[i].cmp(&b[j]);
-            if o.is_ne() {
-                return o;
-            }
-            i += 1;
-            j += 1;
-        }
-    }
-    (a.len() - i).cmp(&(b.len() - j)).then_with(|| a.cmp(b))
 }
 
 /// Her kapsamda ilk görülen kalır; karşılaştırma bayt bayttır, satır sonu sayılmaz.
