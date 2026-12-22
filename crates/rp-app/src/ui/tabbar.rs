@@ -84,7 +84,12 @@ impl App {
                     }
                     let list = icon_button(ui, Icon::Down, self.t(T::OpenTabs));
                     egui::Popup::menu(&list).style(theme::menu_style).show(|ui| {
-                        ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                        // Menü, sekme azken aldığı boyda kalmasın.
+                        let height = (ui.ctx().content_rect().height() - 120.0).clamp(80.0, 420.0);
+                        let area = ScrollArea::vertical()
+                            .max_height(height)
+                            .min_scrolled_height(height);
+                        area.show(ui, |ui| {
                             for (i, t) in tabs.iter().enumerate() {
                                 let b = egui::Button::selectable(i == active, t.name.as_str());
                                 if ui.add(b).on_hover_text(&t.tip).clicked() {

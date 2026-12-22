@@ -612,3 +612,38 @@ fn format_follows_the_document_language() {
     assert_eq!(text, "x  =  1");
     assert!(toast.unwrap().contains("not supported for Python"));
 }
+
+/// Pencere, önceki kısa listenin boyutunda sıkışıp kalmaz.
+#[test]
+fn lists_grow_back_after_being_short() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut e = start(dir.path(), &[]);
+    let height = |e: &Env| {
+        let area = egui::AreaState::load(&e.h.ctx, crate::ui::overlays::pick_id());
+        area.unwrap().size.unwrap().y
+    };
+    let open = |e: &mut Env, cmd| {
+        e.app().queue.push(cmd);
+        e.h.run_steps(4);
+        height(e)
+    };
+    let full = open(&mut e, Cmd::PickLanguage);
+    assert!(full > 28.0 * 12.0, "{full}");
+    // Arama tek sonuca iner, silinince liste eski boyuna döner.
+    e.type_text("typescript jsx");
+    e.h.run_steps(4);
+    assert!(height(&e) < full / 2.0);
+    e.keys(CTRL, Key::A);
+    e.keys(Modifiers::NONE, Key::Backspace);
+    e.h.run_steps(4);
+    assert_eq!(height(&e), full);
+    e.type_text("zzzz");
+    e.keys(Modifiers::NONE, Key::Escape);
+    assert_eq!(open(&mut e, Cmd::PickLanguage), full);
+    e.keys(Modifiers::NONE, Key::Escape);
+    // Küçük pencereye sığar.
+    e.h.set_size(egui::vec2(500.0, 300.0));
+    e.h.run_steps(4);
+    let small = open(&mut e, Cmd::PickLanguage);
+    assert!((150.0..=300.0 - 48.0).contains(&small), "{small}");
+}

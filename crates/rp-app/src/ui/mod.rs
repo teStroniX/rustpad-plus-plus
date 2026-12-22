@@ -4,7 +4,7 @@ mod editor_area;
 mod find_bar;
 mod folder_panel;
 mod menu;
-mod overlays;
+pub(crate) mod overlays;
 mod settings_window;
 mod sidebar_panel;
 mod status;

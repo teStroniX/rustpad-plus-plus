@@ -12,10 +12,12 @@ use egui::{
     ScrollArea, Stroke, TextEdit, Ui, pos2, vec2,
 };
 
+/// Seçim penceresinin üstündeki boşluk.
+const TOP: f32 = 48.0;
 const ROW: f32 = 28.0;
 const VISIBLE: f32 = ROW * 12.0;
 
-fn pick_id() -> Id {
+pub(crate) fn pick_id() -> Id {
     Id::unique("pick")
 }
 fn goto_id() -> Id {
@@ -76,7 +78,7 @@ impl App {
         // Denenen tema gölgesiz görünsün.
         let shade = if pick.kind == PickKind::Theme { 0 } else { 40 };
         let modal = Modal::new(id)
-            .area(Modal::default_area(id).anchor(Align2::CENTER_TOP, vec2(0.0, 48.0)))
+            .area(Modal::default_area(id).anchor(Align2::CENTER_TOP, vec2(0.0, TOP)))
             .frame(Frame::popup(&ctx.global_style()).inner_margin(Margin::same(8)))
             .backdrop_color(Color32::from_black_alpha(shade));
         let resp = modal.show(ctx, |ui| {
@@ -278,12 +280,19 @@ impl App {
 fn pick_rows(ui: &mut Ui, id: Id, pick: &mut Pick, p: &Palette) -> bool {
     ui.spacing_mut().item_spacing.y = 0.0;
     let mut clicked = false;
-    let mut area = ScrollArea::vertical().max_height(VISIBLE).id_salt("pick_rows");
+    // egui pencerenin son boyunu hatırlar ve yeni içeriği ona sığdırır; kısa bir listeden sonra
+    // küçük kalmaması için yükseklik ekrandan hesaplanır (70: arama kutusu ve kenarlar).
+    let room = ui.ctx().content_rect().height() - TOP - 70.0;
+    let visible = room.clamp(ROW * 2.0, VISIBLE);
+    let mut area = ScrollArea::vertical()
+        .max_height(visible)
+        .min_scrolled_height(visible)
+        .id_salt("pick_rows");
     if std::mem::take(&mut pick.scroll) {
         // Seçili satır görünür kalsın.
         let top = pick.selected as f32 * ROW;
         let old = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(0.0);
-        area = area.vertical_scroll_offset(old.clamp((top + ROW - VISIBLE).max(0.0), top));
+        area = area.vertical_scroll_offset(old.clamp((top + ROW - visible).max(0.0), top));
     }
     let out = area.show_rows(ui, ROW, pick.shown.len(), |ui, range| {
         for i in range {
