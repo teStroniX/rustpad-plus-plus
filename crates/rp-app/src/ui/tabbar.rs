@@ -8,6 +8,8 @@ use egui::{Align, Id, Rect, Role, ScrollArea, Sense, Stroke, Ui, UiBuilder, Widg
 
 const HEIGHT: f32 = 33.0;
 const MAX_WIDTH: f32 = 240.0;
+/// Kilit simgesinin yeri.
+const LOCK: f32 = 15.0;
 
 enum TabAction {
     Activate(usize),
@@ -22,6 +24,7 @@ struct TabInfo {
     tip: String,
     dirty: bool,
     loading: bool,
+    sealed: bool,
 }
 
 impl App {
@@ -46,6 +49,7 @@ impl App {
                     name,
                     dirty: d.is_dirty(),
                     loading: d.loading,
+                    sealed: d.secret.is_some() || d.locked,
                 }
             })
             .collect();
@@ -138,7 +142,8 @@ impl App {
             let is_active = i == active;
             let font = egui::FontId::proportional(13.0);
             let text_w = ui.painter().layout_no_wrap(t.name.clone(), font, p.text).size().x;
-            let width = (text_w + 46.0).clamp(90.0, MAX_WIDTH);
+            let lock = if t.sealed { LOCK } else { 0.0 };
+            let width = (text_w + 46.0 + lock).clamp(90.0, MAX_WIDTH);
             let (rect, _) = ui.allocate_exact_size(vec2(width, HEIGHT), Sense::hover());
             rects.push(rect);
             // Kimlik belgeye bağlı: sıralama değişince sürükleme kopmaz.
@@ -164,7 +169,18 @@ impl App {
 
             let color = if is_active { p.text } else { p.weak };
             let left = pos2(rect.left() + 13.0, rect.center().y);
-            text_in(ui, left, width - 44.0, &t.name, 13.0, color);
+            let lock = if t.sealed { LOCK } else { 0.0 };
+            if t.sealed {
+                paint(ui, Icon::Lock, left + vec2(5.0, 0.0), 13.0, color);
+            }
+            text_in(
+                ui,
+                left + vec2(lock, 0.0),
+                width - 44.0 - lock,
+                &t.name,
+                13.0,
+                color,
+            );
             if hovered || (is_active && !t.dirty && !t.loading) {
                 icon_at(ui, close_rect, &close, Icon::Close, self.t(T::CloseTab));
             } else if t.dirty {
@@ -187,6 +203,7 @@ impl App {
             r.context_menu(|ui| {
                 theme::menu_style(ui.style_mut());
                 ui.set_min_width(210.0);
+                let sealed = t.sealed;
                 for (cmd, label, sep) in [
                     (Cmd::CloseTab, T::CloseTab, false),
                     (Cmd::CloseOthers, T::CloseOthers, false),
@@ -196,6 +213,12 @@ impl App {
                     (Cmd::CopyPath, T::CopyPath, true),
                     (Cmd::Reveal, T::Reveal, false),
                     (Cmd::NewTerminal, T::NewTerminal, false),
+                    (Cmd::AddQuick, T::AddQuick, true),
+                    if sealed {
+                        (Cmd::Decrypt, T::Decrypt, false)
+                    } else {
+                        (Cmd::Encrypt, T::Encrypt, false)
+                    },
                     (Cmd::MoveToOtherView, T::MoveToOtherView, true),
                     (Cmd::Split, T::Split, false),
                 ] {
@@ -204,8 +227,9 @@ impl App {
                     }
                     let doc = &self.ws.docs[&self.ws.panes[pane].tabs[i].doc];
                     let on = match cmd {
-                        Cmd::CopyPath | Cmd::NewTerminal => doc.path.is_some(),
+                        Cmd::CopyPath | Cmd::NewTerminal | Cmd::AddQuick => doc.path.is_some(),
                         Cmd::Reveal => doc.stamp.is_some(),
+                        Cmd::Encrypt | Cmd::Decrypt => doc.stamp.is_some() && !doc.loading,
                         _ => true,
                     };
                     if ui.add_enabled(on, egui::Button::new(self.t(label))).clicked() {

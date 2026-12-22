@@ -24,7 +24,7 @@ impl App {
         let language = if known {
             d.hl.language()
         } else {
-            rp_syntax::detect(Some(path), "")
+            rp_syntax::detect(Some(crate::vault::plain_path(path)), "")
         };
         let mut ops = vec![];
         if s.format.on_save && Syntax::of_language(language.name).is_some_and(|x| s.format.types.has(x)) {

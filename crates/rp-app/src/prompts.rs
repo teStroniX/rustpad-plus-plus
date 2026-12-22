@@ -22,8 +22,26 @@ pub enum Prompt {
     Lossy { doc: DocId, path: PathBuf },
     /// Yeniden yükleme kaydedilmemiş değişiklikleri siler.
     Reload { doc: DocId, encoding: Option<Encoding> },
+    /// Şifreli belge açılıyor. `wrong`: az önce yazılan parola açmadı.
+    Unlock { doc: DocId, wrong: bool },
+    /// Dosya şifrelenecek; yeni parola iki kez yazılır.
+    Seal { path: PathBuf },
+    /// Şifresi kaldırılacak dosyanın parolası.
+    Unseal { path: PathBuf, wrong: bool },
+    /// İçinde öğe bulunan kolay erişim klasörü listeden kaldırılıyor.
+    RemoveFolder { id: u64, name: String },
     /// Çıkışta yedek yazılamadı.
     BackupFailed { error: String },
+}
+
+impl Prompt {
+    /// Yanıtı bir parola olan soru.
+    pub fn wants_password(&self) -> bool {
+        matches!(
+            self,
+            Self::Unlock { .. } | Self::Seal { .. } | Self::Unseal { .. }
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

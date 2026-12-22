@@ -130,6 +130,7 @@ strings! {
     // Görünüm
     Palette: "Komut paleti", "Command palette";
     Sidebar: "Klasör paneli", "Folder sidebar";
+    QuickAccess: "Kolay erişim", "Quick access";
     WordWrap: "Sözcük kaydırma", "Word wrap";
     Whitespace: "Boşlukları göster", "Show whitespace";
     LineNumbers: "Satır numaraları", "Line numbers";
@@ -332,6 +333,46 @@ strings! {
     KeyAltMenus: "Alt tek başına menüleri açar; Ctrl ile birlikte kullanın", "Alt alone opens the menus; combine it with Ctrl";
     KeyNeedsCtrl: "Ctrl ile birlikte bir tuş veya F1-F24 kullanın", "Use a key together with Ctrl, or F1-F24";
     KeyTypes: "Bu tuşlar klavyenizde bir karakter yazıyor", "These keys type a character on your keyboard";
+    // Kolay erişim ve şifreleme
+    FolderTab: "Klasör", "Folder";
+    AddQuick: "Kolay erişime ekle", "Add to quick access";
+    QuickHelp: "Sık kullandığınız dosyaları buraya ekleyin. Dosyalar diskte yerinde kalır.", "Add the files you use often. They stay where they are on disk.";
+    QuickAdd: "Ekle", "Add";
+    QuickAddActive: "Açık dosyayı ekle", "Add the open file";
+    QuickAddFiles: "Dosya seç…", "Choose files…";
+    QuickNewFolder: "Yeni klasör", "New folder";
+    QuickRename: "Yeniden adlandır", "Rename";
+    QuickRemove: "Listeden kaldır", "Remove from the list";
+    QuickMissing: "Dosya bulunamadı", "File not found";
+    QuickEmpty: "Boş", "Empty";
+    QuickCorrupt: "Kolay erişim listesi bozuktu; {0} olarak saklandı.", "The quick access list was corrupt; it was kept as {0}.";
+    QuickFailed: "Kolay erişim listesi okunamadı veya yazılamadı: {0}", "The quick access list could not be read or written: {0}";
+    AskRemoveFolder: "{0} klasörü listeden kaldırılsın mı?", "Remove the folder {0} from the list?";
+    AskRemoveFolderBody: "İçindeki öğeler de listeden kalkar. Diskteki dosyalara dokunulmaz.", "Its items are removed from the list too. The files on disk are not touched.";
+    Encrypt: "Dosyayı şifrele…", "Encrypt file…";
+    Decrypt: "Şifreyi kaldır", "Remove encryption";
+    AskSeal: "{0} şifrelensin mi?", "Encrypt {0}?";
+    AskSealBody: "Dosya {0} olur ve şifresiz aslı silinir. Şifresiz halin izi diskte veya eski yedeklerde kalabilir.", "The file becomes {0} and the unencrypted original is deleted. Traces of the original may remain on the disk or in old backups.";
+    SealWarning: "Parolayı unutursanız dosya kurtarılamaz.", "If you forget the password, the file cannot be recovered.";
+    SealNow: "Şifrele", "Encrypt";
+    AskUnlock: "{0} şifreli", "{0} is encrypted";
+    AskUnlockBody: "Açmak için parolasını yazın. Parola, uygulama kapanana kadar hatırlanır.", "Enter its password to open it. The password is remembered until the app closes.";
+    Unlock: "Aç", "Open";
+    AskUnseal: "{0} dosyasının şifresi kaldırılsın mı?", "Remove the encryption of {0}?";
+    AskUnsealBody: "Dosya diske şifresiz yazılır ve şifreli hali silinir.", "The file is written to disk unencrypted and the encrypted version is deleted.";
+    Password: "Parola", "Password";
+    PasswordAgain: "Parola (yeniden)", "Password (again)";
+    PasswordShow: "Parolayı göster", "Show the password";
+    PasswordMismatch: "Parolalar aynı değil", "The passwords do not match";
+    WrongPassword: "Parola yanlış", "Wrong password";
+    Sealed: "Şifrelendi: {0}", "Encrypted: {0}";
+    Unsealed: "Şifresi kaldırıldı: {0}", "Encryption removed: {0}";
+    SealFailed: "{0} için şifre işlemi yapılamadı: {1}", "The encryption of {0} could not be changed: {1}";
+    SealSaveFirst: "Önce dosyayı kaydedin.", "Save the file first.";
+    SealedDamaged: "dosya bozuk ya da parolayla şifrelenmemiş", "the file is damaged or was not encrypted with a password";
+    SealedTooLarge: "şifreli dosyalar en fazla 256 MB olabilir", "encrypted files can be 256 MB at most";
+    FileExists: "{0} zaten var", "{0} already exists";
+    RunSealed: "Şifreli dosya çalıştırılamaz.", "An encrypted file cannot be run.";
     // Sorular
     Cancel: "Vazgeç", "Cancel";
     Close: "Kapat", "Close";

@@ -10,6 +10,8 @@ Rustpad++ is an independent project. It is not affiliated with or endorsed by No
 - 16 themes with live preview: our own dark and light, Dracula, One Dark, One Light, Monokai, Nord, Tokyo Night, Catppuccin Mocha and Latte, Gruvbox and Solarized in dark and light, GitHub Dark and Light (some colors are adjusted for readability)
 - Multiple cursors, column selection, bookmarks, line operations
 - Run the open file with F5 in the terminal panel or in its own console window, using the installed program for its language (Python, JavaScript, PowerShell, Go, Rust and others); the command for each extension can be changed in the settings
+- Quick access panel for the files you use often, with folders and drag and drop; the files stay where they are on disk
+- Password-encrypted files in the open [age](https://age-encryption.org) format: open, edit and save them without writing plain text to disk, including backups. A forgotten password cannot be recovered
 - Built-in terminal with tabs in the folder of the file or the open folder: PowerShell, Command Prompt, Git Bash or your own command; it can also open in a separate window (including Windows Terminal)
 - Format or minify the document by its type: JSON, SQL, XML, HTML, CSS, SCSS, Less, JavaScript and TypeScript; indentation, SQL keyword case, line breaks and formatting on save can be set
 - Full-screen settings page: font, line height, ruler, bracket closing, clean-up on save, defaults for new files and more
@@ -65,6 +67,7 @@ Default shortcuts; change them in Settings > Shortcuts (Ctrl+,).
 | Ctrl+Alt+↑ / ↓ | Add a cursor above / below |
 | Alt+drag | Column selection |
 | F5 | Run the open file |
+| Ctrl+Shift+K | Show or hide quick access |
 | Shift+F5 / Ctrl+Shift+F5 | Show or hide the terminal / new terminal |
 | Ctrl+F7 | Start / end comparison |
 | F7 / Shift+F7 | Next / previous difference |

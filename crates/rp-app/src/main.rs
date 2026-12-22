@@ -20,8 +20,10 @@ mod jobs;
 mod lifecycle;
 mod pick;
 mod prompts;
+mod quick;
 mod relocate;
 mod run;
+mod sealing;
 mod search;
 mod session;
 mod settings;
@@ -35,6 +37,7 @@ mod themes;
 mod tidy;
 mod toasts;
 mod ui;
+mod vault;
 
 use app::{App, Config};
 use std::time::Duration;

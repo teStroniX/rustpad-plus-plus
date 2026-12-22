@@ -1,11 +1,13 @@
 //! Belgeler, sekmeler ve bölmeler. Pencereden bağımsız mantık.
 use crate::diff;
+use crate::vault::{Secret, plain_path};
 use rp_editor::{EditSpan, EditorView};
 use rp_syntax::{Highlighter, Language};
 use rp_text::{Buffer, Encoding, Eol, FileFormat, FileStamp, LoadedFile, Selection, Snapshot};
 use std::collections::BTreeMap;
 use std::hash::{BuildHasher, Hasher};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// Oturumlar arasında da benzersiz, rastgele kimlik.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -111,6 +113,14 @@ pub struct Document {
     moves: Vec<Moves>,
     /// Dosya bu kodlamada birebir geri yazılamıyor; ilk kayıttan önce sorulur.
     pub lossy: bool,
+    /// Dosya bu parolayla şifreli; kaydederken yine şifrelenir.
+    pub secret: Option<Arc<Secret>>,
+    /// İçeriği için parola soruluyor.
+    pub locked: bool,
+    /// Son denemede kullanıcının yazdığı parola kullanıldı.
+    pub tried: bool,
+    /// Dosyası şifreleniyor ya da şifresi kaldırılıyor.
+    pub sealing: bool,
 }
 
 impl Document {
@@ -139,6 +149,10 @@ impl Document {
             eol_steps: vec![],
             moves: vec![],
             lossy: false,
+            secret: None,
+            locked: false,
+            tried: false,
+            sealing: false,
         }
     }
     pub fn key(&self) -> DocKey {
@@ -183,7 +197,10 @@ impl Document {
         let lang = if self.language_manual {
             self.hl.language()
         } else {
-            rp_syntax::detect(self.path.as_deref(), &first_line(&self.buffer.snapshot()))
+            rp_syntax::detect(
+                self.path.as_deref().map(plain_path),
+                &first_line(&self.buffer.snapshot()),
+            )
         };
         self.hl = Highlighter::new(lang);
     }

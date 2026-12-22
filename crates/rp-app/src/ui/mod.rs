@@ -6,6 +6,7 @@ mod folder_panel;
 pub(crate) mod keys_page;
 mod menu;
 pub(crate) mod overlays;
+pub(crate) mod quick_panel;
 pub(crate) mod run_page;
 pub(crate) mod settings_page;
 mod sidebar_panel;
@@ -25,6 +26,7 @@ use egui::{Frame, Margin, Panel, Stroke, Ui};
 impl App {
     pub fn show(&mut self, ui: &mut Ui) {
         let p = theme::of(ui);
+        self.quick_area = quick_panel::QuickArea::default();
         if self.settings_open {
             self.settings_page(ui);
             let ctx = ui.ctx().clone();

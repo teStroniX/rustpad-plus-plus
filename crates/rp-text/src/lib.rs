@@ -17,4 +17,7 @@ mod tests;
 mod tree;
 
 pub use buffer::{Buffer, Edit, EditError, Selection, Snapshot, UndoOutcome};
-pub use file::{Encoding, Eol, FileError, FileFormat, FileStamp, LoadedFile, open, save, save_checked};
+pub use file::{
+    Encoding, Eol, FileError, FileFormat, FileStamp, LoadedFile, open, open_bytes, save, save_bytes,
+    save_checked, to_bytes,
+};

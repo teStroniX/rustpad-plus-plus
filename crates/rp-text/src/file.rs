@@ -140,13 +140,31 @@ pub(crate) fn open_with(
         modified: meta.modified().ok(),
     };
     let big = meta.len() >= map_limit.max(1);
-    let mut data = if big {
+    let data = if big {
         map(&file, 0)?
     } else {
         let mut v = Vec::with_capacity(meta.len() as usize);
         file.read_to_end(&mut v)?;
         Data::Mem(v)
     };
+    load(data, stamp, wanted, big)
+}
+
+/// Bellekteki dosya içeriğini açar (ör. şifresi çözülmüş). Diske hiçbir şey yazılmaz.
+pub fn open_bytes(
+    bytes: Vec<u8>,
+    stamp: FileStamp,
+    encoding: Option<Encoding>,
+) -> Result<LoadedFile, FileError> {
+    load(Data::Mem(bytes), stamp, encoding, false)
+}
+
+fn load(
+    mut data: Data,
+    stamp: FileStamp,
+    wanted: Option<Encoding>,
+    big: bool,
+) -> Result<LoadedFile, FileError> {
     let bytes = data.bytes();
     let (mut encoding, bom_len) = match (wanted, encoding::bom(bytes)) {
         (None, Some(found)) => found,
@@ -302,12 +320,34 @@ pub fn save_checked(
     save_with(snapshot, path, format, expected, || {})
 }
 
+/// `save_checked` gibidir; hazır baytları (ör. şifreli) yazar.
+pub fn save_bytes(bytes: &[u8], path: &Path, expected: Option<FileStamp>) -> Result<FileStamp, FileError> {
+    replace_with(path, expected, |mut f| Ok(f.write_all(bytes)?), || {})
+}
+
+/// Diske yazılacak baytlar.
+pub fn to_bytes(snapshot: &Snapshot, format: &FileFormat) -> Result<Vec<u8>, FileError> {
+    let mut out = Vec::with_capacity(snapshot.len());
+    write_to(snapshot, &mut out, format)?;
+    Ok(out)
+}
+
 /// `written`: içerik yazıldıktan sonra, son denetimden önce çağrılır (testler için).
 pub(crate) fn save_with(
     snapshot: &Snapshot,
     path: &Path,
     format: &FileFormat,
     expected: Option<FileStamp>,
+    written: impl FnOnce(),
+) -> Result<FileStamp, FileError> {
+    let content = |f: &File| write_to(snapshot, BufWriter::with_capacity(MB, f), format);
+    replace_with(path, expected, content, written)
+}
+
+fn replace_with(
+    path: &Path,
+    expected: Option<FileStamp>,
+    content: impl FnOnce(&File) -> Result<(), FileError>,
     written: impl FnOnce(),
 ) -> Result<FileStamp, FileError> {
     let target = follow_links(path)?;
@@ -326,7 +366,7 @@ pub(crate) fn save_with(
     };
     check()?;
     let tmp = replace::temp_for(&target)?;
-    write_to(snapshot, tmp.as_file(), format)?;
+    content(tmp.as_file())?;
     tmp.as_file().sync_all()?;
     written();
     replace::commit(tmp, &target, check)?;
@@ -345,8 +385,7 @@ fn follow_links(path: &Path) -> io::Result<PathBuf> {
     Err(io::Error::other("sembolik bağ döngüsü"))
 }
 
-fn write_to(snapshot: &Snapshot, file: &File, format: &FileFormat) -> Result<(), FileError> {
-    let out = BufWriter::with_capacity(MB, file);
+fn write_to(snapshot: &Snapshot, out: impl Write, format: &FileFormat) -> Result<(), FileError> {
     let mut w = Writer::new(out, format.encoding, format.bom, format.eol == Eol::Cr)?;
     let len = snapshot.len();
     if w.is_raw() {

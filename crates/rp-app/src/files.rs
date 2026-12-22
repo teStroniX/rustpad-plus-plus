@@ -1,6 +1,8 @@
 //! Dosya açma/kaydetme ve sistem pencereleri. Hepsi arka planda çalışır.
 use crate::documents::{DocId, Document};
 use crate::jobs::{DialogResult, Fault, Jobs, Msg};
+use crate::vault::{self, Secret};
+use age::secrecy::{ExposeSecret, SecretString};
 use rp_text::{Encoding, FileError, FileFormat, FileStamp, LoadedFile, Snapshot};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -9,11 +11,12 @@ use std::time::Duration;
 
 /// Bir yolu açmanın sonucu. Yolun ne olduğuna da arka planda bakılır; ölü ağ yolu arayüzü kilitlemesin.
 pub enum Opened {
-    File(LoadedFile, Option<PathBuf>),
+    File(Box<LoadedFile>, Option<PathBuf>, Option<Arc<Secret>>),
     Folder,
     Missing,
 }
 
+/// `known`: dosya şifreliyse denenecek parolalar.
 /// `previous`: dosya bu damgadan beri değişmediyse kullanılacak kodlama.
 pub fn load(
     jobs: &Jobs,
@@ -21,8 +24,10 @@ pub fn load(
     path: PathBuf,
     encoding: Option<Encoding>,
     previous: Option<(Encoding, FileStamp)>,
+    known: Vec<SecretString>,
 ) {
     let (id, generation) = (doc.id, doc.generation);
+    let secret = doc.secret.clone();
     let msg = move |result| Msg::Loaded {
         doc: id,
         generation,
@@ -32,8 +37,14 @@ pub fn load(
         move |_| {
             let same = |(e, s)| FileStamp::of(&path).is_ok_and(|now| now == s).then_some(e);
             let encoding = encoding.or_else(|| previous.and_then(same));
+            if vault::is_sealed_file(&path).unwrap_or(false) {
+                let opened = open_sealed(&path, encoding, secret, &known);
+                return msg(
+                    opened.map(|(f, s)| Opened::File(f.into(), std::fs::canonicalize(&path).ok(), Some(s)))
+                );
+            }
             msg(match rp_text::open(&path, encoding) {
-                Ok(f) => Ok(Opened::File(f, std::fs::canonicalize(&path).ok())),
+                Ok(f) => Ok(Opened::File(f.into(), std::fs::canonicalize(&path).ok(), None)),
                 Err(e) => match std::fs::metadata(&path) {
                     Ok(m) if m.is_dir() => Ok(Opened::Folder),
                     Err(m) if m.kind() == ErrorKind::NotFound => Ok(Opened::Missing),
@@ -45,12 +56,35 @@ pub fn load(
     );
 }
 
-pub fn restore(jobs: &Jobs, doc: DocId, path: PathBuf) {
+/// Çözülen içerik yalnızca bellekte durur.
+fn open_sealed(
+    path: &Path,
+    encoding: Option<Encoding>,
+    secret: Option<Arc<Secret>>,
+    known: &[SecretString],
+) -> Result<(LoadedFile, Arc<Secret>), Fault> {
+    let (sealed, stamp) = vault::read_limited(path)?;
+    let (plain, passphrase) = vault::unseal(&sealed, known)?;
+    let same = |s: &Arc<Secret>| s.passphrase.expose_secret() == passphrase.expose_secret();
+    let secret = match secret.filter(same) {
+        Some(s) => s,
+        None => Secret::new(passphrase)?,
+    };
+    Ok((rp_text::open_bytes(plain, stamp, encoding)?, secret))
+}
+
+pub fn restore(jobs: &Jobs, doc: DocId, path: PathBuf, sealed: bool, known: Vec<SecretString>) {
+    let read = move || {
+        let bytes = std::fs::read(path)?;
+        if sealed {
+            let (plain, secret) = vault::unseal_backup(&bytes, &known)?;
+            Ok((plain, Some(secret)))
+        } else {
+            Ok((bytes, None))
+        }
+    };
     jobs.spawn(
-        move |_| Msg::Restored {
-            doc,
-            result: std::fs::read(path).map_err(Fault::from),
-        },
+        move |_| Msg::Restored { doc, result: read() },
         move || Msg::Restored {
             doc,
             result: Err(Fault::Panic),
@@ -76,7 +110,14 @@ pub enum SaveOutcome {
     Failed(Fault),
 }
 
-pub fn save_blocking(s: &Snapshot, path: &Path, format: &FileFormat, expect: Expect) -> SaveOutcome {
+/// `secret` varsa dosya onunla şifrelenir.
+pub fn save_blocking(
+    s: &Snapshot,
+    path: &Path,
+    format: &FileFormat,
+    expect: Expect,
+    secret: Option<&Secret>,
+) -> SaveOutcome {
     match (expect, FileStamp::of(path)) {
         (Expect::Missing, Ok(_)) => return SaveOutcome::Conflict,
         // Durumu bilinemiyorsa üzerine yazma.
@@ -91,7 +132,18 @@ pub fn save_blocking(s: &Snapshot, path: &Path, format: &FileFormat, expect: Exp
         Expect::Stamp(s) => Some(s),
         Expect::Anything | Expect::Missing => None,
     };
-    match rp_text::save_checked(s, path, format, expected) {
+    let written = match secret {
+        None => rp_text::save_checked(s, path, format, expected),
+        Some(_) if s.len() as u64 > vault::MAX_SEALED => return SaveOutcome::Failed(Fault::TooLarge),
+        Some(secret) => rp_text::to_bytes(s, format).and_then(|plain| {
+            let sealed = vault::seal(&secret.passphrase, &plain).map_err(|e| match e {
+                Fault::File(e) => e,
+                e => std::io::Error::other(format!("{e:?}")).into(),
+            })?;
+            rp_text::save_bytes(&sealed, path, expected)
+        }),
+    };
+    match written {
         Ok(stamp) => SaveOutcome::Saved(stamp),
         Err(FileError::Changed) => SaveOutcome::Conflict,
         Err(FileError::Unencodable { encoding, .. }) => SaveOutcome::Unencodable(encoding),
@@ -103,13 +155,14 @@ pub fn save_blocking(s: &Snapshot, path: &Path, format: &FileFormat, expect: Exp
 pub fn save(jobs: &Jobs, doc: &mut Document, path: PathBuf, expect: Expect) {
     let format = doc.format;
     let id = doc.id;
+    let secret = doc.secret.clone();
     let Some(snapshot) = doc.begin_save(path.clone()) else {
         return;
     };
     jobs.spawn(
         move |_| Msg::Saved {
             doc: id,
-            outcome: save_blocking(&snapshot, &path, &format, expect),
+            outcome: save_blocking(&snapshot, &path, &format, expect, secret.as_deref()),
         },
         move || Msg::Saved {
             doc: id,
@@ -137,6 +190,11 @@ pub enum DialogRequest {
         doc: DocId,
         dir: Option<PathBuf>,
     },
+    /// Kolay erişimdeki klasöre eklenecek dosyalar.
+    Quick {
+        dir: Option<PathBuf>,
+        folder: Option<u64>,
+    },
 }
 
 /// Sistem pencereleri; testler sahtesini verir.
@@ -153,6 +211,7 @@ impl Dialogs for NativeDialogs {
         | DialogRequest::Folder { dir }
         | DialogRequest::SearchFolder { dir }
         | DialogRequest::Compare { dir, .. }
+        | DialogRequest::Quick { dir, .. }
         | DialogRequest::SaveAs { dir, .. }) = &req;
         if let Some(dir) = dir {
             d = d.set_directory(dir);
@@ -163,6 +222,7 @@ impl Dialogs for NativeDialogs {
             DialogRequest::SearchFolder { .. } => DialogResult::SearchFolder(None),
             DialogRequest::SaveAs { doc, .. } => DialogResult::SaveAs(*doc, None),
             DialogRequest::Compare { doc, .. } => DialogResult::Compare(*doc, None),
+            DialogRequest::Quick { folder, .. } => DialogResult::Quick(vec![], *folder),
         };
         jobs.spawn(
             move |_| {
@@ -171,6 +231,9 @@ impl Dialogs for NativeDialogs {
                     DialogRequest::Folder { .. } => DialogResult::Folder(d.pick_folder()),
                     DialogRequest::SearchFolder { .. } => DialogResult::SearchFolder(d.pick_folder()),
                     DialogRequest::Compare { doc, .. } => DialogResult::Compare(doc, d.pick_file()),
+                    DialogRequest::Quick { folder, .. } => {
+                        DialogResult::Quick(d.pick_files().unwrap_or_default(), folder)
+                    }
                     DialogRequest::SaveAs { doc, name, .. } => {
                         DialogResult::SaveAs(doc, d.set_file_name(name).save_file())
                     }
@@ -294,26 +357,26 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("a.txt");
         let f = FileFormat::default();
-        let SaveOutcome::Saved(stamp) = save_blocking(&snap("bir"), &p, &f, Expect::Missing) else {
+        let SaveOutcome::Saved(stamp) = save_blocking(&snap("bir"), &p, &f, Expect::Missing, None) else {
             panic!()
         };
         assert!(matches!(
-            save_blocking(&snap("x"), &p, &f, Expect::Missing),
+            save_blocking(&snap("x"), &p, &f, Expect::Missing, None),
             SaveOutcome::Conflict
         ));
         std::fs::write(&p, "dışarıdan").unwrap();
         assert!(matches!(
-            save_blocking(&snap("x"), &p, &f, Expect::Stamp(stamp)),
+            save_blocking(&snap("x"), &p, &f, Expect::Stamp(stamp), None),
             SaveOutcome::Conflict
         ));
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "dışarıdan");
         assert!(matches!(
-            save_blocking(&snap("x"), &p, &f, Expect::Anything),
+            save_blocking(&snap("x"), &p, &f, Expect::Anything, None),
             SaveOutcome::Saved(_)
         ));
         std::fs::remove_file(&p).unwrap();
         assert!(matches!(
-            save_blocking(&snap("x"), &p, &f, Expect::Stamp(stamp)),
+            save_blocking(&snap("x"), &p, &f, Expect::Stamp(stamp), None),
             SaveOutcome::Saved(_)
         ));
     }
@@ -322,7 +385,7 @@ mod tests {
     fn save_into_missing_folder_fails() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("yok").join("a.txt");
-        let r = save_blocking(&snap("x"), &p, &FileFormat::default(), Expect::Missing);
+        let r = save_blocking(&snap("x"), &p, &FileFormat::default(), Expect::Missing, None);
         assert!(matches!(r, SaveOutcome::Failed(_)));
     }
 

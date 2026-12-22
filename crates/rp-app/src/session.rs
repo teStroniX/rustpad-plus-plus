@@ -4,12 +4,14 @@
 //! Önce içerik dosyaları, sonra onlara başvuran `session.json` atomik yazılır; eski içerikler en
 //! son silinir. Bu sırayla herhangi bir anda çökme bir önceki tutarlı oturumu bırakır.
 use crate::fsutil::{move_aside, write_atomic};
+use crate::vault::Secret;
 use rp_text::{Eol, FileFormat, FileStamp, Snapshot};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs::{self, File};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
 /// Bundan büyük kirli belgeler yedeklenmez, çıkışta sorulur.
@@ -38,6 +40,8 @@ pub struct DocEntry {
     pub stamp: Option<StampEntry>,
     /// Yalnızca elle seçilmişse.
     pub language: Option<String>,
+    /// Yedek parolayla şifreli.
+    pub sealed: bool,
     /// Dosya birebir geri yazılamıyor; kaydetmeden önce sorulmalı.
     pub lossy: bool,
 }
@@ -183,11 +187,17 @@ impl Slot {
             m.docs.push(DocEntry {
                 uid,
                 untitled: i as u32 + 1,
+                sealed: self.is_sealed(&file),
                 backup: Some(file),
                 ..Default::default()
             });
         }
         Ok(m)
+    }
+    fn is_sealed(&self, file: &str) -> bool {
+        let mut head = [0; 64];
+        let read = File::open(self.dir.join(file)).and_then(|mut f| f.read(&mut head));
+        read.is_ok_and(|n| crate::vault::is_sealed_backup(&head[..n]))
     }
     /// Slotta yalnızca `rest` kalır.
     fn clear(&self, rest: &Manifest) {
@@ -225,9 +235,12 @@ pub struct Session {
     adopted: Vec<Adopted>,
 }
 
+pub type Content = (String, Snapshot, Option<Arc<Secret>>);
+
 /// Arka planda yazılacak iş.
 pub struct BackupJob {
-    pub contents: Vec<(String, Snapshot)>,
+    /// Dosya adı, metin ve şifreli belgeyse parolası.
+    pub contents: Vec<Content>,
     pub manifest: Manifest,
 }
 
@@ -272,7 +285,12 @@ impl Session {
     }
     /// Arka plan iş parçacığından çağrılır; aynı anda tek yazma yapılmalıdır.
     pub fn write(&mut self, job: &BackupJob) -> io::Result<()> {
-        for (name, snapshot) in &job.contents {
+        for (name, snapshot, secret) in &job.contents {
+            if let Some(s) = secret {
+                let sealed = s.seal_backup(&snapshot.read(0..snapshot.len()))?;
+                write_atomic(&self.slot.dir.join(name), |w| w.write_all(&sealed))?;
+                continue;
+            }
             write_atomic(&self.slot.dir.join(name), |w| {
                 snapshot
                     .chunks(0..snapshot.len())
@@ -353,7 +371,7 @@ mod tests {
     use super::*;
     use rp_text::Buffer;
 
-    fn doc(uid: u64, content: &str) -> (DocEntry, (String, Snapshot)) {
+    fn doc(uid: u64, content: &str) -> (DocEntry, Content) {
         let file = format!("{uid:016x}-0-1.bak");
         let entry = DocEntry {
             uid,
@@ -361,7 +379,7 @@ mod tests {
             backup: Some(file.clone()),
             ..Default::default()
         };
-        (entry, (file, Buffer::from_bytes(content.into()).snapshot()))
+        (entry, (file, Buffer::from_bytes(content.into()).snapshot(), None))
     }
     fn job(docs: &[(u64, &str)]) -> BackupJob {
         let (docs, contents): (Vec<_>, Vec<_>) = docs.iter().map(|(u, c)| doc(*u, c)).unzip();

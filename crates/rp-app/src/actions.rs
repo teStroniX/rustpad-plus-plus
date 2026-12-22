@@ -101,8 +101,24 @@ impl App {
             Cmd::FindInFolder => self.open_folder_search(),
             Cmd::GoToLine => self.goto_input = Some(String::new()),
             Cmd::Palette => self.open_pick(PickKind::Commands),
+            Cmd::QuickAccess => {
+                let s = &mut self.settings;
+                s.sidebar = !(s.sidebar && s.sidebar_quick);
+                s.sidebar_quick = true;
+            }
+            Cmd::AddQuick => {
+                if let Some(p) = self.active_path() {
+                    self.add_quick(&[p], None);
+                }
+            }
+            Cmd::Encrypt | Cmd::Decrypt => {
+                if let Some(p) = self.active_path() {
+                    self.toggle_seal(p);
+                }
+            }
             Cmd::Sidebar => {
-                self.settings.sidebar ^= true;
+                let s = &mut self.settings;
+                s.sidebar = !s.sidebar || std::mem::take(&mut s.sidebar_quick);
                 if self.settings.sidebar
                     && self.tree.root.is_none()
                     && let Some(d) = self.active_dir()
@@ -175,6 +191,11 @@ impl App {
         let Some(d) = self.ws.active_doc().filter(|d| !d.loading) else {
             return;
         };
+        if d.secret.is_some() {
+            // Yorumlayıcı diskteki şifreli dosyayı okurdu.
+            self.toasts.error(self.t(T::RunSealed));
+            return;
+        }
         let (id, language) = (d.id, d.hl.language().name);
         let own = run::rule(&self.settings.run, d.path.as_deref(), language).map(|r| r.0);
         let Some(ext) = own.or_else(|| run::extension(language)) else {
@@ -390,7 +411,8 @@ impl App {
     pub fn checked(&self, cmd: Cmd) -> bool {
         let s = &self.settings;
         match cmd {
-            Cmd::Sidebar => s.sidebar,
+            Cmd::Sidebar => s.sidebar && !s.sidebar_quick,
+            Cmd::QuickAccess => s.sidebar && s.sidebar_quick,
             Cmd::WordWrap => s.word_wrap,
             Cmd::Whitespace => s.show_whitespace,
             Cmd::LineNumbers => s.line_numbers,
@@ -416,7 +438,9 @@ impl App {
             | Cmd::Op(_)
             | Cmd::Eol(_)
             | Cmd::Edit(Command::Cut | Command::Indent | Command::Outdent) => !d.loading,
-            Cmd::CopyPath => d.path.is_some(),
+            Cmd::CopyPath | Cmd::AddQuick => d.path.is_some(),
+            Cmd::Encrypt => d.stamp.is_some() && d.secret.is_none() && !d.loading,
+            Cmd::Decrypt => d.stamp.is_some() && d.secret.is_some() && !d.loading,
             Cmd::Reveal | Cmd::Revert | Cmd::ReopenEncoding => d.stamp.is_some(),
             Cmd::NextDiff | Cmd::PrevDiff | Cmd::CopyDiff { .. } => self.is_comparing(),
             Cmd::FocusOtherView => self.ws.panes.len() > 1,

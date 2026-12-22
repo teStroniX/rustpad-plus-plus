@@ -3,6 +3,7 @@ mod compare;
 mod files;
 mod last;
 mod regress;
+mod sealed;
 mod settings;
 mod shell;
 mod ui;
@@ -36,6 +37,7 @@ impl Dialogs for FakeDialogs {
             DialogRequest::SearchFolder { .. } => DialogResult::SearchFolder(p),
             DialogRequest::SaveAs { doc, .. } => DialogResult::SaveAs(doc, p),
             DialogRequest::Compare { doc, .. } => DialogResult::Compare(doc, p),
+            DialogRequest::Quick { folder, .. } => DialogResult::Quick(p.into_iter().collect(), folder),
         }));
     }
 }
@@ -82,7 +84,9 @@ pub fn start_with(
     }
     let h = b.build_eframe(move |cc| App::new(&cc.egui_ctx, cfg));
     let mut e = Env { h, dialogs };
-    e.until("belgeler yüklensin", |a| a.ws.docs.values().all(|d| !d.loading));
+    e.until("belgeler yüklensin", |a| {
+        a.ws.docs.values().all(|d| !d.loading || d.locked)
+    });
     e
 }
 

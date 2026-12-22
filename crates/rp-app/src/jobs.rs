@@ -3,12 +3,16 @@ use crate::documents::{DocId, DocKey};
 use crate::files::{Opened, SaveOutcome};
 use crate::folder_search::FolderMsg;
 use crate::i18n::{Lang, T};
+use crate::quick::FileState;
 use crate::search::SearchMsg;
 use crate::sidebar::DirMsg;
+use crate::vault::{Moved, Secret};
 use rp_ops::{Change, OpError};
 use rp_text::{Eol, FileError, FileStamp};
+use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 pub enum Msg {
@@ -20,7 +24,7 @@ pub enum Msg {
     /// Oturumdan geri yüklenen kaydedilmemiş içerik.
     Restored {
         doc: DocId,
-        result: Result<Vec<u8>, Fault>,
+        result: Result<(Vec<u8>, Option<Arc<Secret>>), Fault>,
     },
     Saved {
         doc: DocId,
@@ -50,6 +54,14 @@ pub enum Msg {
     Search(SearchMsg),
     Folder(FolderMsg),
     Dir(DirMsg),
+    /// Kolay erişimdeki dosyaların durumu.
+    Quick(HashMap<PathBuf, FileState>),
+    /// Dosya şifrelendi ya da şifresi kaldırıldı. `asked`: parolayı kullanıcı yazdı.
+    Sealed {
+        path: PathBuf,
+        asked: bool,
+        result: Result<Moved, Fault>,
+    },
     Backup(Result<(), Fault>),
     /// Başka bir süreçten gelen açma isteği.
     Open(crate::instance::Request),
@@ -62,6 +74,8 @@ pub enum DialogResult {
     SaveAs(DocId, Option<PathBuf>),
     /// Belgeyle karşılaştırılacak dosya.
     Compare(DocId, Option<PathBuf>),
+    /// Kolay erişimdeki klasöre (yoksa köke) eklenecek dosyalar.
+    Quick(Vec<PathBuf>, Option<u64>),
 }
 
 #[derive(Clone)]
@@ -103,6 +117,20 @@ pub enum Fault {
     /// İş çöktü.
     Panic,
     File(FileError),
+    /// Şifreli; bilinen parolaların hiçbiri açmıyor.
+    Locked,
+    /// Şifreli içerik bozuk ya da desteklenmeyen türde.
+    Damaged,
+    /// Şifreli dosyalar belleğe sığacak boyutta olmalıdır.
+    TooLarge,
+    /// Yazılacak dosya zaten var.
+    Exists(String),
+}
+
+impl From<FileError> for Fault {
+    fn from(e: FileError) -> Self {
+        Self::File(e)
+    }
 }
 
 impl From<std::io::Error> for Fault {
@@ -116,6 +144,10 @@ impl Fault {
         match self {
             Self::Panic => lang.t(T::InternalError).to_owned(),
             Self::File(e) => e.message(lang.is_turkish()),
+            Self::Locked => lang.t(T::WrongPassword).to_owned(),
+            Self::Damaged => lang.t(T::SealedDamaged).to_owned(),
+            Self::TooLarge => lang.t(T::SealedTooLarge).to_owned(),
+            Self::Exists(p) => crate::i18n::fill(lang.t(T::FileExists), &[p]),
         }
     }
 }

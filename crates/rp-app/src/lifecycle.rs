@@ -5,11 +5,11 @@ use crate::files::{self, DialogRequest, Expect, Opened, SaveOutcome};
 use crate::i18n::{T, fill};
 use crate::jobs::{DialogResult, Fault, Msg};
 use crate::prompts::{Answer, Prompt};
-use crate::session::{BackupJob, DocEntry, MAX_BACKUP, Manifest, PaneEntry, Session, TabEntry};
+use crate::session::{BackupJob, Content, DocEntry, MAX_BACKUP, Manifest, PaneEntry, Session, TabEntry};
 use eframe::Frame;
 use egui::{Context, ViewportCommand};
 use rp_syntax::Highlighter;
-use rp_text::{Buffer, Encoding, Selection, Snapshot};
+use rp_text::{Buffer, Encoding, Selection};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -71,6 +71,14 @@ impl Backup {
                 .map_or(0, |d| d.as_nanos() as u64),
         }
     }
+    pub fn file(&self, name: &str) -> PathBuf {
+        self.dir.join(name)
+    }
+    /// Açılmayan belgenin yedeği varsa bildirimde kalır ve silinmez.
+    pub fn keep_unread(&mut self, id: DocId) {
+        let entry = self.restored.iter().find(|e| e.uid == id.0);
+        self.unread.extend(entry.filter(|e| e.backup.is_some()).cloned());
+    }
     /// Oturumu etkileyebilecek bir şey oldu.
     pub fn touch(&mut self) {
         self.due.get_or_insert_with(|| Instant::now() + BACKUP_DELAY);
@@ -93,6 +101,8 @@ impl App {
             if self.quit == Quit::No {
                 self.quit = Quit::Pending;
                 self.backup.discard.clear();
+                // Parola bekleyen belgeler oturumda kalır; çıkışı durdurmasınlar.
+                self.prompts.retain(|p| !p.wants_password());
             }
             // Aynı karede gelen son tuşlar henüz belgeye işlenmedi; bir kare beklenir.
             ctx.request_repaint();
@@ -117,6 +127,7 @@ impl App {
             && !self.dialog_open
             && self.save_queue.is_empty()
             && !self.op_running
+            && self.sealing.running == 0
             // Yoldaki yer imleri oturuma yazılmalı.
             && self.relocations.is_empty()
             // Okunmakta olan yedek henüz kirli sayılmaz; beklenmezse silinebilir.
@@ -124,7 +135,7 @@ impl App {
                 .ws
                 .docs
                 .values()
-                .all(|d| d.saving.is_none() && !(d.loading && d.backup.is_some()))
+                .all(|d| d.saving.is_none() && (d.locked || !(d.loading && d.backup.is_some())))
     }
 
     fn pump_queues(&mut self, frame: &Frame) {
@@ -185,7 +196,7 @@ impl App {
         d.loading = true;
         d.opened = false;
         d.if_missing = if_missing;
-        files::load(&self.jobs, &d, path, None, None);
+        files::load(&self.jobs, &d, path, None, None, self.passwords(None));
         self.add_replacing_pristine(d);
         if let Some((tab, _)) = self.ws.active_mut() {
             tab.goto = goto;
@@ -229,8 +240,13 @@ impl App {
                     self.set_folder(p);
                 }
             }
-            Ok(Opened::File(file, canonical)) => {
+            Ok(Opened::File(file, canonical, secret)) => {
                 let first = !d.opened;
+                d.tried = false;
+                if let Some(s) = &secret {
+                    let p = s.passphrase.clone();
+                    self.remember(&p);
+                }
                 // Kısa yol/bağlantı ile aynı dosya zaten açıksa ikinci kopya kapatılır.
                 if first && let Some(c) = &canonical {
                     let twin =
@@ -258,7 +274,8 @@ impl App {
                     return;
                 };
                 let old = d.buffer.snapshot();
-                d.replace_content(file);
+                d.secret = secret;
+                d.replace_content(*file);
                 d.canonical = canonical;
                 d.backup = None;
                 let lossy = d
@@ -289,6 +306,7 @@ impl App {
                     }
                 }
             }
+            Err(Fault::Locked) => self.ask_password(id),
             Err(e) => {
                 let name = d.path.clone().unwrap_or_default();
                 if d.opened {
@@ -326,6 +344,8 @@ impl App {
     }
 
     pub fn reload(&mut self, id: DocId, encoding: Option<Encoding>) {
+        let secret = self.ws.docs.get(&id).and_then(|d| d.secret.clone());
+        let known = self.passwords(secret.as_ref());
         let Some(d) = self.ws.docs.get_mut(&id) else {
             return;
         };
@@ -333,11 +353,12 @@ impl App {
         if d.loading || d.saving.is_some() {
             return;
         }
+        d.tried = false;
         if encoding.is_some() {
             d.encoding_manual = encoding;
         }
         d.loading = true;
-        files::load(&self.jobs, d, path, d.encoding_manual, None);
+        files::load(&self.jobs, d, path, d.encoding_manual, None, known);
     }
 
     // --- Kaydetme ---
@@ -488,6 +509,7 @@ impl App {
                     self.compare_with_file(doc, p);
                 }
             }
+            DialogResult::Quick(paths, folder) => self.add_quick(&paths, folder),
             DialogResult::SaveAs(id, None) => self.abort_pending(Some(id)),
             DialogResult::SaveAs(id, Some(path)) => {
                 let other = self.ws.find_path(&path).filter(|o| *o != id);
@@ -611,6 +633,25 @@ impl App {
                     files::save(&self.jobs, d, path, expect);
                 }
             }
+            (Prompt::Unlock { doc, .. }, Answer::Primary) => {
+                let p = self.take_password();
+                self.unlock(doc, p);
+            }
+            (Prompt::Unlock { doc, .. }, _) => self.cancel_unlock(doc),
+            (Prompt::Seal { path }, Answer::Primary) => {
+                let p = self.take_password();
+                self.start_seal(path, Some(p), true);
+            }
+            (Prompt::Unseal { path, .. }, Answer::Primary) => {
+                let p = self.take_password();
+                self.start_seal(path, Some(p), false);
+            }
+            (Prompt::Seal { .. } | Prompt::Unseal { .. }, _) => drop(self.take_password()),
+            (Prompt::RemoveFolder { id, .. }, Answer::Primary) => {
+                let r = self.quick.remove(id);
+                self.quick_done(r);
+            }
+            (Prompt::RemoveFolder { .. }, _) => {}
             (Prompt::BackupFailed { .. }, _) => {
                 self.quit = Quit::Done;
                 ctx.request_repaint();
@@ -723,13 +764,14 @@ impl App {
         }
     }
 
-    #[expect(clippy::type_complexity)]
-    fn manifest(&mut self) -> (Manifest, Vec<(String, Snapshot)>, Vec<(DocId, BackupRef)>) {
+    fn manifest(&mut self) -> (Manifest, Vec<Content>, Vec<(DocId, BackupRef)>) {
         let (mut contents, mut refs) = (vec![], vec![]);
         if self.quit == Quit::Finishing && !self.settings.restore_session {
-            // Açılışta okunamayan yedek sorulmadı; sonraki açılışta kurtarılsın.
+            // Açılışta okunamayan ve parolası yazılmayan yedekler sonraki açılışta kurtarılsın.
+            let locked = |e: &&DocEntry| self.ws.docs.get(&DocId(e.uid)).is_some_and(|d| d.locked);
+            let locked = self.backup.restored.iter().filter(locked);
             let manifest = Manifest {
-                docs: self.backup.unread.clone(),
+                docs: self.backup.unread.iter().chain(locked).cloned().collect(),
                 ..Default::default()
             };
             return (manifest, contents, refs);
@@ -761,7 +803,7 @@ impl App {
                         revision: s.revision(),
                     },
                 ));
-                contents.push((file.clone(), s));
+                contents.push((file.clone(), s, d.secret.clone()));
                 Some(file)
             };
             if backup.is_none() && d.path.is_none() {
@@ -771,6 +813,7 @@ impl App {
                 uid: d.id.0,
                 path: d.path.as_ref().map(|p| p.to_string_lossy().into_owned()),
                 untitled: d.untitled,
+                sealed: backup.is_some() && self.is_sealed_doc(d),
                 backup,
                 format: d.format.into(),
                 saved_format: d.saved_format.into(),
@@ -820,9 +863,9 @@ impl App {
 
     pub fn restore_session(&mut self, m: Manifest) {
         if let Some(f) = &m.folder {
-            let sidebar = self.settings.sidebar;
+            let shown = (self.settings.sidebar, self.settings.sidebar_quick);
             self.set_folder(f.into());
-            self.settings.sidebar = sidebar;
+            (self.settings.sidebar, self.settings.sidebar_quick) = shown;
         }
         // Ayar kapalı olsa da çökmeden kalan kaydedilmemiş içerik geri yüklenir.
         let docs: Vec<&DocEntry> = m
@@ -861,11 +904,12 @@ impl App {
                     generation: u32::MAX,
                     revision: 0,
                 });
-                files::restore(&self.jobs, d.id, self.backup.dir.join(b));
+                let known = self.passwords(None);
+                files::restore(&self.jobs, d.id, self.backup.file(b), e.sealed, known);
             } else if let Some(p) = d.path.clone() {
                 // Dosya değişmediyse önceki kodlama (elle seçilmiş olabilir) geçerlidir.
                 let encoding = d.stamp.map(|s| (d.format.encoding, s));
-                files::load(&self.jobs, &d, p, None, encoding);
+                files::load(&self.jobs, &d, p, None, encoding, self.passwords(None));
             }
             self.ws.docs.insert(d.id, d);
         }
@@ -911,12 +955,32 @@ impl App {
         self.backup.due = Some(Instant::now());
     }
 
-    pub fn on_restored(&mut self, id: DocId, result: Result<Vec<u8>, Fault>) {
+    /// Yüklenmekte olan belgenin yedeği, oturumdan geldiği gibidir.
+    fn is_sealed_doc(&self, d: &Document) -> bool {
+        let restored = self.backup.restored.iter().find(|e| e.uid == d.id.0);
+        if d.loading {
+            restored.is_some_and(|e| e.sealed)
+        } else {
+            d.secret.is_some()
+        }
+    }
+
+    pub fn on_restored(
+        &mut self,
+        id: DocId,
+        result: Result<(Vec<u8>, Option<Arc<crate::vault::Secret>>), Fault>,
+    ) {
+        if let Ok((_, Some(s))) = &result {
+            self.remember(&s.passphrase);
+        }
         let Some(d) = self.ws.docs.get_mut(&id) else {
             return;
         };
         match result {
-            Ok(bytes) => {
+            Err(Fault::Locked) => self.ask_password(id),
+            Ok((bytes, secret)) => {
+                d.secret = secret;
+                d.tried = false;
                 d.buffer = Buffer::from_bytes(bytes);
                 d.force_dirty();
                 d.generation += 1;

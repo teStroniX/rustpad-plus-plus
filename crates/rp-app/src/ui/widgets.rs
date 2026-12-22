@@ -17,6 +17,7 @@ pub enum Icon {
     File,
     Refresh,
     More,
+    Lock,
 }
 
 /// Simgeyi 16x16'lık bir alana göre çizer.
@@ -73,6 +74,19 @@ pub fn paint(ui: &Ui, icon: Icon, center: Pos2, size: f32, color: Color32) {
                 .collect();
             g.add(Shape::line(arc, s));
             line(&[(12.9, 1.8), (12.0, 5.0), (8.9, 4.2)]);
+        }
+        Icon::Lock => {
+            let body = Rect::from_two_pos(p(3.5, 7.5), p(12.5, 14.0));
+            g.rect_stroke(body, 1.5 * k, s, StrokeKind::Middle);
+            line(&[
+                (5.3, 7.5),
+                (5.3, 5.0),
+                (6.2, 3.0),
+                (8.0, 2.2),
+                (9.8, 3.0),
+                (10.7, 5.0),
+                (10.7, 7.5),
+            ]);
         }
         Icon::More => {
             for y in [3.5, 8.0, 12.5] {

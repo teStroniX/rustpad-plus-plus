@@ -13,13 +13,16 @@ use crate::jobs::{Jobs, Msg};
 use crate::lifecycle::{Backup, Quit};
 use crate::pick::{Pick, PickAction};
 use crate::prompts::{Answer, Prompt};
+use crate::quick::Quick;
 use crate::relocate::{Item, Relocations, Step, Target};
+use crate::sealing::Sealing;
 use crate::search::{Find, SearchMsg};
 use crate::session::Session;
 use crate::settings::{self, MachineState, Problem, Settings, ThemePref};
 use crate::sidebar::Tree;
 use crate::toasts::Toasts;
 use crate::ui::MenuKeys;
+use crate::ui::quick_panel::QuickArea;
 use crate::ui::settings_page::SettingsUi;
 use crate::ui::terminal_panel::Terminals;
 use crate::{fonts, theme};
@@ -81,6 +84,12 @@ pub struct App {
     pub find: Find,
     pub folder: FolderSearch,
     pub tree: Tree,
+    pub quick: Quick,
+    /// Kolay erişim listesinin son karedeki yeri; bırakılan dosyalar oraya eklenir.
+    pub quick_area: QuickArea,
+    pub sealing: Sealing,
+    /// Panelden istenen dosya penceresi; çerçeve gerektiğinden sonraki karede açılır.
+    pub quick_dialog: Option<crate::files::DialogRequest>,
     pub pick: Option<Pick>,
     pub prompts: VecDeque<Prompt>,
     /// Açıksa "satıra git" kutusunun metni.
@@ -148,6 +157,7 @@ impl App {
             Ok((s, m)) => (Some(s), m, None),
             Err(e) => (None, Default::default(), Some(e.to_string())),
         };
+        let (quick, quick_problem) = Quick::load(cfg.data_dir.join("quick-access.json"));
         let unread = session.as_ref().map(Session::unread).unwrap_or_default();
         let mut app = Self {
             ws: Workspace::default(),
@@ -165,6 +175,10 @@ impl App {
             find: Find::new(),
             folder: FolderSearch::default(),
             tree: Tree::default(),
+            quick,
+            quick_area: QuickArea::default(),
+            sealing: Sealing::default(),
+            quick_dialog: None,
             pick: None,
             prompts: VecDeque::new(),
             goto_input: None,
@@ -223,6 +237,14 @@ impl App {
             app.toasts
                 .error(fill(app.t(T::BackupUnread), &[&p.to_string_lossy()]));
         }
+        if let Some(p) = quick_problem {
+            let text = match p {
+                Ok(p) => fill(app.t(T::QuickCorrupt), &[&p.to_string_lossy()]),
+                Err(e) => fill(app.t(T::QuickFailed), &[&e.to_string()]),
+            };
+            app.toasts.error(text);
+        }
+        app.quick.check(&app.jobs);
         app.restore_session(manifest);
         for t in cfg.targets {
             app.open_target(t.path, target_goto(t.line, t.column));
@@ -475,6 +497,8 @@ impl App {
             Msg::Search(m) => self.on_search(m),
             Msg::Folder(m) => self.folder.on_msg(m),
             Msg::Dir(m) => self.tree.on_msg(m),
+            Msg::Quick(s) => self.quick.on_states(s),
+            Msg::Sealed { path, asked, result } => self.on_sealed(path, asked, result),
             Msg::Backup(r) => self.on_backup(r),
             Msg::Open(_) => {}
         }
@@ -615,6 +639,8 @@ impl App {
         self.watcher.update(files, focused, gained);
         if gained {
             self.tree.refresh(&self.jobs);
+            let r = self.quick.refresh();
+            self.quick_done(r);
         }
         self.was_focused = focused;
     }
@@ -711,6 +737,7 @@ impl App {
     pub fn set_folder(&mut self, path: PathBuf) {
         self.tree.set_root(Some(path), &self.jobs);
         self.settings.sidebar = true;
+        self.settings.sidebar_quick = false;
         self.backup.touch();
     }
 }
@@ -755,9 +782,13 @@ impl eframe::App for App {
         self.pump(ctx, frame);
         self.reap_terminals();
         self.restart_run(ctx);
+        if let Some(d) = self.quick_dialog.take() {
+            self.dialog(d, frame);
+        }
         let dropped = ctx.input_mut(|i| std::mem::take(&mut i.raw.dropped_files));
-        for f in dropped {
-            self.open_target(f.path().to_path_buf(), None);
+        if !dropped.is_empty() {
+            let paths = dropped.iter().map(|f| f.path().to_path_buf()).collect();
+            self.drop_files(paths, crate::ui::quick_panel::drop_position(ctx));
         }
         // Terminaldeyken Alt+harf kabuğundur.
         if !self.settings_open && !self.terminals.focused {

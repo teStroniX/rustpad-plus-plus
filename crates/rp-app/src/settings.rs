@@ -207,6 +207,8 @@ pub struct Settings {
     pub minimap: bool,
     pub toolbar: bool,
     pub sidebar: bool,
+    /// Kenar panelinde klasör yerine kolay erişim görünür.
+    pub sidebar_quick: bool,
     pub restore_session: bool,
     pub search_respects_gitignore: bool,
     pub status_bar: bool,
@@ -254,6 +256,7 @@ impl Default for Settings {
             minimap: false,
             toolbar: true,
             sidebar: false,
+            sidebar_quick: false,
             restore_session: true,
             search_respects_gitignore: true,
             status_bar: true,

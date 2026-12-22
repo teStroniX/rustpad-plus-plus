@@ -2,9 +2,10 @@
 use super::widgets::{primary_button, row, text_in};
 use crate::app::App;
 use crate::documents::DocId;
-use crate::i18n::{T, fill};
+use crate::i18n::{Lang, T, fill};
 use crate::pick::{Pick, PickKind};
 use crate::prompts::{Answer, Prompt};
+use crate::sealing::Fields;
 use crate::theme::Palette;
 use crate::toasts::Kind;
 use egui::{
@@ -20,6 +21,9 @@ const VISIBLE: f32 = ROW * 12.0;
 pub(crate) fn pick_id() -> Id {
     Id::unique("pick")
 }
+fn password_id() -> Id {
+    Id::unique("password")
+}
 fn goto_id() -> Id {
     Id::unique("goto")
 }
@@ -27,6 +31,10 @@ fn goto_id() -> Id {
 impl App {
     /// Açık pencerede yazının gideceği alan.
     pub fn input_target(&self) -> Option<Id> {
+        if let Some(p) = self.prompts.front() {
+            let waits = p.wants_password() && !self.sealing.fields.placed;
+            return waits.then(|| password_id().with(false));
+        }
         let id = if self.pick.is_some() {
             pick_id()
         } else if self.goto_input.is_some() {
@@ -34,7 +42,7 @@ impl App {
         } else {
             return None;
         };
-        self.prompts.is_empty().then(|| id.with("input"))
+        Some(id.with("input"))
     }
 
     pub(super) fn overlays(&mut self, ctx: &Context, p: &Palette) {
@@ -164,6 +172,7 @@ impl App {
         let Some(prompt) = self.prompts.front().cloned() else {
             return;
         };
+        let mut fields = std::mem::take(&mut self.sealing.fields);
         let name = |id: &DocId| {
             let doc = self.ws.docs.get(id);
             doc.map(|d| self.doc_name(d)).unwrap_or_default()
@@ -209,6 +218,30 @@ impl App {
                 T::ReloadDiscard,
                 None,
             ),
+            Prompt::Unlock { doc, .. } => (
+                fill(t(T::AskUnlock), &[&name(doc)]),
+                t(T::AskUnlockBody).to_owned(),
+                T::Unlock,
+                None,
+            ),
+            Prompt::Seal { path } => (
+                fill(t(T::AskSeal), &[&file_name(path)]),
+                fill(t(T::AskSealBody), &[&file_name(&crate::vault::sealed_path(path))]),
+                T::SealNow,
+                None,
+            ),
+            Prompt::Unseal { path, .. } => (
+                fill(t(T::AskUnseal), &[&file_name(path)]),
+                t(T::AskUnsealBody).to_owned(),
+                T::Decrypt,
+                None,
+            ),
+            Prompt::RemoveFolder { name, .. } => (
+                fill(t(T::AskRemoveFolder), &[name]),
+                t(T::AskRemoveFolderBody).to_owned(),
+                T::QuickRemove,
+                None,
+            ),
             // Güvenli seçenek (vazgeç) öne çıkar.
             Prompt::BackupFailed { error } => (
                 t(T::AskQuitAnyway).to_owned(),
@@ -217,13 +250,22 @@ impl App {
                 Some(T::QuitAnyway),
             ),
         };
+        let mut sealing = std::mem::take(&mut fields);
+        let lang = self.lang;
         let mut answer = dialog(ctx, Id::unique("prompt"), |ui| {
             ui.set_width(420.0);
             ui.label(RichText::new(title).size(15.0).strong());
             ui.label(body);
+            let (mut ready, mut entered) = (true, false);
+            if prompt.wants_password() {
+                (ready, entered) = password_fields(ui, lang, &prompt, &mut sealing);
+            }
             buttons(ui, |ui| {
                 let mut a = None;
-                if primary_button(ui, t(primary)).clicked() {
+                let ok = ui
+                    .add_enabled_ui(ready, |ui| primary_button(ui, t(primary)))
+                    .inner;
+                if ok.clicked() || (ready && entered) {
                     let cancel = primary == T::Cancel;
                     a = Some(if cancel { Answer::Cancel } else { Answer::Primary });
                 }
@@ -241,6 +283,7 @@ impl App {
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
             answer = Some(Answer::Cancel);
         }
+        self.sealing.fields = sealing;
         if let Some(a) = answer {
             self.prompts.pop_front();
             self.answers.push((prompt, a));
@@ -320,6 +363,64 @@ fn pick_rows(ui: &mut Ui, id: Id, pick: &mut Pick, p: &Palette) -> bool {
     let y = out.state.clamped_offset().y;
     ui.data_mut(|d| d.insert_temp(id, y));
     clicked
+}
+
+fn file_name(path: &std::path::Path) -> String {
+    path.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Parola alanları; parolanın kullanılabilir olduğunu ve Enter'a basıldığını döndürür.
+fn password_fields(ui: &mut Ui, lang: Lang, prompt: &Prompt, f: &mut Fields) -> (bool, bool) {
+    let p = crate::theme::of(ui);
+    let twice = matches!(prompt, Prompt::Seal { .. });
+    let mut entered = false;
+    let enter = ui.input(|i| i.key_pressed(Key::Enter));
+    let mut field = |ui: &mut Ui, text: &mut String, again: bool, hint: T| {
+        let r = ui.add(
+            TextEdit::singleline(text)
+                .id(password_id().with(again))
+                .password(!f.show)
+                .hint_text(lang.t(hint))
+                .desired_width(f32::INFINITY),
+        );
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::PasswordInput, true, lang.t(hint)));
+        entered |= r.lost_focus() && enter;
+        r
+    };
+    let first = field(ui, &mut f.text, false, T::Password);
+    if !std::mem::replace(&mut f.placed, true) {
+        first.request_focus();
+    }
+    if twice {
+        let r = field(ui, &mut f.again, true, T::PasswordAgain);
+        // İlk alanda Enter ikinciye geçer.
+        if first.lost_focus() && enter {
+            r.request_focus();
+            entered = false;
+        }
+    }
+    ui.checkbox(&mut f.show, lang.t(T::PasswordShow));
+    let wrong = matches!(
+        prompt,
+        Prompt::Unlock { wrong: true, .. } | Prompt::Unseal { wrong: true, .. }
+    );
+    if wrong && f.text.is_empty() {
+        ui.colored_label(p.error, lang.t(T::WrongPassword));
+    }
+    if twice {
+        if !f.again.is_empty() && f.again != f.text {
+            ui.colored_label(p.error, lang.t(T::PasswordMismatch));
+        }
+        ui.label(RichText::new(lang.t(T::SealWarning)).strong());
+    }
+    let ready = !f.text.is_empty() && (!twice || f.text == f.again);
+    if entered && !ready {
+        ui.memory_mut(|m| m.request_focus(password_id().with(twice)));
+    }
+    (ready, entered)
 }
 
 fn dialog<R>(ctx: &Context, id: Id, content: impl FnOnce(&mut Ui) -> R) -> R {

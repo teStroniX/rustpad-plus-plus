@@ -11,6 +11,11 @@ const ROW: f32 = 22.0;
 
 impl App {
     pub(super) fn sidebar_panel(&mut self, ui: &mut Ui) {
+        self.sidebar_tabs(ui);
+        if self.settings.sidebar_quick {
+            self.quick_panel(ui);
+            return;
+        }
         let p = theme::of(ui);
         let Some(root) = self.tree.root.clone() else {
             ui.add_space(10.0);
@@ -47,7 +52,7 @@ impl App {
         }
         let rows = self.tree.rows();
         let active = self.active_path().map(|p| path_key(&p));
-        let (mut clicked, mut terminal, mut problem) = (None, None, None);
+        let (mut clicked, mut terminal, mut problem, mut quick) = (None, None, None, None);
         ui.spacing_mut().item_spacing.y = 0.0;
         let area = ScrollArea::vertical().id_salt("tree").auto_shrink(false);
         area.show_rows(ui, ROW, rows.len(), |ui, range| {
@@ -83,6 +88,9 @@ impl App {
                     {
                         problem = Some(e.to_string());
                     }
+                    if !t.entry.is_dir && ui.button(self.t(T::AddQuick)).clicked() {
+                        quick = Some(path.clone());
+                    }
                     if ui.button(self.t(T::CopyPath)).clicked() {
                         ui.ctx().copy_text(path.to_string_lossy().into_owned());
                     }
@@ -95,6 +103,7 @@ impl App {
         if let Some(dir) = terminal {
             self.start_terminal(self.settings.terminal, &dir);
         }
+        self.add_quick(quick.as_slice(), None);
         if let Some(text) = problem {
             self.toasts.error(text);
         }
