@@ -357,7 +357,13 @@ fn terminal_text_is_selected_copied_and_scrolled() {
     e.until("istem", |a| screen(&a.terminals.list[0]).contains('>'));
     e.type_text("for /l %i in (1,1,60) do @echo row^_%i");
     e.keys(Modifiers::NONE, Key::Enter);
-    e.until("çıktı", |a| screen(&a.terminals.list[0]).contains("row_60"));
+    // İstem de dönsün; sonradan gelirse satırlar seçimden sonra bir kez daha kayar.
+    e.until("çıktı", |a| {
+        let shown = screen(&a.terminals.list[0]);
+        shown
+            .split_once("row_60")
+            .is_some_and(|(_, rest)| rest.contains('>'))
+    });
     e.h.run_steps(3);
     let area = e.h.get_by_label("cmd").rect();
     // İlk satır, sürüklenerek seçilir.

@@ -1,0 +1,17 @@
+# Changelog
+
+## 0.1.0
+
+First public release.
+
+- Opens a 1 GB file in about a quarter of a second
+- Tabs above the editor or in the sidebar, split view, folder tree and quick access panel
+- Multiple cursors, column selection, bookmarks and line operations
+- Find and replace with regular expressions, and search in folders
+- Editable side-by-side file comparison
+- Built-in terminal, and running the open file with F5
+- Formatting and minifying for JSON, SQL, XML, HTML, CSS, SCSS, Less, JavaScript and TypeScript
+- Password-encrypted files in the open age format
+- Highlighting for 191 language options, 16 themes and a system-following mode
+- Session restore and backup of unsaved text
+- Turkish and English interface

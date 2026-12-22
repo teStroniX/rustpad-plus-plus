@@ -39,6 +39,9 @@ if ($Uninstall) {
     return
 }
 
+# İndirilen arşivde program betiğin yanındadır.
+$beside = Join-Path $PSScriptRoot 'rustpad.exe'
+if (-not $Source -and (Test-Path -LiteralPath $beside)) { $Source = $beside }
 if (-not $Source) {
     $root = Split-Path $PSScriptRoot
     $Source = 'target\release', 'target-release\release' |

@@ -1,26 +1,188 @@
 # Rustpad++
 
-A lightweight text editor for Windows. It keeps the habits you know from Notepad++ and opens very large files without making you wait. Written in Rust with egui.
+[![Latest release](https://img.shields.io/github/v/release/teStroniX/rustpad-plus-plus)](https://github.com/teStroniX/rustpad-plus-plus/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-Rustpad++ is an independent project. It is not affiliated with or endorsed by Notepad++.
+A lightweight text editor for Windows that opens very large files without making you wait. It is a single program file of about 18 MB, written in Rust with egui, with a Turkish and English interface.
+
+![Rustpad++ with the folder tree, a Python file and its output in the terminal panel](docs/images/main.png)
+
+**[Download](#download)** · [Features](#features) · [Shortcuts](#shortcuts) · [Known limitations](#known-limitations) · [Building](#building)
+
+## Download
+
+Get the latest version from [Releases](https://github.com/teStroniX/rustpad-plus-plus/releases/latest). It needs 64-bit Windows 10 or 11 and nothing else.
+
+| File | Contents |
+|---|---|
+| `rustpad-plus-plus-<version>-windows-x64.zip` | The program, the installation script and the licenses |
+| `rustpad.exe` | Only the program; run it from any folder |
+| `SHA256SUMS.txt` | Checksums of both files |
+
+The program is not code-signed, so Windows SmartScreen may warn you the first time. You can compare the checksum before running it:
+
+```powershell
+Get-FileHash .\rustpad.exe
+```
+
+To install it for your user, extract the zip and run the script in it. It copies the program to `%USERPROFILE%\Apps\Rustpad++` and adds "Open with Rustpad++" to the context menu of files. It does not need administrator rights.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+The menu text and messages follow the Windows display language; choose one yourself with `-Language tr` or `-Language en`. To update, close Rustpad++ and run the script of the new version. `-Uninstall` removes the program and the menu entry, and keeps your settings and backups.
+
+The same files are also available as the NuGet package `RustpadPlusPlus` in [Packages](https://github.com/teStroniX/rustpad-plus-plus/pkgs/nuget/RustpadPlusPlus). GitHub asks for an account and a token with the `read:packages` permission to download NuGet packages.
 
 ## Features
 
-- Tabs above the editor or as a list in the sidebar, toolbar, split view, folder tree, command palette, Turkish and English interface
-- 16 themes with live preview: our own dark and light, Dracula, One Dark, One Light, Monokai, Nord, Tokyo Night, Catppuccin Mocha and Latte, Gruvbox and Solarized in dark and light, GitHub Dark and Light (some colors are adjusted for readability)
-- Multiple cursors, column selection, bookmarks, line operations
-- Run the open file with F5 in the terminal panel or in its own console window, using the installed program for its language (Python, JavaScript, PowerShell, Go, Rust and others); the command for each extension can be changed in the settings
-- Quick access panel for the files you use often, with folders and drag and drop; the files stay where they are on disk
-- Password-encrypted files in the open [age](https://age-encryption.org) format: open, edit and save them without writing plain text to disk, including backups. A forgotten password cannot be recovered
-- Built-in terminal with tabs in the folder of the file or the open folder: PowerShell, Command Prompt, Git Bash or your own command; it can also open in a separate window (including Windows Terminal)
-- Format or minify the document by its type: JSON, SQL, XML, HTML, CSS, SCSS, Less, JavaScript and TypeScript; indentation, SQL keyword case, line breaks and formatting on save can be set
-- Full-screen settings page: font, line height, ruler, bracket closing, clean-up on save, defaults for new files and more
-- Every shortcut can be changed
-- Find and replace with regex support, and search in folders
-- Side-by-side file comparison: aligned, editable on both sides (`+` added, `−` removed and `●` changed next to the line numbers), with copying of differences from one side to the other
-- 191 language options, minimap, word wrap
-- Encoding detection and conversion (UTF-8, UTF-16, Windows-1254 and others)
-- Session restore and backup of unsaved text
+### Large files
+
+- The text of a 1 GB UTF-8 file appears in about a quarter of a second, and its lines are indexed in the background. The whole program then uses about 61 MB of private memory. ([Measurements](docs/PROJECT_PLAN.md))
+- Large files are read from the disk as needed instead of being loaded into memory, and editing them stays fast.
+- Searching, sorting, saving and other long operations run in the background, so the window keeps responding.
+- Very long lines are supported; only the visible part is drawn.
+
+### Editing
+
+- **Multiple cursors:** add cursors above and below, select the next occurrence of the same text, or select a column with Alt+drag. Typing, pasting and line operations work at every cursor.
+- **Line operations:** duplicate, delete, move, join and reverse lines; remove duplicate or empty lines; sort ascending, descending or naturally (`a2` before `a10`).
+- **Text operations:** upper, lower, title and inverted case; trim leading or trailing spaces; convert between tabs and spaces; toggle comments with the syntax of the language.
+- **Typing help:** automatic indentation, automatic closing of brackets and quotes, matching bracket highlighting and jumping.
+- **Bookmarks** on lines, which move with the text.
+- Undo and redo for all of these, including operations on the whole document.
+
+### Search
+
+- Find and replace with match case, whole word, regular expression, wrap around and search in selection.
+- Every match can be marked in the text, and the number of matches is shown.
+- **Find in folder** lists the results by file and can follow the rules in `.gitignore`.
+- Go to a line, or to a line and column.
+
+### Files, tabs and panels
+
+- Tabs above the editor, or as a list in the sidebar; reorder them by dragging. A closed tab can be reopened.
+- **Split view** with two editors side by side, also for two places in the same document.
+- **Folder tree** of the folder you are working in.
+- **Quick access** for the files you use often: group them in folders of your own and arrange them by dragging. It is only a list; the files stay where they are on disk.
+- **Command palette** with every command and its shortcut, and a list of recent files.
+- Toolbar, status bar, minimap and full screen. Click an item in the status bar to change the indentation, encoding, line endings or language.
+- Drop files on the window to open them. A file opened from Explorer becomes a tab in the running window.
+
+### Safety of your work
+
+- Your session is restored at the next start: open files, cursor positions and unsaved text.
+- Unsaved text is backed up while you work, so it survives a crash.
+- A file is replaced only after the new content has been written completely.
+- You are told when another program changes or deletes an open file, and nothing is overwritten without asking.
+
+### Encrypted files
+
+![Encrypting a file listed in quick access](docs/images/encrypt.png)
+
+- Encrypt a file with a password, then open, edit and save it like any other. `notes.txt` becomes `notes.txt.age`.
+- The text is decrypted only in memory. The file, and the backups of its unsaved text, are always written encrypted.
+- The original is deleted only after the encrypted copy has been read back from the disk and opened successfully.
+- The format is the open [age](https://age-encryption.org) standard, so other age tools can open your files too.
+- The password is remembered until the program closes and is never saved.
+
+> **A forgotten password cannot be recovered.** Traces of the unencrypted original may also remain on the disk or in older backups. Encrypted files can be up to 256 MB.
+
+### Comparison
+
+![Two configuration files compared side by side](docs/images/compare.png)
+
+- Compare two files side by side with matching lines aligned. Added (`+`), removed (`−`) and changed (`●`) lines are marked next to the line numbers and on the scroll bar, and the changed parts of a line are highlighted.
+- Both sides stay editable, and the comparison follows your changes.
+- Copy one difference, the selected ones or all of them from one side to the other.
+- Differences in whitespace can be ignored.
+
+### Terminal and running files
+
+- **Built-in terminal** with tabs, in the folder of the open file or of the folder tree. Use PowerShell, Command Prompt, Git Bash or a command of your own, or open them in a separate window, including Windows Terminal.
+- **F5 runs the open file** in the terminal panel or in its own window, with the program installed for its language: Python, JavaScript, TypeScript, PowerShell, Batch, Bash, Ruby, PHP, Perl, Lua, R, Julia, Dart, Go, Java, C#, Rust, C and C++. HTML files open in the browser.
+- Rust, Go and C# files that belong to a project run the project.
+- The command for each file extension can be changed.
+
+### Formatting
+
+- Format or minify JSON, SQL, XML, HTML, CSS, SCSS, Less, JavaScript and TypeScript.
+- Set the indentation, blank lines, short JSON arrays, SQL keyword case, and line breaks for SQL columns and conditions.
+- Formatting on save can be turned on for the types you choose. If the content is invalid, the file is saved as it is.
+- On save, trailing spaces can be removed and a final line ending added.
+
+### Languages and encodings
+
+- Syntax highlighting for 191 language options, detected from the file name or the first line.
+- Encodings are detected on opening. A file can be reopened with another encoding or converted: UTF-8 with or without BOM, UTF-16, Windows-1250 to 1258, ISO-8859-2 and 15, KOI8-R, IBM866, Shift_JIS, EUC-JP, GB18030, Big5 and EUC-KR.
+- Before saving, you are warned if the chosen encoding cannot store a character.
+- Windows (CRLF), Unix (LF) and classic Mac (CR) line endings.
+
+### Appearance and settings
+
+- 16 themes with live preview, or follow the system: our own dark and light, Dracula, One Dark, One Light, Monokai, Nord, Tokyo Night, Catppuccin Mocha and Latte, Gruvbox and Solarized in dark and light, GitHub Dark and Light. Some colors are adjusted for readability.
+- A full-screen settings page for the font, line height, ruler, cursor, whitespace marks, word wrap, defaults for new files and more. Changes apply immediately.
+- Every shortcut can be changed.
+
+## Shortcuts
+
+These are the defaults; change them in Settings > Shortcuts. The command palette lists the rest.
+
+| Shortcut | Action |
+|---|---|
+| **General** | |
+| Ctrl+Shift+P | Command palette |
+| Ctrl+, | Settings |
+| F11 | Full screen |
+| **Files and tabs** | |
+| Ctrl+N / Ctrl+O | New / open |
+| Ctrl+S / Ctrl+Alt+S / Ctrl+Shift+S | Save / save as / save all |
+| Ctrl+W / Ctrl+Shift+T | Close tab / reopen the closed tab |
+| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
+| Ctrl+Shift+O | Recent files |
+| **Panels** | |
+| Ctrl+Shift+E / Ctrl+Shift+K / Ctrl+Shift+B | Folder tree / quick access / open tabs in the sidebar |
+| F8 | Go to the other half of the split view |
+| **Search** | |
+| Ctrl+F / Ctrl+H / Ctrl+Shift+F | Find / replace / find in folder |
+| F3 / Shift+F3 | Next / previous match |
+| Ctrl+G | Go to line |
+| Ctrl+B | Go to the matching bracket |
+| Ctrl+F2 / F2 / Shift+F2 | Toggle / next / previous bookmark |
+| **Editing** | |
+| Ctrl+D / Ctrl+L / Ctrl+J | Duplicate / delete / join lines |
+| Ctrl+Shift+↑ / ↓ | Move line |
+| Ctrl+U / Ctrl+Shift+U | Lower / upper case |
+| Ctrl+Q | Toggle comment |
+| Ctrl+Shift+D | Also select the next occurrence |
+| Ctrl+Alt+↑ / ↓ | Add a cursor above / below |
+| Alt+drag | Column selection |
+| **Running and terminal** | |
+| F5 | Run the open file |
+| Shift+F5 / Ctrl+Shift+F5 | Show or hide the terminal / new terminal |
+| **Comparison** | |
+| Ctrl+F7 | Start / end comparison |
+| F7 / Shift+F7 | Next / previous difference |
+| F9 / Shift+F9 | Copy the difference to the right / left |
+
+## Command line
+
+`rustpad.exe [file[:line[:column]]] [-n<line>] [-multiInst]`
+
+If the program is already running, the file opens as a tab in the existing window. `-multiInst` opens a new window.
+
+Settings and backups are stored in `%APPDATA%\Rustpad++`. Set the `RUSTPAD_DATA_DIR` environment variable to use another location.
+
+## Known limitations
+
+- Unsaved changes in documents larger than 64 MB are not backed up and are lost in a crash. On a normal exit you are asked whether to save them.
+- Files over 64 MB that are not UTF-8 are converted first when opened; this step cannot be cancelled.
+- Lines longer than 16 KB are not highlighted. In files over 64 MB, long block comments may be coloured incorrectly.
+- The program may crash if the disk or network share of an open large file is disconnected.
+- After sorting a very large document, bookmarks reach their places with a short delay (about 1 s for 100 MB).
+- Comparison does not count line ending types (CRLF/LF) as differences and turns word wrap off. Differences inside lines longer than 4 KB are not marked. In changed blocks longer than about 4000 lines, lines are paired in order rather than by similarity.
+- There are no plugins, macros, printing or right-to-left text.
 
 ## Building
 
@@ -30,76 +192,26 @@ You need Rust (version in `rust-toolchain.toml`), the Visual Studio C++ build to
 cargo build --release -p rp-app
 ```
 
-Output: `target\release\rustpad.exe`. It is a single file and needs no installation.
+The output is `target\release\rustpad.exe`. `scripts\install.ps1` also installs a build of your own.
 
 ```powershell
 cargo test --workspace
 ```
 
-## Installation
-
-The script copies the app to `%USERPROFILE%\Apps\Rustpad++` and adds "Open with Rustpad++" to the context menu of files. The menu text and the script's messages follow the Windows display language (Turkish or English); add `-Language tr` or `-Language en` to choose it yourself. It does not need administrator rights. To update, close Rustpad++ and run it again.
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\install.ps1
-```
-
-Add `-Uninstall` to remove it; settings and backups are kept.
-
-## Usage
-
-`rustpad.exe [file[:line[:column]]] [-n<line>] [-multiInst]`
-
-If the app is already running, the file opens as a tab in the existing window. `-multiInst` opens a new window.
-
-Default shortcuts; change them in Settings > Shortcuts (Ctrl+,).
-
-| Shortcut | Action |
-|---|---|
-| Ctrl+Shift+P | Command palette (all commands) |
-| Ctrl+F / Ctrl+H / Ctrl+Shift+F | Find / replace / find in folder |
-| F3 / Shift+F3 | Next / previous match |
-| Ctrl+G | Go to line |
-| Ctrl+D / Ctrl+L | Duplicate / delete line |
-| Ctrl+Shift+↑ / ↓ | Move line |
-| Ctrl+Q | Toggle comment |
-| Ctrl+Shift+D | Also select the next occurrence |
-| Ctrl+Alt+↑ / ↓ | Add a cursor above / below |
-| Alt+drag | Column selection |
-| F5 | Run the open file |
-| Ctrl+Shift+K / Ctrl+Shift+B | Show or hide quick access / the list of open tabs in the sidebar |
-| Shift+F5 / Ctrl+Shift+F5 | Show or hide the terminal / new terminal |
-| Ctrl+F7 | Start / end comparison |
-| F7 / Shift+F7 | Next / previous difference |
-| F9 / Shift+F9 | Copy the difference to the right / left (or all differences in the selection) |
-| Ctrl+F2 / F2 | Toggle bookmark / go to the next one |
-
-Settings and backups are stored in `%APPDATA%\Rustpad++`. Set the `RUSTPAD_DATA_DIR` environment variable to use another location.
-
-## Known limitations
-
-- Unsaved changes in documents larger than 64 MB are not backed up and are lost in a crash. On a normal exit you are asked whether to save them.
-- Files over 64 MB that are not UTF-8 are converted first when opened; this step cannot be cancelled.
-- Lines longer than 16 KB are not highlighted. In files over 64 MB, long block comments may be coloured incorrectly.
-- The app may crash if the disk or network share of an open large file is disconnected.
-- After sorting a very large document, bookmarks reach their places with a short delay (about 1 s for 100 MB).
-- Comparison does not count line ending types (CRLF/LF) as differences and turns word wrap off. Differences inside lines longer than 4 KB are not marked. In changed blocks longer than about 4000 lines, lines are paired in order rather than by similarity.
-- There are no plugins, macros, printing or right-to-left text.
-
-## Structure
-
 | Crate | Purpose |
 |---|---|
 | `rp-text` | Piece tree, line index, undo, encodings, safe saving |
 | `rp-search` | Document and folder search |
-| `rp-ops` | Line and selection operations |
+| `rp-ops` | Line and selection operations, formatting |
 | `rp-diff` | Line and in-line differences between two documents |
 | `rp-syntax` | Language detection, highlighting |
 | `rp-editor` | egui editor widget |
 | `rp-app` | The application |
 
-Design decisions: [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md)
+Design decisions: [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md). Changes in each version: [CHANGELOG.md](CHANGELOG.md).
+
+A tag such as `v0.1.0` that matches the version in `Cargo.toml` builds, tests and publishes that version with [GitHub Actions](.github/workflows/release.yml).
 
 ## License
 
-[MIT](LICENSE). Third-party libraries are covered by their own licenses.
+[MIT](LICENSE). Third-party libraries are covered by their own licenses, listed in `THIRD-PARTY-LICENSES.txt` in the download.

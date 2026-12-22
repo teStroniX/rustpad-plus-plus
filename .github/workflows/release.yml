@@ -1,0 +1,99 @@
+# A tag such as v0.1.0 builds, tests and publishes that version.
+# "Run workflow" does the same without publishing; the files are attached to the run.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked --no-fail-fast
+
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the version
+        id: version
+        run: |
+          $meta = cargo metadata --no-deps --format-version 1 --locked | ConvertFrom-Json
+          $version = ($meta.packages | Where-Object name -eq 'rp-app').version
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "The tag $env:GITHUB_REF_NAME does not match the version $version in Cargo.toml"
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - run: cargo build --release --locked -p rp-app
+      - name: Package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $name = "rustpad-plus-plus-$env:VERSION-windows-x64"
+          New-Item -ItemType Directory "stage/$name", dist | Out-Null
+          Copy-Item target/release/rustpad.exe, scripts/install.ps1, LICENSE, packaging/PACKAGE.md "stage/$name"
+          python scripts/licenses.py "stage/$name/THIRD-PARTY-LICENSES.txt"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          nuget pack packaging/rustpad.nuspec -BasePath "stage/$name" -Version $env:VERSION -OutputDirectory dist -NoDefaultExcludes
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Remove-Item "stage/$name/PACKAGE.md"
+          Compress-Archive "stage/$name" "dist/$name.zip"
+          Copy-Item target/release/rustpad.exe dist
+          Get-ChildItem dist/*.zip, dist/*.exe | ForEach-Object {
+            "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          } | Set-Content dist/SHA256SUMS.txt
+          # The text of this version in CHANGELOG.md becomes the release notes.
+          $log = Get-Content CHANGELOG.md -Raw
+          $match = [regex]::Match($log, "(?ms)^## $([regex]::Escape($env:VERSION))\s*$(.*?)(?=^## |\z)")
+          if (-not $match.Success) { throw "CHANGELOG.md has no entry for $env:VERSION" }
+          $match.Groups[1].Value.Trim() | Set-Content notes.md
+          Get-ChildItem dist
+          Get-Content dist/SHA256SUMS.txt, notes.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: |
+            dist
+            notes.md
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [test, build]
+    runs-on: windows-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+      - name: GitHub Packages
+        run: |
+          $package = Get-Item dist/*.nupkg
+          dotnet nuget push $package --source "https://nuget.pkg.github.com/$env:GITHUB_REPOSITORY_OWNER/index.json" --api-key $env:GH_TOKEN --skip-duplicate
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: GitHub release
+        run: |
+          $files = Get-ChildItem dist/*.zip, dist/*.exe, dist/SHA256SUMS.txt
+          gh release create $env:GITHUB_REF_NAME $files --repo $env:GITHUB_REPOSITORY --verify-tag --title "Rustpad++ $($env:GITHUB_REF_NAME.TrimStart('v'))" --notes-file notes.md
+          exit $LASTEXITCODE

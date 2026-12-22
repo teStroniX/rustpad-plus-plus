@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
+  <metadata>
+    <id>RustpadPlusPlus</id>
+    <version>$version$</version>
+    <title>Rustpad++</title>
+    <authors>teStroniX</authors>
+    <license type="expression">MIT</license>
+    <projectUrl>https://github.com/teStroniX/rustpad-plus-plus</projectUrl>
+    <repository type="git" url="https://github.com/teStroniX/rustpad-plus-plus.git" />
+    <readme>README.md</readme>
+    <description>Rustpad++ is a lightweight Windows text editor that opens very large files without the wait. The package contains the portable program in its tools folder.</description>
+    <tags>text-editor editor windows rust</tags>
+  </metadata>
+  <files>
+    <file src="rustpad.exe" target="tools" />
+    <file src="install.ps1" target="tools" />
+    <file src="LICENSE" target="tools\LICENSE.txt" />
+    <file src="THIRD-PARTY-LICENSES.txt" target="tools" />
+    <file src="PACKAGE.md" target="README.md" />
+  </files>
+</package>
