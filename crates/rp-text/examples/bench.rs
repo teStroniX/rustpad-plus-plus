@@ -163,6 +163,36 @@ mod bench {
         );
     }
 
+    /// 5 bin imleçte art arda 200 tuş.
+    fn multi_caret() {
+        const CARETS: usize = 5000;
+        let mut b = Buffer::from_bytes(b"0123456789 satir\n".repeat(200_000));
+        let gap = b.snapshot().len() / CARETS;
+        let base = private_mb();
+        let t = Instant::now();
+        for n in 0..200 {
+            let at = |typed: usize| -> Vec<_> { (0..CARETS).map(|i| i * gap + i * typed + typed).collect() };
+            let sels = |v: &[usize]| -> Vec<_> { v.iter().map(|&p| Selection::caret(p)).collect() };
+            let (before, after) = (at(n), at(n + 1));
+            let edits: Vec<_> = before
+                .iter()
+                .map(|&p| Edit {
+                    range: p..p,
+                    insert: b"x".to_vec(),
+                })
+                .collect();
+            b.edit(&edits, &sels(&before), &sels(&after), true).unwrap();
+        }
+        let each = ms(t.elapsed()) / 200.0;
+        let mem = private_mb() - base;
+        b.undo().unwrap();
+        println!("== {CARETS} imleçle 200 tuş");
+        println!(
+            "  tuş başına {each:.2} ms, özel bellek artışı {mem:.0} MB, tek adım: {}",
+            !b.can_undo()
+        );
+    }
+
     pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         let total = Instant::now();
         let dir = std::env::temp_dir();
@@ -188,6 +218,7 @@ mod bench {
         generate(&path, &vec![b'x'; 8 << 20])?;
         measure("1 GB, tek satır", &path)?;
         replace_all();
+        multi_caret();
         println!("toplam {:.1} sn", total.elapsed().as_secs_f64());
         dir.close()?;
         Ok(())
