@@ -18,6 +18,8 @@ pub enum Prompt {
         encoding: &'static str,
         close: bool,
     },
+    /// Dosya bu kodlamada birebir geri yazılamıyor.
+    Lossy { doc: DocId, path: PathBuf },
     /// Yeniden yükleme kaydedilmemiş değişiklikleri siler.
     Reload { doc: DocId, encoding: Option<Encoding> },
     /// Çıkışta yedek yazılamadı.

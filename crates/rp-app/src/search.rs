@@ -2,7 +2,8 @@
 use crate::diff;
 use crate::documents::{DocId, DocKey};
 use crate::jobs::{Jobs, Msg};
-use rp_search::{Cancel, Matcher, Query, SearchError};
+use rp_editor::EditSpan;
+use rp_search::{Cancel, Matcher, Query, Replacements, SearchError};
 use rp_text::{Edit, Snapshot};
 use std::ops::Range;
 use std::time::{Duration, Instant};
@@ -11,6 +12,12 @@ use std::time::{Duration, Instant};
 pub const MAX_MATCHES: usize = 100_000;
 const FLUSH: Duration = Duration::from_millis(200);
 /// Yazarken her tuşta tüm belge yeniden taranmasın.
+/// Sınırdan sonraki eşleşmelerin yeri bu aralıkla not edilir; sıra numarası buradan sayılır.
+const MARK_EVERY: usize = 1024;
+/// Görünen aralığın iki yanında vurgulanan pay.
+const MARGIN: usize = 64 * 1024;
+/// Sıra numarası için en çok bu kadar geriden sayılır.
+const COUNT_BACK: usize = 64 << 20;
 const EDIT_DEBOUNCE: Duration = Duration::from_millis(150);
 
 pub enum SearchMsg {
@@ -18,8 +25,15 @@ pub enum SearchMsg {
     Found {
         id: u64,
         new: Vec<Range<usize>>,
+        marks: Vec<usize>,
         total: usize,
         done: bool,
+    },
+    /// Saklama sınırını aşan aramada görünen yerin eşleşmeleri.
+    Window {
+        id: u64,
+        pane: usize,
+        pieces: Vec<Piece>,
     },
     Jump {
         id: u64,
@@ -35,8 +49,28 @@ pub enum SearchMsg {
     ReplaceAll {
         id: u64,
         key: DocKey,
-        edits: Option<Vec<Edit>>,
+        result: Option<Replacements>,
+        /// Yeni yerleri istenen konumlar.
+        positions: Vec<usize>,
     },
+}
+
+/// Görünen aralığın taranmış bir parçası.
+#[derive(Debug)]
+pub struct Piece {
+    range: Range<usize>,
+    matches: Vec<Range<usize>>,
+    /// İlk eşleşmenin belgedeki sırası; uzaksa sayılmaz.
+    first: Option<usize>,
+}
+
+#[derive(Default)]
+struct Window {
+    /// Sonuçların taraması; başka taramaya aitse eskidir ama yenisi gelene dek gösterilir.
+    scan: u64,
+    wanted: Vec<Range<usize>>,
+    task: Task,
+    pieces: Vec<Piece>,
 }
 
 pub struct Results {
@@ -46,6 +80,10 @@ pub struct Results {
     pub matches: Vec<Range<usize>>,
     pub total: usize,
     pub done: bool,
+    /// Sınırdan sonra her `MARK_EVERY` eşleşmeden birinin başlangıcı.
+    marks: Vec<usize>,
+    /// Eşleşmeler önceki sürümden kaydırıldı; ilk yeni sonuçla değişir.
+    stale: bool,
 }
 
 #[derive(Default)]
@@ -74,6 +112,9 @@ pub struct Find {
     pub results: Option<Results>,
     /// Yazarken aramanın başladığı yer.
     pub origin: usize,
+    /// Aramanın en son koyduğu veya başladığı seçim; farklıysa imleci kullanıcı taşımıştır.
+    pub seen: Option<(DocId, Range<usize>)>,
+    windows: [Window; 2],
     scan: Task,
     jump: Task,
     next_id: u64,
@@ -153,50 +194,51 @@ impl Find {
                 }
             }
         }
-        // Aynı arama tazelenirken eski vurgular ilk sonuca dek kalır; titreme olmaz.
-        let refreshing = self
+        // Aynı belgede aynı arama tazelenirken eski vurgular ilk sonuca dek kalır; titreme olmaz.
+        let old = self
             .results
-            .as_ref()
-            .is_some_and(|r| same_query(r) && r.key.id == key.id);
-        if !refreshing {
+            .take()
+            .filter(|r| same_query(r) && (r.key.id, r.key.generation) == (key.id, key.generation));
+        if old.is_none() {
             self.version += 1;
+            self.windows = Default::default();
         }
         self.edited_at = None;
         self.stop();
-        self.results = None;
         let matcher = self.matcher()?;
         self.scan = self.task();
+        let (matches, total, stale) = old.map_or((vec![], 0, false), |r| (r.matches, r.total, true));
         self.results = Some(Results {
             key,
             query: self.query.clone(),
             bounds: bounds.clone(),
-            matches: vec![],
-            total: 0,
+            matches,
+            total,
             done: false,
+            marks: vec![],
+            stale,
         });
         let (id, cancel, s) = (self.scan.id, self.scan.cancel.clone(), s.clone());
         jobs.spawn(
             move |jobs| {
                 let range = bounds.unwrap_or(0..s.len());
-                let (new, total) = scan(&matcher, &s, range, &cancel, |new, total| {
-                    jobs.send(Msg::Search(SearchMsg::Found {
+                let send = |f: Found, done| {
+                    Msg::Search(SearchMsg::Found {
                         id,
-                        new,
-                        total,
-                        done: false,
-                    }));
-                });
-                Msg::Search(SearchMsg::Found {
-                    id,
-                    new,
-                    total,
-                    done: true,
-                })
+                        new: f.new,
+                        marks: f.marks,
+                        total: f.total,
+                        done,
+                    })
+                };
+                let last = scan(&matcher, &s, range, &cancel, |f| jobs.send(send(f, false)));
+                send(last, true)
             },
             move || {
                 Msg::Search(SearchMsg::Found {
                     id,
                     new: vec![],
+                    marks: vec![],
                     total: 0,
                     done: true,
                 })
@@ -208,24 +250,30 @@ impl Find {
         self.scan.cancel.cancel();
     }
     /// Tarama sonucu; eski taramaların iletileri atılır.
-    pub fn on_found(&mut self, id: u64, new: Vec<Range<usize>>, total: usize, done: bool) {
+    pub fn on_found(&mut self, id: u64, new: Vec<Range<usize>>, marks: Vec<usize>, total: usize, done: bool) {
         if id == self.scan.id
             && !self.scan.cancel.is_cancelled()
             && let Some(r) = &mut self.results
         {
             self.version += 1;
+            if std::mem::take(&mut r.stale) {
+                r.matches.clear();
+            }
             r.matches.extend(new);
+            r.marks.extend(marks);
             r.total = total;
             r.done = done;
         }
     }
     /// Belge düzenlendi: vurgular ve arama aralığı kaydırılır, süren tarama durur.
-    pub fn on_edit(&mut self, before: DocKey, edits: &[Edit]) {
+    pub fn on_edit(&mut self, before: DocKey, edits: &[EditSpan]) {
         if self.bounds_doc == Some(before.id)
             && let Some(b) = &mut self.bounds
         {
             *b = diff::map_pos(b.start, edits)..diff::map_pos(b.end, edits);
-            if let Some(r) = &mut self.results {
+            if let Some(r) = &mut self.results
+                && r.key.id == before.id
+            {
                 r.bounds = Some(b.clone());
             }
         }
@@ -234,11 +282,122 @@ impl Find {
         {
             self.version += 1;
             diff::map_ranges(&mut r.matches, edits);
-            if !r.done {
-                self.stop();
-                self.results = None;
+            for p in self.windows.iter_mut().flat_map(|w| &mut w.pieces) {
+                diff::map_ranges(&mut p.matches, edits);
+                p.first = None;
             }
+            // Kaydırılan sonuçlar hiçbir sürümün tam sonucu değildir; geri alınsa da yeniden taranır.
+            r.key.revision = u64::MAX;
+            r.stale = true;
+            self.edited_at = Some(Instant::now());
+            self.stop();
         }
+    }
+
+    /// Saklama sınırını aşan aramada `visible` aralıklarının eşleşmelerini arka planda bulur.
+    pub fn look_at(&mut self, jobs: &Jobs, pane: usize, key: DocKey, s: &Snapshot, visible: &[Range<usize>]) {
+        let (Some(r), Some(w)) = (&self.results, self.windows.get(pane)) else {
+            return;
+        };
+        let stored = r.matches.last().map_or(0, |m| m.end);
+        if r.key != key || r.stale || r.total <= r.matches.len() {
+            return;
+        }
+        let beyond: Vec<_> = visible.iter().filter(|v| v.end > stored).cloned().collect();
+        let covers = |v: &Range<usize>| w.wanted.iter().any(|c| c.start <= v.start && v.end <= c.end);
+        if beyond.is_empty() || (w.scan == self.scan.id && beyond.iter().all(covers)) {
+            return;
+        }
+        let bounds = r.bounds.clone().unwrap_or(0..s.len());
+        let wanted: Vec<Range<usize>> = beyond
+            .iter()
+            .map(|v| v.start.saturating_sub(MARGIN)..v.end.saturating_add(MARGIN).min(s.len()))
+            .collect();
+        // (parça, saymaya başlanacak yer, oradaki eşleşmenin sırası)
+        let mut plan = vec![];
+        for p in &wanted {
+            let start = p.start.max(stored).max(bounds.start);
+            let i = r.marks.partition_point(|&m| m <= start);
+            let (from, index) = match i.checked_sub(1) {
+                Some(i) => (r.marks[i], r.matches.len() + i * MARK_EVERY),
+                None => (stored, r.matches.len()),
+            };
+            let near = start.saturating_sub(from) <= COUNT_BACK;
+            let from = if near { from } else { diff::clamp_pos(s, start) };
+            plan.push((start..p.end.min(bounds.end), from, near.then_some(index)));
+        }
+        let (scan, task) = (self.scan.id, self.task());
+        let Some(m) = self.matcher() else { return };
+        let (id, cancel, s) = (task.id, task.cancel.clone(), s.clone());
+        let w = &mut self.windows[pane];
+        w.task.cancel.cancel();
+        (w.scan, w.wanted, w.task) = (scan, wanted, task);
+        jobs.spawn(
+            move |_| {
+                let pieces = plan
+                    .into_iter()
+                    .map(|(range, from, index)| {
+                        let (mut skipped, mut matches) = (0, vec![]);
+                        m.for_each(&s, from..range.end.max(from), &cancel, &mut |r| {
+                            if r.end <= range.start {
+                                skipped += 1;
+                            } else {
+                                matches.push(r);
+                            }
+                            true
+                        });
+                        Piece {
+                            range,
+                            matches,
+                            first: index.map(|i| i + skipped),
+                        }
+                    })
+                    .collect();
+                Msg::Search(SearchMsg::Window { id, pane, pieces })
+            },
+            move || {
+                Msg::Search(SearchMsg::Window {
+                    id,
+                    pane,
+                    pieces: vec![],
+                })
+            },
+        );
+    }
+    pub fn on_window(&mut self, id: u64, pane: usize, pieces: Vec<Piece>) {
+        if let Some(w) = self.windows.get_mut(pane).filter(|w| w.task.id == id)
+            // Bu sırada düzenlenen belgede konumlar tutmaz.
+            && w.scan == self.scan.id
+            && self.results.as_ref().is_some_and(|r| !r.stale)
+        {
+            w.pieces = pieces;
+            self.version += 1;
+        }
+    }
+    /// Bölmede vurgulanacak eşleşmeler, sıralı.
+    pub fn highlights(&self, pane: usize) -> Vec<Range<usize>> {
+        let Some(r) = &self.results else {
+            return vec![];
+        };
+        let mut out = r.matches.clone();
+        for p in self.windows.get(pane).iter().flat_map(|w| &w.pieces) {
+            let end = out.last().map_or(0, |m| m.end);
+            out.extend(p.matches.iter().filter(|m| m.start >= end).cloned());
+        }
+        out
+    }
+    /// Seçili eşleşmenin 0 tabanlı sırası; bilinmiyorsa `None`.
+    pub fn ordinal(&self, pane: usize, sel: &Range<usize>) -> Option<usize> {
+        let r = self.results.as_ref()?;
+        let find = |v: &[Range<usize>]| v.binary_search_by_key(&sel.start, |m| m.start).ok();
+        if let Some(i) = find(&r.matches) {
+            return Some(i);
+        }
+        let pieces = &self.windows.get(pane)?.pieces;
+        pieces.iter().find_map(|p| {
+            let i = find(&p.matches)?;
+            (p.range.start < p.matches[i].end).then_some(p.first? + i)
+        })
     }
 
     pub fn start_jump(&mut self, jobs: &Jobs, key: DocKey, s: Snapshot, from: Range<usize>, forward: bool) {
@@ -286,7 +445,7 @@ impl Find {
             move || Msg::Search(SearchMsg::ReplaceOne { id, key, edit: None }),
         );
     }
-    pub fn start_replace_all(&mut self, jobs: &Jobs, key: DocKey, s: Snapshot) {
+    pub fn start_replace_all(&mut self, jobs: &Jobs, key: DocKey, s: Snapshot, positions: Vec<usize>) {
         self.jump.cancel.cancel();
         let Some(m) = self.matcher() else { return };
         self.jump = self.task();
@@ -294,12 +453,31 @@ impl Find {
         let bounds = self.bounds_for(key).unwrap_or(0..s.len());
         jobs.spawn(
             move |_| {
-                let edits = m.replace_all(&s, bounds, &with, &cancel);
-                Msg::Search(SearchMsg::ReplaceAll { id, key, edits })
+                let result = m.replace_all_mapped(&s, bounds, &with, &positions, &cancel);
+                Msg::Search(SearchMsg::ReplaceAll {
+                    id,
+                    key,
+                    result,
+                    positions,
+                })
             },
-            move || Msg::Search(SearchMsg::ReplaceAll { id, key, edits: None }),
+            move || {
+                Msg::Search(SearchMsg::ReplaceAll {
+                    id,
+                    key,
+                    result: None,
+                    positions: vec![],
+                })
+            },
         );
     }
+}
+
+#[derive(Default)]
+struct Found {
+    new: Vec<Range<usize>>,
+    marks: Vec<usize>,
+    total: usize,
 }
 
 /// Aralığı tarar; ara sonuçları düzenli aralıkla `flush` ile verir, kalanı döndürür.
@@ -308,23 +486,26 @@ fn scan(
     s: &Snapshot,
     range: Range<usize>,
     cancel: &Cancel,
-    mut flush: impl FnMut(Vec<Range<usize>>, usize),
-) -> (Vec<Range<usize>>, usize) {
-    let (mut new, mut stored, mut total) = (Vec::new(), 0, 0);
+    mut flush: impl FnMut(Found),
+) -> Found {
+    let mut f = Found::default();
     let mut last = Instant::now();
     m.for_each(s, range, cancel, &mut |r| {
-        total += 1;
-        if stored < MAX_MATCHES {
-            stored += 1;
-            new.push(r);
+        if f.total < MAX_MATCHES {
+            f.new.push(r);
+        } else if (f.total - MAX_MATCHES).is_multiple_of(MARK_EVERY) {
+            f.marks.push(r.start);
         }
-        if total % 1024 == 0 && last.elapsed() > FLUSH {
+        f.total += 1;
+        if f.total.is_multiple_of(1024) && last.elapsed() > FLUSH {
             last = Instant::now();
-            flush(std::mem::take(&mut new), total);
+            let total = f.total;
+            flush(std::mem::take(&mut f));
+            f.total = total;
         }
         true
     });
-    (new, total)
+    f
 }
 
 /// Seçimden sonraki/önceki eşleşme ve başa sarılıp sarılmadığı.
@@ -408,9 +589,9 @@ mod tests {
         f.query.pattern = "b".into();
         f.refresh(&jobs, key(0), &s);
         assert_ne!(old, f.scan.id);
-        f.on_found(old, std::iter::once(0..1).collect(), 1, true);
+        f.on_found(old, std::iter::once(0..1).collect(), vec![], 1, true);
         assert_eq!(f.results.as_ref().unwrap().total, 0);
-        f.on_found(f.scan.id, std::iter::once(0..1).collect(), 1, true);
+        f.on_found(f.scan.id, std::iter::once(0..1).collect(), vec![], 1, true);
         assert_eq!(f.results.as_ref().unwrap().total, 1);
     }
 
@@ -421,12 +602,12 @@ mod tests {
         f.bounds = Some(2..5);
         f.bounds_doc = Some(DocId(1));
         f.refresh(&jobs, key(0), &s);
-        f.on_found(f.scan.id, vec![2..3, 4..5], 2, true);
+        f.on_found(f.scan.id, vec![2..3, 4..5], vec![], 2, true);
         let e = Edit {
             range: 0..0,
             insert: b"xx".to_vec(),
         };
-        f.on_edit(key(0), &[e]);
+        f.on_edit(key(0), &[EditSpan::from(&e)]);
         assert_eq!(f.bounds, Some(4..7));
         assert_eq!(f.results.as_ref().unwrap().matches, [4..5, 6..7]);
         // Yeni sürüm hemen değil, kısa beklemeden sonra taranır.
@@ -446,27 +627,90 @@ mod tests {
         };
         f.refresh(&jobs, key(0), &s);
         // Tarama sürüyor; şimdiye dek iki eşleşme geldi.
-        f.on_found(f.scan.id, vec![0..1, 2..3], 2, false);
-        f.on_edit(key(0), &[insert()]);
+        f.on_found(f.scan.id, vec![0..1, 2..3], vec![], 2, false);
+        f.on_edit(key(0), &[EditSpan::from(&insert())]);
         assert_eq!(f.results.as_ref().unwrap().matches, [1..2, 3..4]);
         let old = f.scan.id;
         assert!(f.refresh(&jobs, key(1), &s).is_some());
         // Her düzenleme beklemeyi yeniden başlatır.
         std::thread::sleep(EDIT_DEBOUNCE * 2 / 3);
-        f.on_edit(key(1), &[insert()]);
+        f.on_edit(key(1), &[EditSpan::from(&insert())]);
         std::thread::sleep(EDIT_DEBOUNCE * 2 / 3);
         assert!(f.refresh(&jobs, key(2), &s).is_some());
         assert_eq!(f.scan.id, old);
         std::thread::sleep(EDIT_DEBOUNCE);
         assert!(f.refresh(&jobs, key(2), &s).is_none());
         // Yeni tarama ilk sonucunu verene dek eskiler görünür ve kaymayı sürdürür.
-        f.on_edit(key(2), &[insert()]);
+        f.on_edit(key(2), &[EditSpan::from(&insert())]);
         assert_eq!(f.results.as_ref().unwrap().matches, [3..4, 5..6]);
         std::thread::sleep(EDIT_DEBOUNCE);
         f.refresh(&jobs, key(3), &s);
-        f.on_found(f.scan.id, vec![4..5, 6..7, 8..9], 3, true);
+        f.on_found(f.scan.id, vec![4..5, 6..7, 8..9], vec![], 3, true);
         let r = f.results.as_ref().unwrap();
         assert_eq!((r.matches.len(), r.total, r.done), (3, 3, true));
+    }
+
+    #[test]
+    fn undone_edit_rescans() {
+        let (mut f, jobs, _rx) = find();
+        let s = rp_text::Buffer::from_bytes(b"a a".to_vec()).snapshot();
+        f.refresh(&jobs, key(0), &s);
+        f.on_found(f.scan.id, vec![0..1, 2..3], vec![], 2, true);
+        // Eşleşmenin içine yazıldı, sonra geri alındı: sürüm aynı, eşleşme düşmüştü.
+        for (range, inserted) in [(0..1, 2), (0..2, 1)] {
+            let e = EditSpan {
+                range,
+                inserted,
+                ends_line: false,
+            };
+            f.on_edit(key(0), &[e]);
+        }
+        assert!(f.refresh(&jobs, key(0), &s).is_some());
+    }
+
+    #[test]
+    fn matches_past_the_limit_are_found_where_visible() {
+        let (mut f, jobs, rx) = find();
+        let n = MAX_MATCHES + 50_000;
+        let s = rp_text::Buffer::from_bytes(b"xxxa".repeat(n)).snapshot();
+        let pump = |f: &mut Find, done: &dyn Fn(&Find) -> bool| {
+            while !done(f) {
+                match rx.recv_timeout(Duration::from_secs(20)).unwrap() {
+                    Msg::Search(SearchMsg::Found {
+                        id,
+                        new,
+                        marks,
+                        total,
+                        done,
+                    }) => f.on_found(id, new, marks, total, done),
+                    Msg::Search(SearchMsg::Window { id, pane, pieces }) => f.on_window(id, pane, pieces),
+                    _ => panic!(),
+                }
+            }
+        };
+        f.refresh(&jobs, key(0), &s);
+        pump(&mut f, &|f| f.results.as_ref().unwrap().done);
+        let at = |i: usize| i * 4 + 3..i * 4 + 4;
+        let i = n - 20_000;
+        assert_eq!(f.ordinal(0, &at(i)), None);
+        // Saklananların içindeki yer için iş açılmaz.
+        let before = f.next_id;
+        f.look_at(&jobs, 0, key(0), &s, std::slice::from_ref(&(0..4000)));
+        assert_eq!(f.next_id, before);
+        let visible = at(i).start..at(i + 50).end;
+        f.look_at(&jobs, 0, key(0), &s, std::slice::from_ref(&visible));
+        pump(&mut f, &|f| !f.windows[0].pieces.is_empty());
+        let shown = f.highlights(0);
+        assert!(shown.is_sorted_by_key(|m| m.start));
+        assert!((i..i + 50).all(|k| shown.contains(&at(k))));
+        assert_eq!(f.ordinal(0, &at(i)), Some(i));
+        assert_eq!(f.ordinal(0, &at(7)), Some(7));
+        // Küçük kaydırma yeni tarama istemez.
+        let before = f.next_id;
+        let near = visible.start + 400..visible.end + 400;
+        f.look_at(&jobs, 0, key(0), &s, std::slice::from_ref(&near));
+        assert_eq!(f.next_id, before);
+        assert_eq!(f.highlights(1).len(), MAX_MATCHES);
     }
 
     #[test]

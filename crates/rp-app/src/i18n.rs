@@ -32,6 +32,13 @@ strings! {
     MenuView: "Görünüm", "View";
     MenuFormat: "Biçim", "Format";
     MenuTools: "Araçlar", "Tools";
+    // Alt ile açan harfler; başlıkta geçmelidir.
+    KeyFile: "D", "F";
+    KeyEdit: "Z", "E";
+    KeySearch: "A", "S";
+    KeyView: "G", "V";
+    KeyFormat: "B", "O";
+    KeyTools: "R", "T";
     SubLines: "Satır işlemleri", "Line operations";
     SubCase: "Büyük/küçük harf", "Convert case";
     SubBlank: "Boşluk işlemleri", "Blank operations";
@@ -195,6 +202,9 @@ strings! {
     AskUtf8: "Bu kodlamayla kaydedilemiyor", "Cannot save in this encoding";
     AskUtf8Body: "Belgede {0} kodlamasında bulunmayan karakterler var. Dosyaya dokunulmadı.", "The document has characters that {0} cannot represent. The file was not touched.";
     SaveUtf8: "UTF-8 olarak kaydet", "Save as UTF-8";
+    AskLossy: "Dosya kayıpsız yazılamıyor", "The file cannot be written back unchanged";
+    AskLossyBody: "{0} bu kodlamayla açılırken bazı baytlar korunamadı. Üzerine kaydederseniz, değiştirmediğiniz yerler de değişebilir.", "Some bytes of {0} could not be preserved when it was opened with this encoding. Overwriting it may also change parts you did not edit.";
+    LossyOpened: "{0}: bazı baytlar {1} kodlamasında korunamıyor; kaydetmek dosyayı değiştirir.", "{0}: some bytes cannot be preserved in {1}; saving will change the file.";
     AskReload: "{0} yeniden yüklensin mi?", "Reload {0}?";
     AskReloadBody: "Kaydedilmemiş değişiklikler kaybolur.", "Unsaved changes will be lost.";
     ReloadDiscard: "Yeniden yükle, değişiklikleri at", "Reload and discard changes";

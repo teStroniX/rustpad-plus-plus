@@ -1,10 +1,12 @@
 //! Uygulama durumu, ileti pompası ve kare döngüsü.
 use crate::cli::OpenTarget;
 use crate::commands::{self, Cmd};
+use crate::diff::Remap;
 use crate::documents::{DiskAlert, DocId, DocKey, Document, Goto, IfMissing, Workspace};
 use crate::files::{DialogRequest, Dialogs, Watcher};
 use crate::folder_search::FolderSearch;
 use crate::i18n::{Lang, T, fill};
+use crate::instance::{Request, Server};
 use crate::jobs::{Jobs, Msg};
 use crate::lifecycle::{Backup, Quit};
 use crate::pick::Pick;
@@ -14,11 +16,12 @@ use crate::session::Session;
 use crate::settings::{self, MachineState, Problem, Settings, ThemePref};
 use crate::sidebar::Tree;
 use crate::toasts::Toasts;
+use crate::ui::MenuKeys;
 use crate::{fonts, theme};
 use eframe::Frame;
 use egui::{Context, Event, ViewportCommand};
-use rp_editor::EditorOptions;
-use rp_text::{Edit, EditError, Eol, Selection};
+use rp_editor::{EditSpan, EditorOptions};
+use rp_text::{Edit, EditError, Eol, Selection, Snapshot};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
@@ -29,6 +32,29 @@ pub struct Config {
     pub targets: Vec<OpenTarget>,
     pub dialogs: Box<dyn Dialogs>,
     pub watch_interval: Duration,
+    /// Sonraki açılışların dosyalarını bu pencereye getiren kanal.
+    pub server: Option<Server>,
+}
+
+/// Düzenlemeden önceki konumlar.
+pub struct Places {
+    key: DocKey,
+    text: Snapshot,
+    /// Bölme, yer imleri ve seçimler (sonuncusu birincil).
+    views: Vec<(usize, Vec<usize>, Vec<Selection>)>,
+    bounds: Option<std::ops::Range<usize>>,
+}
+
+impl Places {
+    pub fn positions(&self) -> Vec<usize> {
+        let ends = |s: &Selection| [s.anchor, s.head];
+        let views = self.views.iter();
+        let mut out: Vec<usize> = views
+            .flat_map(|(_, b, s)| b.iter().copied().chain(s.iter().flat_map(ends)))
+            .collect();
+        out.extend(self.bounds.iter().flat_map(|b| [b.start, b.end]));
+        out
+    }
 }
 
 pub struct App {
@@ -68,6 +94,9 @@ pub struct App {
     pub answers: Vec<(Prompt, Answer)>,
     pub focus_editor: bool,
     pub op_running: bool,
+    /// Kısayoldan önceki yazı bu karede işlensin diye sonraki kareye kalan tuşlar.
+    pub deferred: Vec<Event>,
+    pub menu: MenuKeys,
     pub scroll_to_tab: bool,
     pub data_dir: PathBuf,
     /// Dil tanımları ilk kareden sonra arka planda yüklenir.
@@ -124,12 +153,17 @@ impl App {
             answers: vec![],
             focus_editor: true,
             op_running: false,
+            deferred: vec![],
+            menu: MenuKeys::default(),
             scroll_to_tab: true,
             data_dir: cfg.data_dir,
             preloaded: false,
             title: String::new(),
             applied_theme: None,
         };
+        if let Some(s) = cfg.server {
+            s.run(app.jobs.clone());
+        }
         for problem in [loaded.problem, state.problem].into_iter().flatten() {
             let text = match problem {
                 Problem::Corrupt(p) => fill(app.t(T::SettingsCorrupt), &[&p.to_string_lossy()]),
@@ -170,7 +204,7 @@ impl App {
     }
 
     /// `pane` içindeki görünümün yaptığı düzenlemeleri diğer görünüme ve aramaya yansıtır.
-    pub fn after_edit(&mut self, pane: usize, before: DocKey) {
+    pub fn after_edit(&mut self, pane: usize, before: DocKey) -> Vec<Vec<EditSpan>> {
         if let Some(d) = self.ws.docs.get_mut(&before.id)
             && d.generation == before.generation
         {
@@ -178,9 +212,9 @@ impl App {
         }
         let tabs = self.ws.panes.get_mut(pane).map(|p| &mut p.tabs);
         let Some(tab) = tabs.and_then(|t| t.iter_mut().find(|t| t.doc == before.id)) else {
-            return;
+            return vec![];
         };
-        let steps = tab.view.take_edits();
+        let steps = tab.view.take_edit_spans();
         for step in &steps {
             self.ws.rebase_others(pane, before.id, step);
             self.find.on_edit(before, step);
@@ -188,10 +222,73 @@ impl App {
         if !steps.is_empty() {
             self.backup.touch();
         }
+        steps
+    }
+
+    /// Etkin belgenin görünümlerindeki konumlar.
+    pub fn places(&self) -> Option<Places> {
+        let id = self.ws.active_id()?;
+        let doc = self.ws.docs.get(&id)?;
+        let mut views = vec![];
+        for (i, p) in self.ws.panes.iter().enumerate() {
+            for t in p.tabs.iter().filter(|t| t.doc == id) {
+                let mut selections = t.view.selections().to_vec();
+                selections.retain(|s| *s != t.view.primary());
+                selections.push(t.view.primary());
+                views.push((i, t.view.bookmarks().to_vec(), selections));
+            }
+        }
+        Some(Places {
+            key: doc.key(),
+            text: doc.buffer.snapshot(),
+            views,
+            bounds: self.find.bounds_for(doc.key()),
+        })
+    }
+
+    /// Binlerce değişiklik tek düzenlemede toplandıysa, editörün bloğun ucuna taşıdığı yer imlerini,
+    /// diğer bölmenin imleçlerini ve arama aralığını kendi satırlarına koyar.
+    pub fn remap(&mut self, old: &Places, step: &[EditSpan], known: &[(usize, usize)]) {
+        let Some(doc) = self.ws.docs.get(&old.key.id) else {
+            return;
+        };
+        let after = doc.buffer.snapshot();
+        let m = Remap::new(step, &old.text, &after, known);
+        if !old.positions().into_iter().any(|p| m.is_inside(p)) {
+            return;
+        }
+        for (pane, marks, selections) in &old.views {
+            let tabs = &mut self.ws.panes[*pane].tabs;
+            for t in tabs.iter_mut().filter(|t| t.doc == old.key.id) {
+                t.view.set_bookmarks(marks.iter().map(|&p| m.map(p)).collect());
+                // Düzenlemeyi yapan görünümün imleci zaten doğru yerdedir.
+                if *pane != self.ws.focused {
+                    let sel = |s: &Selection| Selection {
+                        anchor: m.map(s.anchor),
+                        head: m.map(s.head),
+                    };
+                    t.view.set_selections(selections.iter().map(sel).collect());
+                }
+            }
+        }
+        if let Some(b) = &old.bounds {
+            self.find.bounds = Some(m.map(b.start)..m.map(b.end));
+        }
     }
 
     /// Düzenlemeleri etkin görünüm üzerinden uygular.
     pub fn apply_edits(&mut self, edits: &[Edit], after: Vec<Selection>) -> bool {
+        self.apply_mapped(edits, after, vec![])
+    }
+
+    /// `known`: yeni yeri kesin bilinen konumlar.
+    pub fn apply_mapped(
+        &mut self,
+        edits: &[Edit],
+        after: Vec<Selection>,
+        known: Vec<(usize, usize)>,
+    ) -> bool {
+        let places = self.places();
         let pane = self.ws.focused;
         let Some((tab, doc)) = self.ws.active_mut() else {
             return false;
@@ -204,7 +301,14 @@ impl App {
         };
         match result {
             Ok(()) => {
-                self.after_edit(pane, key);
+                let steps = self.after_edit(pane, key);
+                if let (Some(p), [step]) = (places, steps.as_slice()) {
+                    if let Some(d) = self.ws.docs.get_mut(&key.id) {
+                        d.add_moves(key.revision, known);
+                    }
+                    let known = self.ws.docs.get(&key.id).map(|d| d.moves_from(key.revision));
+                    self.remap(&p, step, &known.unwrap_or_default());
+                }
                 true
             }
             Err(e) => {
@@ -217,14 +321,17 @@ impl App {
     pub fn edit_error(&mut self, e: &EditError) {
         let text = match e {
             EditError::NotReady => self.t(T::StillIndexing).to_owned(),
-            EditError::InvalidEdits => fill(self.t(T::OperationFailed), &[&e.to_string()]),
+            EditError::InvalidEdits => fill(self.t(T::OperationFailed), &[self.t(T::InternalError)]),
         };
         self.toasts.error(text);
     }
 
     fn pump(&mut self, ctx: &Context, frame: &Frame) {
         while let Ok(msg) = self.rx.try_recv() {
-            self.on_msg(msg, frame);
+            match msg {
+                Msg::Open(r) => self.on_request(r, ctx),
+                msg => self.on_msg(msg, frame),
+            }
             // İletiler oturumu etkileyebilir; ucuz bir karşılaştırma planlanır.
             self.backup.touch();
             ctx.request_repaint();
@@ -264,13 +371,34 @@ impl App {
             Msg::Folder(m) => self.folder.on_msg(m),
             Msg::Dir(m) => self.tree.on_msg(m),
             Msg::Backup(r) => self.on_backup(r),
+            Msg::Open(_) => {}
         }
+    }
+
+    /// Başka süreç dosyalarını bu pencereye gönderdi.
+    fn on_request(&mut self, r: Request, ctx: &Context) {
+        // Kapanmakta olan pencereye açılan dosya kaybolurdu; gönderen kendi penceresini açar.
+        if matches!(self.quit, Quit::Finishing | Quit::Done) || !r.take() {
+            return;
+        }
+        for t in r.targets {
+            self.open_target(t.path, target_goto(t.line, t.column));
+        }
+        ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(ViewportCommand::Focus);
     }
 
     fn on_search(&mut self, m: SearchMsg) {
         let active = self.ws.active_doc().map(Document::key);
         match m {
-            SearchMsg::Found { id, new, total, done } => self.find.on_found(id, new, total, done),
+            SearchMsg::Found {
+                id,
+                new,
+                marks,
+                total,
+                done,
+            } => self.find.on_found(id, new, marks, total, done),
+            SearchMsg::Window { id, pane, pieces } => self.find.on_window(id, pane, pieces),
             SearchMsg::Jump { id, key, found } => {
                 if !self.find.is_current_jump(id) || active != Some(key) {
                     return;
@@ -278,6 +406,7 @@ impl App {
                 self.find.not_found = found.is_none();
                 if let (Some((r, wrapped)), Some((tab, _))) = (found, self.ws.active_mut()) {
                     self.find.wrapped = wrapped;
+                    self.find.seen = Some((tab.doc, r.clone()));
                     tab.view.set_selections(vec![Selection {
                         anchor: r.start,
                         head: r.end,
@@ -296,26 +425,57 @@ impl App {
                 }
                 self.jump(true);
             }
-            SearchMsg::ReplaceAll { id, key, edits } => {
+            SearchMsg::ReplaceAll {
+                id,
+                key,
+                result,
+                positions,
+            } => {
                 if !self.find.is_current_jump(id) {
                     return;
                 }
-                let Some(edits) = edits else { return };
+                let Some(r) = result else { return };
                 if active != Some(key) {
                     self.toasts.error(self.lang.t(T::DocumentChanged));
                     return;
                 }
-                let n = edits.len();
+                let n = r.count;
                 if n > 0 {
+                    // Tarama sürerken taşınan imleç listede yoktur; `Remap` onu satırında tutar.
                     let caret = self.ws.active_tab().map_or(0, |t| t.view.primary().head);
-                    let after = Selection::caret(crate::diff::map_pos(caret, &edits));
-                    if !self.apply_edits(&edits, vec![after]) {
+                    let known: Vec<_> = positions.into_iter().zip(r.positions).collect();
+                    let place = known.iter().find(|k| k.0 == caret).map(|k| k.1);
+                    let before = self.places();
+                    let start = Selection::caret(place.unwrap_or(0));
+                    if !self.apply_mapped(&r.edits, vec![start], known) {
                         return;
+                    }
+                    if let (None, Some(p), Some((tab, doc))) = (place, before, self.ws.active_mut()) {
+                        let spans: Vec<_> = r.edits.iter().map(EditSpan::from).collect();
+                        let after = doc.buffer.snapshot();
+                        let to = Remap::new(&spans, &p.text, &after, &[]).map(caret);
+                        tab.view.set_selections(vec![Selection::caret(to)]);
                     }
                 }
                 self.toasts
                     .info(fill(self.lang.t(T::ReplacedCount), &[&crate::i18n::number(n)]));
             }
+        }
+    }
+
+    /// Aynı karede gelen yazı ve kısayollar basıldıkları sırayla işlensin: ilk kısayoldan önceki
+    /// yazı bu karede, kısayol ve sonrası sonraki karelerde.
+    fn order_input(&mut self, ctx: &Context) {
+        let old = std::mem::take(&mut self.deferred);
+        self.deferred = ctx.input_mut(|i| {
+            if !old.is_empty() {
+                let new = std::mem::replace(&mut i.events, old);
+                i.events.extend(new);
+            }
+            commands::split_batch(&mut i.events)
+        });
+        if !self.deferred.is_empty() {
+            ctx.request_repaint();
         }
     }
 
@@ -420,7 +580,7 @@ impl App {
     }
 
     pub fn has_modal(&self) -> bool {
-        !self.prompts.is_empty() || self.pick.is_some() || self.goto_input.is_some()
+        !self.prompts.is_empty() || self.pick.is_some() || self.goto_input.is_some() || self.about_open
     }
 
     /// Yolu açar: klasörse kenar paneline, olmayan dosyaysa yeni belgeye.
@@ -439,7 +599,7 @@ impl App {
 
 /// Komut satırındaki 1 tabanlı konum.
 pub fn target_goto(line: Option<usize>, column: Option<usize>) -> Option<Goto> {
-    line.map(|l| Goto::Line(l - 1, column.map_or(0, |c| c - 1)))
+    line.map(|l| Goto::Column(l - 1, column.map_or(0, |c| c - 1)))
 }
 
 /// CR-only belgeler bellekte LF tutulur.
@@ -469,6 +629,8 @@ impl eframe::App for App {
         for f in dropped {
             self.open_target(f.path().to_path_buf(), None);
         }
+        self.order_input(ctx);
+        self.menu_keys(ctx);
         self.shortcuts(ctx, frame);
         self.lifecycle(ctx, frame);
         self.watch_disk(ctx);

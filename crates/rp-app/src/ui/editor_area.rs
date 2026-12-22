@@ -45,6 +45,10 @@ impl App {
 
     /// Arama sonuçlarını etkin belgenin son haline göre tazeler.
     fn refresh_search(&mut self, ui: &Ui) {
+        // "Seçimde ara" aralığı, seçildiği belgeden ayrılınca kapanır.
+        if self.find.bounds_doc != self.ws.active_id() {
+            self.find.bounds = None;
+        }
         let Some(d) = self.ws.active_doc().filter(|d| !d.loading) else {
             return;
         };
@@ -125,13 +129,14 @@ impl App {
         let Some(tab) = tabs.and_then(|p| p.tabs.get_mut(p.active)) else {
             return;
         };
-        tab.resolve_goto(doc);
+        tab.resolve_goto(doc, options.tab_width);
         let version = self.find.highlight_version(id);
         if tab.matches_seen != version {
             tab.matches_seen = version;
-            tab.view.matches = match &self.find.results {
-                Some(r) if version != 0 => r.matches.clone(),
-                _ => vec![],
+            tab.view.matches = if version == 0 {
+                vec![]
+            } else {
+                self.find.highlights(pane)
             };
         }
         let sel = tab.view.primary().range();
@@ -155,7 +160,17 @@ impl App {
                 tab.view.ui(ui, &mut doc.buffer, &mut doc.hl, &theme, &options)
             })
             .inner;
+        let deferred = tab.view.take_deferred();
+        if self.find.highlight_version(id) != 0 {
+            let (key, s) = (doc.key(), doc.buffer.snapshot());
+            self.find
+                .look_at(&self.jobs, pane, key, &s, tab.view.visible_ranges());
+        }
         self.after_edit(pane, key);
+        self.run_deferred(deferred);
+        if resp.rejected {
+            self.edit_error(&rp_text::EditError::NotReady);
+        }
         if resp.zoom_steps != 0 {
             self.zoom(resp.zoom_steps);
         }

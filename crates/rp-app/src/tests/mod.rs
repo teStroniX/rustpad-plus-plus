@@ -42,6 +42,15 @@ pub struct Env {
 }
 
 pub fn start(data: &Path, files: &[&Path]) -> Env {
+    start_with(data, files, None, false)
+}
+
+pub fn start_with(
+    data: &Path,
+    files: &[&Path],
+    server: Option<crate::instance::Server>,
+    missing_glyphs: bool,
+) -> Env {
     // Testler yalnızca verilen klasöre yazar; dil makineye bağlı olmasın.
     let settings = data.join("settings.toml");
     if !settings.exists() {
@@ -61,11 +70,13 @@ pub fn start(data: &Path, files: &[&Path]) -> Env {
             .collect(),
         dialogs: Box::new(dialogs.clone()),
         watch_interval: Duration::from_millis(30),
+        server,
     };
-    let h = Harness::builder()
-        .with_size([1100.0, 700.0])
-        .with_max_steps(60)
-        .build_eframe(move |cc| App::new(&cc.egui_ctx, cfg));
+    let mut b = Harness::builder().with_size([1100.0, 700.0]).with_max_steps(60);
+    if missing_glyphs {
+        b = b.allow_missing_glyphs();
+    }
+    let h = b.build_eframe(move |cc| App::new(&cc.egui_ctx, cfg));
     let mut e = Env { h, dialogs };
     e.until("belgeler yüklensin", |a| a.ws.docs.values().all(|d| !d.loading));
     e

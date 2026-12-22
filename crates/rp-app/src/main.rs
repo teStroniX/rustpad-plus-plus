@@ -13,6 +13,7 @@ mod fsutil;
 mod fuzzy;
 mod i18n;
 mod icon;
+mod instance;
 mod jobs;
 mod lifecycle;
 mod pick;
@@ -33,7 +34,11 @@ use std::time::Duration;
 fn main() -> eframe::Result {
     let data_dir = settings::data_dir(|k| std::env::var_os(k));
     let cwd = std::env::current_dir().unwrap_or_default();
-    let targets = cli::parse(std::env::args_os().skip(1), &cwd);
+    let args = cli::parse(std::env::args_os().skip(1), &cwd);
+    let server = match instance::start(&data_dir, &args.targets, args.new_window) {
+        instance::Start::Forwarded => return Ok(()),
+        instance::Start::Own(server) => server,
+    };
     // Pencere boyutu uygulamadan önce gerekir.
     let state = settings::load::<settings::MachineState>(&data_dir.join("state.toml")).value;
     let [w, h] = state
@@ -58,7 +63,8 @@ fn main() -> eframe::Result {
                 &cc.egui_ctx,
                 Config {
                     data_dir,
-                    targets,
+                    targets: args.targets,
+                    server,
                     dialogs: Box::new(files::NativeDialogs),
                     watch_interval: Duration::from_secs(2),
                 },

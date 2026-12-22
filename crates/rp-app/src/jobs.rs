@@ -40,6 +40,8 @@ pub enum Msg {
     Folder(FolderMsg),
     Dir(DirMsg),
     Backup(Result<(), Fault>),
+    /// Başka bir süreçten gelen açma isteği.
+    Open(crate::instance::Request),
 }
 
 pub enum DialogResult {

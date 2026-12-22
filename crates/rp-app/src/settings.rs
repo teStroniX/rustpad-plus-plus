@@ -74,6 +74,8 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// Yakınlaştırma dahil en küçük ve en büyük yazı.
+    const EDITOR_FONT: (f32, f32) = (6.0, 72.0);
     pub const FONT_RANGE: std::ops::RangeInclusive<f32> = 8.0..=40.0;
     pub const TAB_RANGE: std::ops::RangeInclusive<usize> = 1..=16;
 
@@ -85,13 +87,18 @@ impl Settings {
         self.font_size = self
             .font_size
             .clamp(*Self::FONT_RANGE.start(), *Self::FONT_RANGE.end());
-        self.zoom = self.zoom.clamp(-8, 30);
+        // Sınır yazı boyutuna göredir; boyutu değiştirmeyen "ölü" adımlar birikmez.
+        let (min, max) = Self::EDITOR_FONT;
+        self.zoom = self.zoom.clamp(
+            (min - self.font_size).ceil() as i32,
+            (max - self.font_size).floor() as i32,
+        );
         self.tab_width = self
             .tab_width
             .clamp(*Self::TAB_RANGE.start(), *Self::TAB_RANGE.end());
     }
     pub fn editor_font_size(&self) -> f32 {
-        (self.font_size + self.zoom as f32).clamp(6.0, 72.0)
+        (self.font_size + self.zoom as f32).clamp(Self::EDITOR_FONT.0, Self::EDITOR_FONT.1)
     }
     pub fn zoom_percent(&self) -> u32 {
         (self.editor_font_size() / self.font_size * 100.0).round() as u32
@@ -255,7 +262,7 @@ mod tests {
             ..Default::default()
         };
         s.sanitize();
-        assert_eq!((s.font_size, s.tab_width, s.zoom), (14.0, 1, 30));
+        assert_eq!((s.font_size, s.tab_width, s.zoom), (14.0, 1, 58));
     }
 
     #[test]

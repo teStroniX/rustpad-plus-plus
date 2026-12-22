@@ -79,15 +79,21 @@ pub enum SaveOutcome {
 pub fn save_blocking(s: &Snapshot, path: &Path, format: &FileFormat, expect: Expect) -> SaveOutcome {
     match (expect, FileStamp::of(path)) {
         (Expect::Missing, Ok(_)) => return SaveOutcome::Conflict,
-        (Expect::Stamp(old), Ok(now)) if old != now => return SaveOutcome::Conflict,
-        // Silinmiş dosya yeniden oluşturulur. Durumu bilinemiyorsa üzerine yazma.
-        (Expect::Missing | Expect::Stamp(_), Err(e)) if e.kind() != ErrorKind::NotFound => {
+        // Durumu bilinemiyorsa üzerine yazma.
+        (Expect::Missing, Err(e)) if e.kind() != ErrorKind::NotFound => {
             return SaveOutcome::Failed(e.into());
         }
         _ => {}
     }
-    match rp_text::save(s, path, format) {
+    // Damga, yazma sürerken yapılan değişiklik de görülsün diye yer değiştirmeden hemen önce
+    // yeniden denetlenir. Silinmiş dosya yeniden oluşturulur.
+    let expected = match expect {
+        Expect::Stamp(s) => Some(s),
+        Expect::Anything | Expect::Missing => None,
+    };
+    match rp_text::save_checked(s, path, format, expected) {
         Ok(stamp) => SaveOutcome::Saved(stamp),
+        Err(FileError::Changed) => SaveOutcome::Conflict,
         Err(FileError::Unencodable { encoding, .. }) => SaveOutcome::Unencodable(encoding),
         Err(e) => SaveOutcome::Failed(Fault::File(e)),
     }

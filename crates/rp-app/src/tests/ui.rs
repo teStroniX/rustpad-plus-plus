@@ -199,10 +199,12 @@ fn huge_replace_keeps_count_caret_and_bookmarks() {
         a.find.replacement = with.into();
         a.replace_all();
         e.until("değiştirme", |a| !a.toasts.0.is_empty());
-        assert_eq!(e.app().toasts.0[0].text.replace([',', '.', ' '], "").len(), {
-            "25000 replaced".replace(' ', "").len()
-        });
-        assert!(e.app().toasts.0[0].text.contains("25"));
+        let shown: String = e.app().toasts.0[0]
+            .text
+            .chars()
+            .filter(char::is_ascii_digit)
+            .collect();
+        assert_eq!(shown, N.to_string());
         let moved = line + extra * (line / 2 + 1);
         assert_eq!(lines(&mut e), [moved; 3]);
         let s = e.app().ws.active_doc().unwrap().buffer.snapshot();
@@ -299,4 +301,157 @@ fn u9_errors_follow_the_language() {
     env.until("hata", |a| !a.toasts.0.is_empty());
     let t = env.app().toasts.0[0].text.clone();
     assert!(t.to_lowercase().starts_with("invalid json"), "{t}");
+}
+
+fn alt(e: &mut Env, k: Key, pressed: bool) {
+    let mut ev = key(k, Modifiers::ALT);
+    if let Event::Key { pressed: p, .. } = &mut ev {
+        *p = pressed;
+    }
+    batch(e, vec![ev]);
+}
+
+#[test]
+fn c_alt_letters_open_menus() {
+    use egui_kittest::kittest::Queryable;
+    for (language, letter, entry, next) in [
+        ("english", Key::F, "Open…", "Undo"),
+        ("turkish", Key::D, "Aç…", "Geri al"),
+    ] {
+        let d = dir("");
+        std::fs::create_dir_all(&d.data).unwrap();
+        std::fs::write(
+            d.data.join("settings.toml"),
+            format!("language = \"{language}\"\n"),
+        )
+        .unwrap();
+        let mut e = start(&d.data, &[]);
+        let shown = |e: &Env, label: &str| e.h.query_by_label_contains(label).is_some();
+        let has = |e: &Env| shown(e, entry);
+        assert!(!has(&e));
+        batch(&mut e, vec![key(letter, Modifiers::ALT), text(letter.name())]);
+        assert!(has(&e), "{language}");
+        assert_eq!(e.text(), "", "harf belgeye yazılmamalı");
+        e.keys(Modifiers::NONE, Key::ArrowRight);
+        e.h.run_steps(4);
+        assert!(!has(&e) && shown(&e, next));
+        e.keys(Modifiers::NONE, Key::Escape);
+        assert!(!shown(&e, next));
+        e.type_text("y");
+        assert_eq!(e.text(), "y");
+        // Alt'a tek başına basmak çubuğu odaklar; harf menüyü açar, Enter ilk komutu çalıştırır.
+        alt(&mut e, Key::AltLeft, true);
+        alt(&mut e, Key::AltLeft, false);
+        batch(&mut e, vec![key(letter, Modifiers::NONE), text(letter.name())]);
+        assert!(has(&e));
+        assert_eq!(e.text(), "y");
+        e.keys(Modifiers::NONE, Key::Enter);
+        assert_eq!(e.app().ws.docs.len(), 2, "Yeni");
+        e.keys(CTRL, Key::W);
+        // AltGr menü açmaz; ürettiği karakter yazılır.
+        alt(&mut e, Key::AltRight, true);
+        batch(&mut e, vec![key(letter, Modifiers::ALT), text("đ")]);
+        alt(&mut e, Key::AltRight, false);
+        assert!(!has(&e));
+        assert_eq!(e.text(), "yđ");
+        // Sağ Alt'ı bildirmeyen uzak masaüstünde de.
+        batch(&mut e, vec![key(letter, Modifiers::ALT), text("@")]);
+        assert!(!has(&e));
+        assert_eq!(e.text(), "yđ@");
+        // Menüsü olmayan Alt+harf de yazmaz; Alt+Tab çubuğu odaklamaz.
+        batch(&mut e, vec![key(Key::X, Modifiers::ALT), text("x")]);
+        alt(&mut e, Key::AltLeft, true);
+        batch(&mut e, vec![Event::WindowFocused(false)]);
+        alt(&mut e, Key::AltLeft, false);
+        e.type_text("z");
+        assert_eq!(e.text(), "yđ@z");
+    }
+}
+
+#[test]
+fn n8_lossy_file_warns_and_asks_once() {
+    // Yazı tiplerinde U+FFFD yok.
+    let tofu =
+        |data: &std::path::Path, files: &[&std::path::Path]| super::start_with(data, files, None, true);
+    let d = dir("");
+    // Tek sayıda bayt: UTF-16 kuyruğu korunamaz.
+    std::fs::write(&d.file, b"\xff\xfea\0b\0c").unwrap();
+    let mut e = tofu(&d.data, &[&d.file]);
+    assert!(e.app().ws.active_doc().unwrap().lossy);
+    assert_eq!(e.app().toasts.0.len(), 1);
+    e.type_text("x");
+    // Uyarı oturum geri yüklenince de geçerlidir.
+    e.backup();
+    drop(e);
+    let mut e = tofu(&d.data, &[]);
+    let raw = std::fs::read(&d.file).unwrap();
+    e.keys(CTRL, Key::S);
+    assert!(matches!(
+        e.app().prompts.front(),
+        Some(crate::prompts::Prompt::Lossy { .. })
+    ));
+    e.click("Cancel");
+    assert_eq!(std::fs::read(&d.file).unwrap(), raw);
+    e.keys(CTRL, Key::S);
+    e.click("Overwrite");
+    e.until("kayıt", |a| !a.ws.active_doc().unwrap().is_dirty());
+    assert_ne!(std::fs::read(&d.file).unwrap(), raw);
+    e.type_text("y");
+    e.keys(CTRL, Key::S);
+    e.until("kayıt", |a| !a.ws.active_doc().unwrap().is_dirty());
+    assert!(e.app().prompts.is_empty());
+}
+
+#[test]
+fn n4_change_during_save_asks() {
+    let d = dir("a");
+    let mut e = start(&d.data, &[&d.file]);
+    e.type_text("b");
+    std::fs::write(&d.file, "başkası").unwrap();
+    e.keys(CTRL, Key::S);
+    e.until("soru", |a| !a.prompts.is_empty());
+    assert!(matches!(
+        e.app().prompts.front(),
+        Some(crate::prompts::Prompt::Conflict { .. })
+    ));
+    assert_eq!(std::fs::read_to_string(&d.file).unwrap(), "başkası");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_second_start_opens_in_the_running_window() {
+    use crate::instance::{Server, Start, start as launch};
+    let d = dir("bir\niki\nüç");
+    let server = Server::bind(&d.data).unwrap();
+    let mut e = super::start_with(&d.data, &[], Some(server), false);
+    let (data, file) = (d.data.clone(), d.file.clone());
+    let second = std::thread::spawn(move || {
+        let args = [format!("{}:2:3", file.display()).into()];
+        let args = crate::cli::parse(args, std::path::Path::new(""));
+        matches!(launch(&data, &args.targets, args.new_window), Start::Forwarded)
+    });
+    let file = d.file.clone();
+    e.until("açılış", |a| {
+        let doc = a.ws.active_doc().unwrap();
+        doc.path.as_ref() == Some(&file) && !doc.loading
+    });
+    assert!(second.join().unwrap());
+    assert_eq!(sel(e.app()), 6..6);
+    // İstenirse ayrı pencere açılır.
+    assert!(matches!(launch(&d.data, &[], true), Start::Own(None)));
+}
+
+#[test]
+fn u10_rejected_typing_is_reported() {
+    let d = dir("");
+    std::fs::write(&d.file, "satır\n".repeat(20 << 20)).unwrap();
+    let mut e = start(&d.data, &[&d.file]);
+    // İndeks bitmiş de olabilir; tuş ya işlenir ya da nedeni söylenir.
+    e.type_text("x");
+    assert_ne!(e.dirty(), !e.app().toasts.0.is_empty());
+    if !e.dirty() {
+        e.app().toasts.0.clear();
+        e.app().paste_text("y");
+        assert_ne!(e.dirty(), !e.app().toasts.0.is_empty());
+    }
 }

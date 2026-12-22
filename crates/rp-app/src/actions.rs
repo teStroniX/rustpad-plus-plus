@@ -11,7 +11,7 @@ use eframe::Frame;
 use egui::{Context, ViewportCommand};
 use rp_editor::Command;
 use rp_ops::{Change, Op, OpContext, OpError};
-use rp_text::{EditError, Encoding, Eol};
+use rp_text::{EditError, Encoding, Eol, Selection, Snapshot};
 use std::path::PathBuf;
 
 /// Bundan büyük kapsamdaki dönüşümler arka planda yapılır.
@@ -259,6 +259,9 @@ impl App {
     fn editor_command(&mut self, c: Command, ctx: &Context) {
         let pane = self.ws.focused;
         let options = self.ws.active_doc().map(|d| self.editor_options(d));
+        let places = matches!(c, Command::Undo | Command::Redo)
+            .then(|| self.places())
+            .flatten();
         let (Some(options), Some((tab, doc))) = (options, self.ws.active_mut()) else {
             return;
         };
@@ -267,12 +270,27 @@ impl App {
         }
         let (key, ready) = (doc.key(), doc.buffer.snapshot().index_ready());
         let changed = tab.view.exec(ctx, c, &mut doc.buffer, &mut doc.hl, &options);
+        let deferred = tab.view.take_deferred();
         let edits_text = matches!(c, Command::Cut | Command::Indent | Command::Outdent);
         if !changed && edits_text && !ready {
             self.edit_error(&EditError::NotReady);
         }
-        self.after_edit(pane, key);
+        let steps = self.after_edit(pane, key);
+        if let (Some(p), [step]) = (places, steps.as_slice()) {
+            let known = self.ws.docs.get(&key.id).map(|d| d.moves_from(key.revision));
+            self.remap(&p, step, &known.unwrap_or_default());
+        }
+        self.run_deferred(deferred);
         self.focus_editor = true;
+    }
+
+    /// Büyük seçimde editörün uygulamaya bıraktığı girintileme.
+    pub fn run_deferred(&mut self, c: Option<Command>) {
+        match c {
+            Some(Command::Indent) => self.run_op(Op::Indent, None),
+            Some(Command::Outdent) => self.run_op(Op::Outdent, None),
+            _ => {}
+        }
     }
 
     fn paste(&mut self) {
@@ -298,7 +316,9 @@ impl App {
         }
         let key = doc.key();
         match tab.view.paste(&mut doc.buffer, &mut doc.hl, &text) {
-            Ok(()) => self.after_edit(pane, key),
+            Ok(()) => {
+                self.after_edit(pane, key);
+            }
             Err(e) => self.edit_error(&e),
         }
         self.focus_editor = true;
@@ -330,7 +350,7 @@ impl App {
         let selections = tab.view.selections().to_vec();
         let memory = memory_eol(doc.format.eol);
         let line_comment = doc.hl.language().line_comment;
-        let selected: usize = selections.iter().map(|s| s.range().len()).sum();
+        let selected = selections.iter().any(|s| !s.is_empty());
         // Bu işlemler seçim yokken yalnızca imleç satırına dokunur.
         let local = matches!(
             op,
@@ -344,11 +364,13 @@ impl App {
                 | Op::Lower
                 | Op::TitleCase
                 | Op::InvertCase
+                | Op::Indent
+                | Op::Outdent
         );
-        let scope = if eol.is_some() || (selected == 0 && !local) {
+        let scope = if eol.is_some() || (!selected && !local) {
             s.len()
         } else {
-            selected
+            touched(&s, &selections)
         };
         let work = move || {
             let ctx = OpContext {
@@ -437,6 +459,12 @@ impl App {
         self.focus_editor = false;
         let start = self.ws.active_tab().map_or(0, |t| t.view.primary().range().start);
         self.find.origin = start;
+        self.find.seen = self.selected_range();
+    }
+
+    fn selected_range(&self) -> Option<(DocId, std::ops::Range<usize>)> {
+        let t = self.ws.active_tab()?;
+        Some((t.doc, t.view.primary().range()))
     }
 
     pub fn close_find(&mut self) {
@@ -447,13 +475,19 @@ impl App {
 
     /// Seçim içinde aramayı açar/kapatır.
     pub fn toggle_find_in_selection(&mut self) {
-        if self.find.bounds.take().is_some() {
+        let on = self
+            .ws
+            .active_doc()
+            .is_some_and(|d| self.find.bounds_for(d.key()).is_some());
+        self.find.bounds = None;
+        if on {
             return;
         }
         if let Some(t) = self.ws.active_tab() {
             let r = t.view.primary().range();
             if !r.is_empty() {
                 self.find.origin = r.start;
+                self.find.seen = Some((t.doc, r.clone()));
                 self.find.bounds = Some(r);
                 self.find.bounds_doc = Some(t.doc);
             }
@@ -464,11 +498,17 @@ impl App {
         let Some(t) = self.ws.active_tab() else { return };
         let from = t.view.primary().range();
         self.find.origin = from.start;
+        self.find.seen = self.selected_range();
         self.jump_from(from, forward);
     }
 
-    /// Yazarken arama: hep aynı başlangıçtan ilk eşleşme.
+    /// Yazarken arama: imleç taşınmadıkça hep aynı başlangıçtan ilk eşleşme.
     pub fn jump_incremental(&mut self) {
+        let now = self.selected_range();
+        if now != self.find.seen {
+            self.find.origin = now.as_ref().map_or(0, |n| n.1.start);
+            self.find.seen = now;
+        }
         let o = self.find.origin;
         self.jump_from(o..o, true);
     }
@@ -494,11 +534,12 @@ impl App {
     }
 
     pub fn replace_all(&mut self) {
-        if let Some(d) = self.ws.active_doc()
+        if let Some(places) = self.places()
+            && let Some(d) = self.ws.active_doc()
             && !d.loading
         {
             self.find
-                .start_replace_all(&self.jobs, d.key(), d.buffer.snapshot());
+                .start_replace_all(&self.jobs, d.key(), d.buffer.snapshot(), places.positions());
         }
     }
 
@@ -544,7 +585,7 @@ impl App {
         };
         let col = parts.next().and_then(Result::ok).unwrap_or(1);
         if let Some((tab, _)) = self.ws.active_mut() {
-            tab.goto = Some(Goto::Line(line.saturating_sub(1), col.saturating_sub(1)));
+            tab.goto = Some(Goto::Column(line.saturating_sub(1), col.saturating_sub(1)));
         }
         self.focus_editor = true;
         true
@@ -560,6 +601,17 @@ impl App {
             d.force_dirty();
         }
     }
+}
+
+/// Seçimlerin değdiği satırların uzunluğu. Satır taşıma ve birleştirme komşu satırları da okur.
+fn touched(s: &Snapshot, selections: &[Selection]) -> usize {
+    let size = |x: &Selection| {
+        let first = s.line_of(x.range().start).saturating_sub(1);
+        let last = s.line_of(x.range().end) + 1;
+        let end = s.line_range(last).map_or(s.len(), |r| r.end);
+        end - s.line_start(first).unwrap_or(0)
+    };
+    selections.iter().map(size).sum()
 }
 
 /// İlk harfi arayüz dilinin kuralıyla büyütür.

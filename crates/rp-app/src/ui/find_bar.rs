@@ -44,7 +44,8 @@ impl App {
             changed |= toggle(ui, &mut q.regex, ".*", t(T::Regex)).changed();
             go_prev |= icon_button(ui, Icon::Up, t(T::FindPrev)).clicked();
             go_next |= icon_button(ui, Icon::Down, t(T::FindNext)).clicked();
-            let mut inside = self.find.bounds.is_some();
+            let active = self.ws.active_doc().map(|d| d.key());
+            let mut inside = active.is_some_and(|k| self.find.bounds_for(k).is_some());
             if toggle(ui, &mut inside, t(T::InSelectionShort), t(T::InSelection)).changed() {
                 self.toggle_find_in_selection();
             }
@@ -105,7 +106,10 @@ impl App {
             return (self.t(T::NoMatches).to_owned(), p.error);
         }
         let total = number(r.total);
-        let current = self.ws.active_tab().and_then(|t| t.view.active_match);
+        let current = self.ws.active_tab().and_then(|t| {
+            t.view.active_match?;
+            f.ordinal(self.ws.focused, &t.view.primary().range())
+        });
         let mut s = match current {
             Some(i) => format!("{} / {total}", number(i + 1)),
             None => fill(self.t(T::MatchCount), &[&total]),

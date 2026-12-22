@@ -1,8 +1,8 @@
 //! Belgeler, sekmeler ve bölmeler. Pencereden bağımsız mantık.
 use crate::diff;
-use rp_editor::EditorView;
+use rp_editor::{EditSpan, EditorView};
 use rp_syntax::{Highlighter, Language};
-use rp_text::{Buffer, Edit, Encoding, Eol, FileFormat, FileStamp, LoadedFile, Selection, Snapshot};
+use rp_text::{Buffer, Encoding, Eol, FileFormat, FileStamp, LoadedFile, Selection, Snapshot};
 use std::collections::BTreeMap;
 use std::hash::{BuildHasher, Hasher};
 use std::path::{Path, PathBuf};
@@ -72,6 +72,13 @@ struct EolStep {
     after: (u64, Eol),
 }
 
+/// Toplu değiştirmede kesin bilinen konumlar; geri alma ve yinelemede de kullanılır.
+struct Moves {
+    before: u64,
+    after: u64,
+    pairs: Vec<(usize, usize)>,
+}
+
 pub struct Document {
     pub id: DocId,
     pub generation: u32,
@@ -101,6 +108,9 @@ pub struct Document {
     pub backup: Option<BackupRef>,
     pub if_missing: IfMissing,
     eol_steps: Vec<EolStep>,
+    moves: Vec<Moves>,
+    /// Dosya bu kodlamada birebir geri yazılamıyor; ilk kayıttan önce sorulur.
+    pub lossy: bool,
 }
 
 impl Document {
@@ -127,6 +137,8 @@ impl Document {
             backup: None,
             if_missing: IfMissing::Error,
             eol_steps: vec![],
+            moves: vec![],
+            lossy: false,
         }
     }
     pub fn key(&self) -> DocKey {
@@ -158,6 +170,8 @@ impl Document {
         self.saved_format = file.format;
         self.stamp = Some(file.stamp);
         self.eol_steps.clear();
+        self.moves.clear();
+        self.lossy = file.lossy;
         self.generation += 1;
         self.loading = false;
         self.opened = true;
@@ -202,6 +216,30 @@ impl Document {
             return;
         }
     }
+    pub fn add_moves(&mut self, before: u64, mut pairs: Vec<(usize, usize)>) {
+        let after = self.buffer.snapshot().revision();
+        if !pairs.is_empty() {
+            pairs.sort_unstable();
+            pairs.dedup_by_key(|p| p.0);
+            self.moves.push(Moves { before, after, pairs });
+        }
+    }
+    /// `before` sürümünden şimdikine geçişte kesin bilinen konumlar.
+    pub fn moves_from(&self, before: u64) -> Vec<(usize, usize)> {
+        let now = self.buffer.snapshot().revision();
+        for m in &self.moves {
+            if (m.before, m.after) == (before, now) {
+                return m.pairs.clone();
+            }
+            if (m.after, m.before) == (before, now) {
+                let mut p: Vec<_> = m.pairs.iter().map(|&(a, b)| (b, a)).collect();
+                p.sort_unstable();
+                p.dedup_by_key(|p| p.0);
+                return p;
+            }
+        }
+        vec![]
+    }
     pub fn set_language(&mut self, lang: Language) {
         self.language_manual = true;
         self.hl = Highlighter::new(lang);
@@ -234,6 +272,7 @@ impl Document {
         let t = self.saving.take()?;
         self.buffer.mark_saved(t.revision);
         self.saved_format = t.format;
+        self.lossy = false;
         self.stamp = Some(stamp);
         self.alert = None;
         if self.path.as_ref() != Some(&t.path) {
@@ -271,6 +310,8 @@ fn first_line(s: &Snapshot) -> String {
 pub enum Goto {
     /// 0 tabanlı satır ve bayt sütunu.
     Line(usize, usize),
+    /// 0 tabanlı satır ve durum çubuğundaki gibi görsel sütun.
+    Column(usize, usize),
     /// Aralık, içerik satırla tutmazsa satıra düşülür.
     Range(std::ops::Range<usize>, usize),
     /// Oturumdan gelen seçim; kullanıcı bu arada imleci oynattıysa uygulanmaz.
@@ -323,7 +364,7 @@ impl Tab {
         }
     }
     /// Bekleyen konuma gider; satır henüz indekslenmediyse bekler.
-    pub fn resolve_goto(&mut self, doc: &Document) {
+    pub fn resolve_goto(&mut self, doc: &Document, tab_width: usize) {
         if doc.loading {
             return;
         }
@@ -343,7 +384,7 @@ impl Tab {
                 }
                 *line
             }
-            Goto::Line(line, _) => *line,
+            Goto::Line(line, _) | Goto::Column(line, _) => *line,
             Goto::Select(sel) => {
                 if self.view.primary() != Selection::default() {
                     return;
@@ -368,14 +409,47 @@ impl Tab {
         }
         let line = line.min(s.line_count() - 1);
         self.view.go_to_line(&doc.buffer, line);
-        if let Goto::Line(_, col) = g
-            && col > 0
-            && let Some(r) = s.line_range(line)
-        {
-            let pos = diff::clamp_pos(&s, (r.start + col).min(r.end));
-            self.view.set_selections(vec![Selection::caret(pos)]);
+        let Some(r) = s.line_range(line) else { return };
+        let pos = match g {
+            Goto::Line(_, col) if col > 0 => diff::clamp_pos(&s, (r.start + col).min(r.end)),
+            Goto::Column(_, col) if col > 0 => column_pos(&doc.buffer, &s, r, col, tab_width),
+            _ => return,
+        };
+        self.view.set_selections(vec![Selection::caret(pos)]);
+    }
+}
+
+/// Görsel sütunu `col`u aşmayan son konum. Editörün kendi sütun hesabı kullanılır ki durum
+/// çubuğuyla hep aynı olsun.
+fn column_pos(
+    buffer: &Buffer,
+    s: &Snapshot,
+    r: std::ops::Range<usize>,
+    col: usize,
+    tab_width: usize,
+) -> usize {
+    let mut probe = EditorView::default();
+    let mut fits = |p: usize| {
+        probe.set_selections(vec![Selection::caret(diff::clamp_pos(s, p))]);
+        probe.caret_position(buffer, tab_width).1 <= col
+    };
+    // Uzun satırın tamamı taranmasın diye üst sınır sütuna göre büyütülür.
+    let mut step = col.saturating_mul(4).saturating_add(64);
+    let mut hi = r.start.saturating_add(step).min(r.end);
+    while hi < r.end && fits(hi) {
+        step = step.saturating_mul(4);
+        hi = r.start.saturating_add(step).min(r.end);
+    }
+    let mut lo = r.start;
+    while lo < hi {
+        let mid = lo + (hi - lo).div_ceil(2);
+        if fits(mid) {
+            lo = mid;
+        } else {
+            hi = mid - 1;
         }
     }
+    diff::clamp_pos(s, lo)
 }
 
 #[derive(Default)]
@@ -597,11 +671,11 @@ impl Workspace {
         self.focus(id);
     }
     /// `pane` içindeki görünüm belgeyi değiştirdi; diğer görünümler kaydırılır.
-    pub fn rebase_others(&mut self, pane: usize, id: DocId, edits: &[Edit]) {
+    pub fn rebase_others(&mut self, pane: usize, id: DocId, edits: &[EditSpan]) {
         for (i, p) in self.panes.iter_mut().enumerate() {
             if i != pane {
                 for t in p.tabs.iter_mut().filter(|t| t.doc == id) {
-                    t.view.rebase(edits);
+                    t.view.rebase_spans(edits);
                 }
             }
         }
@@ -634,7 +708,7 @@ mod tests {
 
     fn type_text(d: &mut Document, text: &str) {
         let end = d.buffer.snapshot().len();
-        let e = Edit {
+        let e = rp_text::Edit {
             range: end..end,
             insert: text.into(),
         };
@@ -754,7 +828,7 @@ mod tests {
         let mut t = Tab::new(d.id);
         let mut go = |g| {
             t.goto = Some(g);
-            t.resolve_goto(&d);
+            t.resolve_goto(&d, 4);
             t.view.primary().range()
         };
         assert_eq!(go(Goto::Line(1, 2)), 6..6);

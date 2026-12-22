@@ -10,6 +10,8 @@ mod status;
 mod tabbar;
 mod widgets;
 
+pub use menu::MenuKeys;
+
 use crate::app::App;
 use crate::theme;
 use egui::{Frame, Margin, Panel, Stroke, Ui};

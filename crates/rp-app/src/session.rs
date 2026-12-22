@@ -38,6 +38,8 @@ pub struct DocEntry {
     pub stamp: Option<StampEntry>,
     /// Yalnızca elle seçilmişse.
     pub language: Option<String>,
+    /// Dosya birebir geri yazılamıyor; kaydetmeden önce sorulmalı.
+    pub lossy: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

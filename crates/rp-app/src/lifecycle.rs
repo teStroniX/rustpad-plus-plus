@@ -1,6 +1,6 @@
 //! Belgelerin yaşam döngüsü: açma, kaydetme, kapatma, oturum yedeği ve çıkış.
 use crate::app::{App, parent_dir};
-use crate::documents::{BackupRef, DocId, Document, Goto, IfMissing, Marks, Pane, Tab};
+use crate::documents::{BackupRef, DocId, Document, Goto, IfMissing, Marks, Pane, Tab, path_key};
 use crate::files::{self, DialogRequest, Expect, Opened, SaveOutcome};
 use crate::i18n::{T, fill};
 use crate::jobs::{DialogResult, Fault, Msg};
@@ -94,6 +94,10 @@ impl App {
                 self.quit = Quit::Pending;
                 self.backup.discard.clear();
             }
+            // Aynı karede gelen son tuşlar henüz belgeye işlenmedi; bir kare beklenir.
+            ctx.request_repaint();
+            self.pump_queues(frame);
+            return;
         }
         self.pump_queues(frame);
         if self.quit == Quit::Pending && self.is_settled() {
@@ -108,6 +112,7 @@ impl App {
 
     fn is_settled(&self) -> bool {
         self.prompts.is_empty()
+            && self.deferred.is_empty()
             && !self.dialog_open
             && self.save_queue.is_empty()
             && !self.op_running
@@ -224,11 +229,10 @@ impl App {
                 let first = !d.opened;
                 // Kısa yol/bağlantı ile aynı dosya zaten açıksa ikinci kopya kapatılır.
                 if first && let Some(c) = &canonical {
-                    let twin = self.ws.docs.values().find(|o| {
-                        o.id != id
-                            && o.canonical.as_deref().map(crate::documents::path_key)
-                                == Some(crate::documents::path_key(c))
-                    });
+                    let twin =
+                        self.ws.docs.values().find(|o| {
+                            o.id != id && o.canonical.as_deref().map(path_key) == Some(path_key(c))
+                        });
                     if let Some(twin) = twin.map(|t| t.id) {
                         let goto = self.ws.tabs_of(id).find_map(|t| t.goto.take());
                         self.ws.remove_doc(id);
@@ -249,6 +253,17 @@ impl App {
                 d.replace_content(file);
                 d.canonical = canonical;
                 d.backup = None;
+                let lossy = d
+                    .lossy
+                    .then(|| crate::pick::encoding_name(d.format.encoding, d.format.bom));
+                let name = d.file_name().unwrap_or_default();
+                if self.find.bounds_doc == Some(id) {
+                    // Eski içeriğin aralığı yenisinde anlamsızdır.
+                    self.find.bounds = None;
+                }
+                if let Some(e) = lossy {
+                    self.toasts.error(fill(self.lang.t(T::LossyOpened), &[&name, &e]));
+                }
                 if let (true, Some(p)) = (first, &d.path) {
                     self.state.add_recent(p);
                 }
@@ -327,8 +342,20 @@ impl App {
             self.save_as(id, frame);
             return;
         };
+        if d.lossy {
+            self.ask_lossy(id, path);
+            return;
+        }
         let expect = d.stamp.map_or(Expect::Missing, Expect::Stamp);
         files::save(&self.jobs, d, path, expect);
+    }
+
+    /// Dosyanın üzerine yazmak dokunulmamış baytları da değiştirecekse bir kez sorulur.
+    fn ask_lossy(&mut self, id: DocId, path: PathBuf) {
+        let asked = |p: &Prompt| matches!(p, Prompt::Lossy { doc, .. } if *doc == id);
+        if !self.prompts.iter().any(asked) {
+            self.prompts.push_back(Prompt::Lossy { doc: id, path });
+        }
     }
 
     pub fn save_as(&mut self, id: DocId, frame: &Frame) {
@@ -361,17 +388,17 @@ impl App {
         };
         let path = d.saving.as_ref().map(|s| s.path.clone()).unwrap_or_default();
         let close = d.close_after_save;
-        if !matches!(outcome, SaveOutcome::Saved(_)) {
-            if let Some(p) = d.fail_save() {
-                // Kullanıcı bu sırada başka yere kaydetmeyi seçti; ilk yolun hatası onu durdurmaz.
-                if let SaveOutcome::Failed(e) = outcome {
-                    self.save_failed(&path, &e);
-                }
-                if let Some(d) = self.ws.docs.get_mut(&id) {
-                    files::save(&self.jobs, d, p, Expect::Anything);
-                }
-                return;
+        if !matches!(outcome, SaveOutcome::Saved(_))
+            && let Some(p) = d.fail_save()
+        {
+            // Kullanıcı bu sırada başka yere kaydetmeyi seçti; ilk yolun hatası onu durdurmaz.
+            if let SaveOutcome::Failed(e) = outcome {
+                self.save_failed(&path, &e);
             }
+            if let Some(d) = self.ws.docs.get_mut(&id) {
+                files::save(&self.jobs, d, p, Expect::Anything);
+            }
+            return;
         }
         match outcome {
             SaveOutcome::Saved(stamp) => {
@@ -442,7 +469,13 @@ impl App {
                     self.toasts
                         .error(fill(self.lang.t(T::AlreadyOpen), &[&path.to_string_lossy()]));
                 } else if let Some(d) = self.ws.docs.get_mut(&id) {
-                    files::save(&self.jobs, d, path, Expect::Anything);
+                    // Aynı dosyanın üzerine yazmak, kayıp konusunda uyarılmayı gerektirir.
+                    let same = d.path.as_deref().is_some_and(|p| path_key(p) == path_key(&path));
+                    if d.lossy && same {
+                        self.ask_lossy(id, path);
+                    } else {
+                        files::save(&self.jobs, d, path, Expect::Anything);
+                    }
                 }
             }
         }
@@ -505,7 +538,10 @@ impl App {
             (Prompt::Reload { doc, encoding }, Answer::Primary) => self.reload(doc, encoding),
             (Prompt::Reload { .. }, _) => {}
             (
-                Prompt::Close { doc } | Prompt::Conflict { doc, .. } | Prompt::Unencodable { doc, .. },
+                Prompt::Close { doc }
+                | Prompt::Conflict { doc, .. }
+                | Prompt::Unencodable { doc, .. }
+                | Prompt::Lossy { doc, .. },
                 Answer::Cancel,
             ) => {
                 self.abort_pending(Some(doc));
@@ -518,6 +554,13 @@ impl App {
             (Prompt::Close { doc }, Answer::Secondary) => self.remove(doc),
             (Prompt::Quit { docs }, Answer::Primary) => self.save_queue.extend(docs),
             (Prompt::Quit { docs }, Answer::Secondary) => self.backup.discard.extend(docs),
+            (Prompt::Lossy { doc, .. }, Answer::Primary) => {
+                if let Some(d) = self.ws.docs.get_mut(&doc) {
+                    d.lossy = false;
+                }
+                self.save_doc(doc, frame);
+            }
+            (Prompt::Lossy { doc, .. }, Answer::Secondary) => self.save_as(doc, frame),
             (Prompt::Conflict { doc, path, close }, Answer::Primary) => {
                 set_close(self, &doc, close);
                 if let Some(d) = self.ws.docs.get_mut(&doc) {
@@ -705,6 +748,7 @@ impl App {
                 format: d.format.into(),
                 saved_format: d.saved_format.into(),
                 stamp: d.stamp.map(Into::into),
+                lossy: d.lossy,
                 language: d.language_manual.then(|| d.hl.language().name.to_owned()),
             });
         }
@@ -771,6 +815,7 @@ impl App {
             d.format = e.format.to_format();
             d.saved_format = e.saved_format.to_format();
             d.stamp = e.stamp.map(|s| s.to_stamp());
+            d.lossy = e.lossy;
             d.loading = true;
             d.opened = false;
             if let Some(l) = e
