@@ -1,0 +1,134 @@
+%YAML 1.2
+---
+name: PowerShell
+file_extensions: [ps1, psm1, psd1, pssc, psrc]
+first_line_match: '^#!.*\b(pwsh|powershell)\b'
+scope: source.powershell
+contexts:
+  main:
+    - include: code
+  code:
+    - match: '<#'
+      scope: punctuation.definition.comment.begin.powershell
+      push: block_comment
+    - match: '#(?i:requires)\b.*$'
+      scope: keyword.other.preprocessor.powershell
+    - match: '#'
+      scope: punctuation.definition.comment.powershell
+      push: line_comment
+    - match: '@"\s*$'
+      scope: punctuation.definition.string.begin.powershell
+      push: here_double
+    - match: "@'\\s*$"
+      scope: punctuation.definition.string.begin.powershell
+      push: here_single
+    - match: '"'
+      scope: punctuation.definition.string.begin.powershell
+      push: string_double
+    - match: "'"
+      scope: punctuation.definition.string.begin.powershell
+      push: string_single
+    - include: variables
+    - match: '(\[)((?!\d)[A-Za-z_][\w.]*(?:\[[\w., ]*\])?)(\])'
+      captures:
+        1: punctuation.section.brackets.begin.powershell
+        2: support.type.powershell
+        3: punctuation.section.brackets.end.powershell
+    - match: '(?i)\b(function|filter|configuration|workflow)\s+([\w:-]+)'
+      captures:
+        1: storage.type.function.powershell
+        2: entity.name.function.powershell
+    - match: '(?i)\b(class|enum)\s+(\w+)'
+      captures:
+        1: storage.type.class.powershell
+        2: entity.name.class.powershell
+    - match: '(?i)(?<![\w$.-])(?:begin|break|catch|clean|continue|data|define|do|dynamicparam|else|elseif|end|exit|finally|for|foreach|from|hidden|if|in|inlinescript|param|parallel|process|return|sequence|static|switch|throw|trap|try|until|using|var|while)(?![\w-])'
+      scope: keyword.control.powershell
+    - match: '(?i)(?<!\w)-(?:[ci]?(?:eq|ne|gt|ge|lt|le|like|notlike|match|notmatch|contains|notcontains|in|notin|replace|split)|join|isnot|is|as|and|or|xor|not|band|bor|bxor|bnot|shl|shr|f)(?![\w-])'
+      scope: keyword.operator.word.powershell
+    - match: '(?<![\w-])-[A-Za-z_]\w*:?'
+      scope: variable.parameter.option.powershell
+    - match: '(?i)(?<![\w.])(?:0x\h+|0b[01]+|\d+(?:\.\d+)?(?:e[+-]?\d+)?)(?:u?[lsy]|d|n)?(?:[kmgtp]b)?(?!\w)'
+      scope: constant.numeric.powershell
+    - match: '\b[A-Za-z]\w*-[A-Za-z]\w*\b'
+      scope: support.function.powershell
+    - match: '(?<=[\w)\]}]\.|::)[A-Za-z_]\w*(?=\()'
+      scope: variable.function.powershell
+    - match: '(?<=[\w)\]}]\.|::)[A-Za-z_]\w*'
+      scope: variable.other.member.powershell
+    - match: '`.'
+      scope: constant.character.escape.powershell
+    - match: '[-+*/%]=|\+\+|--|&&|\|\||::|\.\.|[=+*/%!|&<>?-]'
+      scope: keyword.operator.powershell
+    - match: '[{}()\[\];,.@]'
+      scope: punctuation.section.powershell
+  variables:
+    - match: '(?i)\$(?:true|false|null)\b'
+      scope: constant.language.powershell
+    - match: '(?i)\$(?:_|args|input|this|psitem|error|host|home|pid|pwd|matches|psscriptroot|pscommandpath|psboundparameters|psversiontable|myinvocation|lastexitcode)\b'
+      scope: variable.language.powershell
+    - match: '\$\{[^}]*\}'
+      scope: variable.other.readwrite.powershell
+    - match: '[$@](?:[A-Za-z]\w*:)?\w+'
+      scope: variable.other.readwrite.powershell
+    - match: '\$[$?^]'
+      scope: variable.language.powershell
+  subexpression:
+    - match: '\$\('
+      scope: punctuation.section.interpolation.begin.powershell
+      push: subexpression_body
+  subexpression_body:
+    - meta_scope: meta.interpolation.powershell
+    - match: '\)'
+      scope: punctuation.section.interpolation.end.powershell
+      pop: true
+    - include: group
+    - include: code
+  group:
+    - match: '\('
+      scope: punctuation.section.group.begin.powershell
+      push:
+        - match: '\)'
+          scope: punctuation.section.group.end.powershell
+          pop: true
+        - include: group
+        - include: code
+  line_comment:
+    - meta_scope: comment.line.powershell
+    - match: '$\n?'
+      pop: true
+  block_comment:
+    - meta_scope: comment.block.powershell
+    - match: '#>'
+      scope: punctuation.definition.comment.end.powershell
+      pop: true
+  here_double:
+    - meta_scope: string.quoted.double.heredoc.powershell
+    - match: '^"@'
+      scope: punctuation.definition.string.end.powershell
+      pop: true
+    - match: '`.'
+      scope: constant.character.escape.powershell
+    - include: subexpression
+    - include: variables
+  here_single:
+    - meta_scope: string.quoted.single.heredoc.powershell
+    - match: "^'@"
+      scope: punctuation.definition.string.end.powershell
+      pop: true
+  string_double:
+    - meta_scope: string.quoted.double.powershell
+    - match: '`.|""'
+      scope: constant.character.escape.powershell
+    - match: '"'
+      scope: punctuation.definition.string.end.powershell
+      pop: true
+    - include: subexpression
+    - include: variables
+  string_single:
+    - meta_scope: string.quoted.single.powershell
+    - match: "''"
+      scope: constant.character.escape.powershell
+    - match: "'"
+      scope: punctuation.definition.string.end.powershell
+      pop: true

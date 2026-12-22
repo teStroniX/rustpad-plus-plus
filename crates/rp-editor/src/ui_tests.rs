@@ -590,3 +590,30 @@ fn works_while_the_index_is_being_built() {
     drop(h);
     std::fs::remove_file(&path).unwrap();
 }
+
+/// Çoklu imleçle yazma ve silme, editör yolunda tek adımda geri alınır.
+#[test]
+fn multi_caret_run_is_one_undo_step() {
+    fn doc(h: &H) -> String {
+        let s = h.state().t.b.snapshot();
+        String::from_utf8(s.read(0..s.len())).unwrap()
+    }
+    let mut h = harness("aa\nbb\ncc");
+    let carets = [2, 5, 8].map(Selection::caret).to_vec();
+    h.state_mut().t.v.set_selections(carets.clone());
+    for c in ["x", "ş", "z"] {
+        text(&mut h, c);
+    }
+    assert_eq!(doc(&h), "aaxşz\nbbxşz\nccxşz");
+    key(&mut h, Modifiers::CTRL, Key::Z);
+    assert_eq!(doc(&h), "aa\nbb\ncc");
+    assert_eq!(h.state().t.v.selections(), carets);
+    key(&mut h, Modifiers::CTRL, Key::Y);
+    assert_eq!(doc(&h), "aaxşz\nbbxşz\nccxşz");
+    for _ in 0..3 {
+        key(&mut h, Modifiers::NONE, Key::Backspace);
+    }
+    assert_eq!(doc(&h), "aa\nbb\ncc");
+    key(&mut h, Modifiers::CTRL, Key::Z);
+    assert_eq!(doc(&h), "aaxşz\nbbxşz\nccxşz");
+}

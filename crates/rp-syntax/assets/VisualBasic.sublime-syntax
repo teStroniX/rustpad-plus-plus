@@ -1,0 +1,56 @@
+%YAML 1.2
+---
+name: Visual Basic
+file_extensions: [vb, vbs, bas, frm, vba]
+scope: source.vb
+contexts:
+  main:
+    - match: "'|(?i:\\brem\\b)"
+      scope: punctuation.definition.comment.vb
+      push: line_comment
+    - match: '(\$?")'
+      scope: punctuation.definition.string.begin.vb
+      push: string
+    - match: '(?i)^\s*#\s*(?:if|elseif|else|end\s+if|const|region|end\s+region|disable|enable|externalsource|end\s+externalsource)\b'
+      scope: keyword.other.preprocessor.vb
+    - match: '#[\d/:\- ]+(?i:am|pm)?\s*#'
+      scope: constant.other.date.vb
+    - match: '(?i)\b(function|sub|operator)\s+(\w+)'
+      captures:
+        1: storage.type.function.vb
+        2: entity.name.function.vb
+    - match: '(?i)(?<!\.)\b(class|module|structure|interface|enum|namespace)\s+([\w.]+)'
+      captures:
+        1: storage.type.class.vb
+        2: entity.name.class.vb
+    - match: '(?i)(?<!\.)\b(?:true|false|nothing|null|empty)\b'
+      scope: constant.language.vb
+    - match: '(?i)(?<!\.)\b(?:boolean|byte|char|date|decimal|double|integer|long|object|sbyte|short|single|string|uinteger|ulong|ushort|variant|currency)\b'
+      scope: support.type.vb
+    - match: '(?i)(?<!\.)\b(?:and|andalso|or|orelse|not|xor|mod|is|isnot|like)\b'
+      scope: keyword.operator.word.vb
+    - match: '(?i)(?<!\.)\b(?:addhandler|addressof|alias|as|async|await|byref|byval|call|case|catch|cbool|cbyte|cchar|cdate|cdbl|cdec|cint|class|clng|cobj|const|continue|csng|cstr|ctype|declare|default|delegate|dim|directcast|do|each|else|elseif|end|endif|enum|erase|error|event|exit|explicit|finally|for|friend|function|get|gettype|global|gosub|goto|handles|if|implements|imports|in|inherits|interface|iterator|let|lib|loop|me|module|mustinherit|mustoverride|mybase|myclass|nameof|namespace|narrowing|new|next|notinheritable|notoverridable|of|on|operator|option|optional|out|overloads|overridable|overrides|paramarray|partial|preserve|private|property|protected|public|raiseevent|readonly|redim|removehandler|resume|return|select|set|shadows|shared|static|step|stop|strict|structure|sub|synclock|then|throw|to|try|trycast|typeof|until|using|wend|when|while|widening|with|withevents|writeonly|yield)\b'
+      scope: keyword.control.vb
+    - match: '(?i)&h\h+[a-z]{0,2}|&o[0-7]+|&b[01_]+|\b\d[\d_]*(?:\.\d+)?(?:e[+-]?\d+)?[sildfr@!#%&]?(?!\w)'
+      scope: constant.numeric.vb
+    - match: '\b[A-Za-z_]\w*(?=\()'
+      scope: variable.function.vb
+    - match: '(?<=\.)[A-Za-z_]\w*'
+      scope: variable.other.member.vb
+    - match: '[-+*/\\^=<>&:?]+'
+      scope: keyword.operator.vb
+    - match: '[(){}.,!]'
+      scope: punctuation.section.vb
+  line_comment:
+    - meta_scope: comment.line.vb
+    - match: '$\n?'
+      pop: true
+  string:
+    - meta_scope: string.quoted.double.vb
+    - match: '""'
+      scope: constant.character.escape.vb
+    - match: '"'
+      scope: punctuation.definition.string.end.vb
+      pop: true
+    - match: '$\n?'
+      pop: true
