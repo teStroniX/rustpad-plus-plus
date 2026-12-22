@@ -83,7 +83,7 @@ Settings and backups are stored in `%APPDATA%\Rustpad++`. Set the `RUSTPAD_DATA_
 | `rp-editor` | egui editor widget |
 | `rp-app` | The application |
 
-Design decisions (in Turkish): [docs/PROJE_PLANI.md](docs/PROJE_PLANI.md)
+Design decisions: [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md)
 
 ## License
 
