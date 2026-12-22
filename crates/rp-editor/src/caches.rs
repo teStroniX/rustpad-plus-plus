@@ -79,6 +79,10 @@ impl Caches {
     pub fn text_left(&self) -> f32 {
         self.frame.text_left
     }
+    /// Minimap ağı ve satır yerleşimi kurulum sayıları.
+    pub fn builds(&self) -> (usize, usize) {
+        (self.minimap.builds, self.layouts.builds)
+    }
     pub fn ticks_len(&self) -> usize {
         self.ticks.len()
     }

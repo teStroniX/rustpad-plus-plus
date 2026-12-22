@@ -1,6 +1,6 @@
 //! Çok uzun satırlar için seyrek sütun denetim noktaları.
 //! Yalnızca gereken yere kadar, kare başına bütçeyle taranır; ötesi "bayt = sütun" diye tahmin edilir.
-use crate::mapping::Mapper;
+use crate::mapping::{Change, Mapper};
 use crate::nav;
 use crate::unit::MAX_UNIT;
 use rp_text::Snapshot;
@@ -57,7 +57,7 @@ impl Columns {
         self.lines.clear();
     }
 
-    pub fn edited(&mut self, m: &Mapper) {
+    pub fn edited<E: Change>(&mut self, m: &Mapper<E>) {
         let old = std::mem::take(&mut self.lines);
         for (start, mut l) in old {
             if let Some(e) = m.touching(&(start..start + l.len)) {

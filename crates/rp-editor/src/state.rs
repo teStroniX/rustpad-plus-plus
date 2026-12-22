@@ -1,7 +1,7 @@
 //! Görünümün iç durumu ve konumları güncel tutan işlemler.
-use crate::mapping::Mapper;
+use crate::mapping::{Change, EditSpan, Mapper};
 use crate::mouse::Mouse;
-use crate::{EditorView, nav, selection};
+use crate::{Command, EditorView, nav, selection};
 use rp_syntax::Highlighter;
 use rp_text::{Buffer, Edit, EditError, Eol, Selection, Snapshot};
 use std::ops::Range;
@@ -42,6 +42,67 @@ pub struct Scroll {
     pub x: f64,
 }
 
+/// Çizilen parçalar arasındaki bundan uzun boşluk (bayt) görünür aralığı böler.
+const VISIBLE_GAP: usize = 64 * 1024;
+/// Görünen sütunların iki yanına eklenen pay (bayt).
+const VISIBLE_MARGIN: usize = 256;
+
+/// Çizilen satır dilimlerini (dilim, satır) payla genişletip yakın olanları birleştirir.
+pub(crate) fn visible_ranges(
+    s: &Snapshot,
+    rows: impl Iterator<Item = (Range<usize>, Range<usize>)>,
+) -> Vec<Range<usize>> {
+    let mut out: Vec<Range<usize>> = vec![];
+    for (r, line) in rows {
+        let mut start = r.start.saturating_sub(VISIBLE_MARGIN).max(line.start);
+        let mut end = (r.end + VISIBLE_MARGIN).min(line.end);
+        // Uçlar karakter ortasına düşmesin.
+        let inside = |p: usize| s.read(p..p + 1).first().is_some_and(|b| b & 0xc0 == 0x80);
+        while start < r.start && inside(start) {
+            start += 1;
+        }
+        while end > r.end && inside(end) {
+            end -= 1;
+        }
+        match out.last_mut() {
+            Some(l) if start <= l.end + VISIBLE_GAP => l.end = l.end.max(end),
+            _ => out.push(start..end),
+        }
+    }
+    out
+}
+
+/// Bir düzenleme adımı ve sonrasındaki belge.
+#[derive(Clone)]
+pub struct Step {
+    pub spans: Vec<EditSpan>,
+    after: Snapshot,
+}
+
+impl std::fmt::Debug for Step {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.spans.fmt(f)
+    }
+}
+
+impl Step {
+    /// Eklenen metinleri sonraki görüntüden okur.
+    pub fn edits(&self) -> Vec<Edit> {
+        let mut delta = 0isize;
+        self.spans
+            .iter()
+            .map(|e| {
+                let start = e.range.start.saturating_add_signed(delta);
+                delta += e.inserted as isize - e.range.len() as isize;
+                Edit {
+                    range: e.range.clone(),
+                    insert: self.after.read(start..start + e.inserted),
+                }
+            })
+            .collect()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct State {
     pub id: ViewId,
@@ -63,7 +124,12 @@ pub struct State {
     /// Önbelleklerin ait olduğu sürüm.
     pub revision: Option<u64>,
     pub rebased: bool,
-    pub log: Option<Vec<Vec<Edit>>>,
+    /// Biriken düzenlemeler. Metin kopyalanmaz; gerekirse sonraki görüntüden okunur.
+    pub log: Option<Vec<Step>>,
+    /// Satır içi yapılamayacak kadar büyük komut.
+    pub deferred: Option<Command>,
+    /// Bu karede bir düzenleme indeks bitmediği için reddedildi.
+    pub rejected: bool,
     /// Son karedeki metin alanı.
     pub view: egui::Vec2,
     pub wrap: Option<f64>,
@@ -89,6 +155,8 @@ impl Default for State {
             revision: None,
             rebased: false,
             log: None,
+            deferred: None,
+            rejected: false,
             view: egui::vec2(800.0, 600.0),
             wrap: None,
             content_w: 0.0,
@@ -123,7 +191,10 @@ impl EditorView {
         let last = after.len() - 1;
         let p = selection::normalize(&mut after, &mut vec![], last);
         let after = selection::primary_last(&after, p);
-        buffer.edit(edits, &old, &after, coalesce)?;
+        if let Err(e) = buffer.edit(edits, &old, &after, coalesce) {
+            self.state.rejected |= e == EditError::NotReady;
+            return Err(e);
+        }
         let now = buffer.snapshot();
         hl.edited(&before, edits, &now);
         self.edited(edits, &now);
@@ -150,12 +221,15 @@ impl EditorView {
         self.shift(edits, false);
         self.state.revision = Some(now.revision());
         if let Some(log) = self.state.log.as_mut().filter(|_| !edits.is_empty()) {
-            log.push(edits.to_vec());
+            log.push(Step {
+                spans: edits.iter().map(EditSpan::from).collect(),
+                after: now.clone(),
+            });
         }
     }
 
     /// Konumları düzenlemelere göre kaydırır.
-    pub(crate) fn shift(&mut self, edits: &[Edit], selections: bool) {
+    pub(crate) fn shift<E: Change>(&mut self, edits: &[E], selections: bool) {
         if edits.is_empty() {
             return;
         }
@@ -169,6 +243,12 @@ impl EditorView {
         self.active_match = m.matches(&mut self.matches, self.active_match);
         self.state.scroll.top = m.map(self.state.scroll.top, false);
         self.caches.columns.edited(&m);
+        for r in &mut self.caches.frame.visible {
+            // Büyük ekleme aralığı şişirmesin; sonraki kare doğrusunu yazar.
+            let cap = r.len().max(VISIBLE_GAP);
+            let start = m.map(r.start, false);
+            *r = start..m.map(r.end, true).clamp(start, start + cap);
+        }
     }
 
     /// Kare başında: buffer'ı başkası değiştirdiyse önbellekleri ve konumları onarır.
@@ -220,7 +300,7 @@ impl EditorView {
 }
 
 /// Başka yerden gelen düzenlemede seçim büyümez, imleç yerinde kalır.
-fn map_selection(m: &Mapper, s: Selection) -> Selection {
+fn map_selection<E: Change>(m: &Mapper<E>, s: Selection) -> Selection {
     if s.is_empty() {
         return Selection::caret(m.map(s.head, false));
     }

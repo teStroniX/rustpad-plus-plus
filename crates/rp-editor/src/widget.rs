@@ -3,7 +3,7 @@ use crate::layout::Request;
 use crate::metrics::Metrics;
 use crate::paint::{Canvas, Painted, colors};
 use crate::scroll::line_pos;
-use crate::state::Reveal;
+use crate::state::{Reveal, visible_ranges};
 use crate::{EditorOptions, EditorResponse, EditorTheme, EditorView, minimap, nav, scrollbar};
 use egui::accesskit::Role;
 use egui::{CursorIcon, Event, EventFilter, Id, MouseWheelUnit, Rect, Sense, WidgetInfo, pos2, vec2};
@@ -62,6 +62,7 @@ impl EditorView {
         let (_, rect) = ui.allocate_space(ui.available_size().max(vec2(60.0, 20.0)));
         let m = self.caches.metrics(&ctx, o);
         self.state.eol = Some(o.eol);
+        self.state.rejected = false;
         self.caches.begin_frame(&m);
         let mut s = buffer.snapshot();
         self.sync(&s);
@@ -114,6 +115,7 @@ impl EditorView {
             changed,
             focused,
             zoom_steps,
+            rejected: self.state.rejected,
             response: Some(main),
         }
     }
@@ -238,7 +240,10 @@ impl EditorView {
         }
         let (first, last) = match (list.first(), list.last()) {
             (Some(a), Some(b)) => (a.0.line, b.0.line),
-            _ => return false,
+            _ => {
+                self.caches.frame.visible.clear();
+                return false;
+            }
         };
         let (spans, more) = hl.highlight(s, first..last + 1, HIGHLIGHT_BUDGET);
         let mut widest = 0.0f64;
@@ -287,6 +292,10 @@ impl EditorView {
         }
         self.state.content_w = w;
         self.caches.frame.revision = Some(s.revision());
+        let slices = rows
+            .iter()
+            .map(|p| (p.start..p.start + p.layout.len(), p.row.lr.clone()));
+        self.caches.frame.visible = visible_ranges(s, slices);
         self.caches.frame.rows = rows;
         self.caches.frame.text_left = text.left();
         more

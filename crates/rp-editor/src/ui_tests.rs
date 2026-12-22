@@ -16,7 +16,7 @@ pub fn theme() -> EditorTheme {
         bracket: Color32::GREEN,
         whitespace: Color32::DARK_GRAY,
         bookmark: Color32::RED,
-        token: |_| Color32::LIGHT_BLUE,
+        token: |k| Color32::from_rgb(90, 150, 40 + 7 * k as u8),
     }
 }
 
@@ -571,7 +571,13 @@ fn works_while_the_index_is_being_built() {
     while !h.state().t.b.snapshot().index_ready() {
         // Düzenleme reddedilse de görünüm tutarlı kalır.
         text(&mut h, "x");
+        let ready = h.state().t.b.snapshot().index_ready();
+        assert!(h.state().out.rejected || ready);
+        h.event(Event::Paste("x".into()));
+        h.step();
+        assert!(h.state().out.rejected || h.state().t.b.snapshot().index_ready());
         key(&mut h, Modifiers::NONE, Key::ArrowDown);
+        assert!(!h.state().out.rejected);
         let c = &h.state().t.v.caches;
         assert!(c.stats.laid_bytes < 4000 && c.stats.rows > 10, "{:?}", c.stats);
         unready += 1;
@@ -586,6 +592,7 @@ fn works_while_the_index_is_being_built() {
     assert_eq!(t.v.caret_position(&t.b, 4), (5_000_000, 0));
     text(&mut h, "x");
     let t = &h.state().t;
+    assert!(!h.state().out.rejected);
     assert_eq!(t.v.caret_position(&t.b, 4), (5_000_000, 1));
     drop(h);
     std::fs::remove_file(&path).unwrap();
@@ -616,4 +623,250 @@ fn multi_caret_run_is_one_undo_step() {
     assert_eq!(doc(&h), "aa\nbb\ncc");
     key(&mut h, Modifiers::CTRL, Key::Z);
     assert_eq!(doc(&h), "aaxşz\nbbxşz\nccxşz");
+}
+
+fn rust_source(bytes: usize) -> Buffer {
+    let mut s = String::from("/* baş\n açıklama */\n");
+    let mut i = 0;
+    while s.len() < bytes {
+        s += &format!(
+            "/// Belge {i}\nfn işlev_{i}(a: usize) -> String {{\n    let s = \"metin {i}\\n\"; // yorum\n    if a > {i} {{ return format!(\"{{s}}\"); }}\n    s.to_owned()\n}}\n\n"
+        );
+        i += 1;
+    }
+    Buffer::from_bytes(s.into_bytes())
+}
+
+fn rust_doc(b: Buffer) -> T {
+    let mut a = t("|");
+    a.b = b;
+    a.hl = rp_syntax::Highlighter::new(rp_syntax::detect(Some(std::path::Path::new("a.rs")), ""));
+    assert_eq!(a.hl.language().name, "Rust");
+    a
+}
+
+/// Ekrandaki satırların renkli parça sayısı.
+fn colour_runs(h: &H) -> Vec<usize> {
+    h.state()
+        .t
+        .v
+        .caches
+        .frame
+        .rows
+        .iter()
+        .map(|r| r.layout.color_runs())
+        .collect()
+}
+
+fn delay(h: &H) -> std::time::Duration {
+    let views = h.output().viewport_output.values();
+    views.map(|v| v.repaint_delay).min().unwrap()
+}
+
+/// Bekleyen iş (renklendirme) bitene kadar çizer.
+fn settle(h: &mut H) {
+    let mut n = 0;
+    while delay(h).is_zero() {
+        h.step();
+        n += 1;
+        assert!(n < 20_000, "renklendirme bitmiyor");
+    }
+}
+
+#[test]
+fn real_highlighter_colours_while_typing_and_scrolling() {
+    let mut h = harness_for(rust_doc(rust_source(300_000)));
+    settle(&mut h);
+    // 4. satır (dizin 3): `fn işlev_0(...) -> String {`
+    assert!(colour_runs(&h)[3] > 3, "{:?}", colour_runs(&h));
+    let comment = colour_runs(&h)[5];
+    assert!(comment > 3);
+    // Üst satırda açılan blok yorum görünümdeki her şeyi tek renge çevirir.
+    let p = h.state().t.b.snapshot().line_start(2).unwrap();
+    h.state_mut().t.v.set_selections(vec![Selection::caret(p)]);
+    text(&mut h, "/*");
+    settle(&mut h);
+    assert!(
+        colour_runs(&h)[3..10].iter().all(|n| *n <= 1),
+        "{:?}",
+        colour_runs(&h)
+    );
+    key(&mut h, Modifiers::CTRL, Key::Z);
+    settle(&mut h);
+    assert_eq!(colour_runs(&h)[5], comment);
+    key(&mut h, Modifiers::CTRL, Key::End);
+    settle(&mut h);
+    assert!(colour_runs(&h).iter().any(|n| *n > 3));
+    key(&mut h, Modifiers::NONE, Key::PageUp);
+    text(&mut h, "let x = 1; // ı");
+    settle(&mut h);
+    assert!(colour_runs(&h).iter().any(|n| *n > 3));
+}
+
+/// Minimap açıkken boşta yalnız imleç geçişlerinde çizilir ve hiçbir şey yeniden kurulmaz.
+#[test]
+fn idle_frames_reuse_everything() {
+    let mut a = rust_doc(rust_source(20_000));
+    a.o.minimap = true;
+    a.v.matches = vec![10..12, 5000..5010];
+    let mut h = harness_for(a);
+    h.ctx.all_styles_mut(|s| s.visuals.text_cursor.blink = true);
+    settle(&mut h);
+    h.run_steps(30);
+    let before = h.state().t.v.caches.builds();
+    // 10 sn boyunca gerçek döngünün çizeceği kareler: istenen süre dolunca bir kare.
+    let (mut painted, mut due) = (0, 0.0);
+    for i in 0..600 {
+        h.step();
+        let now = i as f64 / 60.0;
+        if now + 1e-6 >= due {
+            painted += 1;
+            due = now + delay(&h).as_secs_f64();
+        }
+    }
+    assert_eq!(h.state().t.v.caches.builds(), before);
+    assert!((15..=25).contains(&painted), "{painted}");
+}
+
+#[test]
+fn visible_range_is_bounded_and_follows_edits() {
+    assert_eq!(t("a|").v.visible_range(), 0..0);
+    let h = harness("ab\nşç");
+    assert_eq!(h.state().t.v.visible_range(), 0..7);
+
+    let mut h = harness(&"satır\n".repeat(1000));
+    key(&mut h, Modifiers::CTRL, Key::End);
+    let App { t: a, .. } = h.state_mut();
+    let (len, r) = (a.b.snapshot().len(), a.v.visible_range());
+    assert!(r.end == len && r.start > len / 2, "{r:?}");
+    // Çizimden önce: silme, büyük ekleme ve başka görünümden kaydırma.
+    a.exec(Command::SelectAll);
+    a.exec(Command::Cut);
+    assert_eq!(a.v.visible_range(), 0..0);
+    a.paste(&"x".repeat(1 << 20));
+    let r = a.v.visible_range();
+    assert!(r.len() <= 64 * 1024 && r.end <= 1 << 20, "{r:?}");
+    a.v.rebase_spans(&[crate::EditSpan {
+        range: 0..1 << 20,
+        inserted: 3,
+        ends_line: false,
+    }]);
+    assert!(a.v.visible_range().end <= 3);
+
+    // Uzun satır, çok baytlı karakterlerle, ortasında; altında kısa satırlar.
+    let long = format!("ilk\n{}\nson\nsatır", "ğ".repeat(4 << 20));
+    let mut h = harness(&long);
+    let tail = long.len() - "son\nsatır".len();
+    let v = h.state().t.v.visible_ranges().to_vec();
+    assert_eq!(v.len(), 2, "{v:?}");
+    assert!(v[0].start == 0 && v[0].end < 10_000);
+    assert_eq!(v[1], tail..long.len());
+    assert_eq!(h.state().t.v.visible_range(), v[0]);
+    h.state_mut()
+        .t
+        .v
+        .set_selections(vec![Selection::caret(4 + (4 << 20))]);
+    h.run_steps(3);
+    let v = h.state().t.v.visible_ranges();
+    assert!(v.iter().any(|r| r.contains(&(4 + (4 << 20)))), "{v:?}");
+    for r in v {
+        assert!(r.len() < 10_000);
+        assert!(long.is_char_boundary(r.start) && long.is_char_boundary(r.end));
+    }
+}
+
+/// Ölçüm: `cargo test --release -p rp-editor perf_report -- --ignored --nocapture`
+#[test]
+#[ignore = "ölçüm"]
+fn perf_report() {
+    // Satır içi sınırının hemen altı: en pahalı girinti komutu.
+    let mut a = rust_doc(Buffer::from_bytes("    let x = 1;\n".repeat(49_000).into_bytes()));
+    a.exec(Command::SelectAll);
+    for c in [Command::Indent, Command::Outdent] {
+        let time = std::time::Instant::now();
+        assert!(a.exec(c));
+        println!("{c:?} 49 bin satır: {:.2} ms", time.elapsed().as_secs_f64() * 1e3);
+    }
+    fn frame(h: &mut H, worst: &mut Vec<f64>) {
+        let t = std::time::Instant::now();
+        h.step();
+        let ui = t.elapsed().as_secs_f64() * 1e3;
+        let shapes = h.output().shapes.clone();
+        let t = std::time::Instant::now();
+        std::hint::black_box(h.ctx.tessellate(shapes, 1.0));
+        worst.push(ui + t.elapsed().as_secs_f64() * 1e3);
+    }
+    fn report(name: &str, mut v: Vec<f64>) {
+        v.sort_by(f64::total_cmp);
+        let p = |q: f64| v[((v.len() - 1) as f64 * q) as usize];
+        println!(
+            "{name}: {} kare, ortanca {:.2} ms, p99 {:.2} ms, en kötü {:.2} ms",
+            v.len(),
+            p(0.5),
+            p(0.99),
+            p(1.0)
+        );
+    }
+    let big = |minimap: bool, b: Buffer| {
+        let mut a = rust_doc(b);
+        a.o.minimap = minimap;
+        let mut h = harness_for(a);
+        h.set_size(vec2(1600.0, 1000.0));
+        h.run_steps(2);
+        h
+    };
+    for minimap in [false, true] {
+        let tag = if minimap { "minimap" } else { "sade" };
+        let code: String = (0..1_000_000)
+            .map(|i| format!("    let x{i} = call({i}); // n\n"))
+            .collect();
+        let mut h = big(minimap, Buffer::from_bytes(code.into_bytes()));
+        h.hover_at(pos2(500.0, 300.0));
+        h.step();
+        let mut v = vec![];
+        for _ in 0..200 {
+            h.event(Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                delta: vec2(0.0, -5.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers: Modifiers::NONE,
+            });
+            frame(&mut h, &mut v);
+        }
+        report(&format!("1M satır tekerlek ({tag})"), v);
+        let mut v = vec![];
+        let bar = |y: f32| pos2(1594.0, y);
+        button(&mut h, bar(5.0), Modifiers::NONE, true);
+        for i in 0..200 {
+            h.event(Event::PointerMoved(bar(5.0 + i as f32 * 4.5)));
+            frame(&mut h, &mut v);
+        }
+        button(&mut h, bar(900.0), Modifiers::NONE, false);
+        report(&format!("1M satır çubuk sürükleme ({tag})"), v);
+
+        let mut h = big(minimap, rust_source(3 << 20));
+        let mut v = vec![];
+        h.key_down_modifiers(Modifiers::CTRL, Key::End);
+        frame(&mut h, &mut v);
+        for i in 0..150 {
+            h.event(Event::Text(if i % 20 == 19 { ";" } else { "x" }.into()));
+            frame(&mut h, &mut v);
+            if i == 149 {
+                let busy = h
+                    .output()
+                    .viewport_output
+                    .values()
+                    .any(|v| v.repaint_delay.is_zero());
+                println!("yazma sonunda renkler sürüyor mu: {busy}");
+            }
+        }
+        report(&format!("3 MB Rust sonunda yazma ({tag})"), v);
+        settle(&mut h);
+        let mut v = vec![];
+        for _ in 0..200 {
+            frame(&mut h, &mut v);
+        }
+        report(&format!("boşta kare ({tag})"), v);
+    }
 }
