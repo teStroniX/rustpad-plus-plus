@@ -74,8 +74,19 @@ impl<'a> Ctx<'a> {
             let nth = memchr::memchr_iter(b'\n', self.slice(p, 0..p.len)).nth(k - 1);
             nth.expect("parça satır sayısı uyumsuz") + 1
         } else {
-            self.src.select(self.src.rank(p.off()) + k) - p.off()
+            // Dosya dışarıdan değiştiyse sonuç parçanın dışına düşebilir.
+            let at = self.src.select(self.src.rank(p.off()) + k);
+            at.saturating_sub(p.off()).min(p.len)
         }
+    }
+    /// Parçanın ilk `n` baytındaki satır sonu sayısı; `select` ile tutarlıdır.
+    fn rank(&self, p: &Piece, n: usize) -> usize {
+        if p.is_added() {
+            return count_newlines(self.slice(p, 0..n));
+        }
+        let from = self.src.rank(p.off());
+        let to = self.src.rank(p.off() + n);
+        to.saturating_sub(from).min(p.newlines)
     }
 }
 
@@ -210,7 +221,10 @@ fn concat(a: Arc<Node>, b: Arc<Node>) -> Arc<Node> {
 /// maliyet `k` işlem için yaklaşık O(k log n), toplu değiştirmede O(n + k).
 pub(crate) fn apply(cx: Ctx, tree: &Tree, ops: &[Op], ins: &[Piece]) -> Tree {
     match tree {
-        Some(root) => apply_node(cx, root, 0, ops, ins, false),
+        Some(root) => {
+            let forks = if ops.len() < PAR_MIN { 0 } else { threads().ilog2() };
+            apply_node(cx, root, 0, ops, ins, false, forks)
+        }
         None => {
             let mut out = Vec::new();
             for op in ops {
@@ -221,8 +235,40 @@ pub(crate) fn apply(cx: Ctx, tree: &Tree, ops: &[Op], ins: &[Piece]) -> Tree {
     }
 }
 
+/// Bu sayıdan az değişiklik paralel işlenmeye değmez.
+pub(crate) const PAR_MIN: usize = 32 * 1024;
+
+/// Toplu işlerde kullanılacak iş parçacığı sayısı.
+pub(crate) fn threads() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get()).min(8)
+}
+
+/// Yaprağı `at` (yaprak içi, uçlar hariç) konumundan ikiye böler.
+fn split_leaf(cx: Ctx, pieces: &[Piece], at: usize) -> (Arc<Node>, Arc<Node>) {
+    let (mut i, mut start) = (0, 0);
+    while start + pieces[i].len <= at {
+        start += pieces[i].len;
+        i += 1;
+    }
+    let (mut l, mut r) = (pieces[..i].to_vec(), Vec::with_capacity(pieces.len() - i));
+    let p = &pieces[i];
+    push(&mut l, cx.sub(p, 0..at - start));
+    r.push(cx.sub(p, at - start..p.len));
+    r.extend_from_slice(&pieces[i + 1..]);
+    (leaf(l.into()), leaf(r.into()))
+}
+
+/// `forks`: bundan sonra kaç düzey daha iki iş parçacığına bölünebileceği.
 /// `skip`: `base` veya öncesinde başlayan işlemin metni soldaki komşuya zaten eklendi.
-fn apply_node(cx: Ctx, node: &Arc<Node>, base: usize, ops: &[Op], ins: &[Piece], skip: bool) -> Tree {
+fn apply_node(
+    cx: Ctx,
+    node: &Arc<Node>,
+    base: usize,
+    ops: &[Op],
+    ins: &[Piece],
+    skip: bool,
+    forks: u32,
+) -> Tree {
     let end = base + node.bytes;
     if ops.is_empty() {
         return Some(node.clone());
@@ -233,20 +279,38 @@ fn apply_node(cx: Ctx, node: &Arc<Node>, base: usize, ops: &[Op], ins: &[Piece],
     {
         return if skip { None } else { build(&ins[op.ins.clone()]) };
     }
-    let pieces = match &node.kind {
-        Kind::Inner(l, r) => {
-            let mid = base + l.bytes;
-            let left = &ops[..ops.partition_point(|o| o.start <= mid)];
-            let right = &ops[ops.partition_point(|o| o.end <= mid)..];
-            let nl = apply_node(cx, l, base, left, ins, skip);
-            let nr = apply_node(cx, r, mid, right, ins, true);
-            return match (nl, nr) {
-                (Some(a), Some(b)) => Some(concat(a, b)),
-                (a, b) => a.or(b),
-            };
+    let halves;
+    let (children, pieces) = match &node.kind {
+        Kind::Inner(l, r) => (Some((l, r)), &[][..]),
+        Kind::Leaf(pieces) => {
+            // Az parçalı büyük belgede tüm işlemler tek yaprağa düşer; paralel işlemek için bölünür.
+            let at = ops[ops.len() / 2].start;
+            if forks > 0 && ops.len() >= PAR_MIN && base < at && at < end {
+                halves = split_leaf(cx, pieces, at - base);
+                (Some((&halves.0, &halves.1)), &[][..])
+            } else {
+                (None, &pieces[..])
+            }
         }
-        Kind::Leaf(pieces) => pieces,
     };
+    if let Some((l, r)) = children {
+        let mid = base + l.bytes;
+        let left = &ops[..ops.partition_point(|o| o.start <= mid)];
+        let right = &ops[ops.partition_point(|o| o.end <= mid)..];
+        let fork = forks > 0 && left.len().min(right.len()) >= PAR_MIN / 2;
+        let forks = forks - u32::from(fork);
+        let do_left = || apply_node(cx, l, base, left, ins, skip, forks);
+        let do_right = || apply_node(cx, r, mid, right, ins, true, forks);
+        let (nl, nr) = if fork {
+            join(do_left, do_right)
+        } else {
+            (do_left(), do_right())
+        };
+        return match (nl, nr) {
+            (Some(a), Some(b)) => Some(concat(a, b)),
+            (a, b) => a.or(b),
+        };
+    }
     let mut out = Vec::with_capacity(pieces.len() + 2 * ops.len());
     // (parça sırası, parça başlangıcı) imleci; `to` konumuna ilerler, istenirse kopyalar.
     let (mut i, mut start, mut pos) = (0, base, base);
@@ -275,6 +339,19 @@ fn apply_node(cx: Ctx, node: &Arc<Node>, base: usize, ops: &[Op], ins: &[Piece],
     build(&out)
 }
 
+/// İki işi paralel yürütür; iş parçacığı açılamazsa sırayla.
+fn join<T: Send>(a: impl FnOnce() -> T, b: impl Fn() -> T + Sync) -> (T, T) {
+    std::thread::scope(|s| {
+        let other = std::thread::Builder::new().spawn_scoped(s, &b);
+        let a = a();
+        let b = match other {
+            Ok(h) => h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)),
+            Err(_) => b(),
+        };
+        (a, b)
+    })
+}
+
 /// `[0, offset)` içindeki satır sonu sayısı.
 pub(crate) fn newlines_before(cx: Ctx, tree: &Tree, mut offset: usize) -> usize {
     let Some(mut node) = tree.as_ref() else {
@@ -298,7 +375,7 @@ pub(crate) fn newlines_before(cx: Ctx, tree: &Tree, mut offset: usize) -> usize 
             Kind::Leaf(pieces) => {
                 for p in pieces {
                     if offset < p.len {
-                        return total + cx.count(p, 0..offset);
+                        return total + cx.rank(p, offset);
                     }
                     offset -= p.len;
                     total += p.newlines;

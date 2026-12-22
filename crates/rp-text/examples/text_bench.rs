@@ -1,5 +1,5 @@
 //! 1 GB dosyada açma, indeksleme, bellek, düzenleme ve kaydetme ölçümü.
-//! Çalıştırma: `cargo run --release -p rp-text --example bench`
+//! Çalıştırma: `cargo run --release -p rp-text --example text_bench`
 
 #[cfg(windows)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -141,10 +141,12 @@ mod bench {
     }
 
     fn replace_all() {
-        let data = b"foo,bar;\n".repeat(1_000_000);
-        let edits: Vec<_> = (0..1_000_000)
+        const N: usize = 5_000_000;
+        let line = b"foo,bar 0123456789 lorem ipsum dolor sit amet consectetur a\n";
+        let data = line.repeat(N);
+        let edits: Vec<_> = (0..N)
             .map(|i| Edit {
-                range: i * 9..i * 9 + 3,
+                range: i * line.len()..i * line.len() + 3,
                 insert: b"quux".to_vec(),
             })
             .collect();
@@ -155,11 +157,16 @@ mod bench {
         let edit = ms(t.elapsed());
         let mem = private_mb() - base;
         let t = Instant::now();
-        b.undo().unwrap();
-        println!("== 1 milyon düzenleme (tümünü değiştir)");
+        let undone = b.undo().unwrap();
+        let undo = ms(t.elapsed());
+        drop(undone);
+        let t = Instant::now();
+        let redone = b.redo().unwrap();
+        let redo = ms(t.elapsed());
+        drop(redone);
+        println!("== 5 milyon düzenleme (tümünü değiştir)");
         println!(
-            "  uygulama {edit:.0} ms, geri alma {:.0} ms, özel bellek artışı {mem:.0} MB",
-            ms(t.elapsed())
+            "  uygulama {edit:.0} ms, geri alma {undo:.0} ms, yineleme {redo:.0} ms, özel bellek artışı {mem:.0} MB",
         );
     }
 

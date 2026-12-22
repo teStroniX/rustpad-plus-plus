@@ -5,6 +5,7 @@
 //! dek okunur. Bunu desteklemeyen dosya sistemlerinde asıl dosya kenara alınır ve
 //! eşleme kapanınca silinir.
 
+use crate::file::FileError;
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -47,8 +48,13 @@ pub(crate) fn temp_for(target: &Path) -> io::Result<tempfile::NamedTempFile<File
     Ok(tmp)
 }
 
-/// Diske işlenmiş geçici dosyayı hedefin yerine geçirir.
-pub(crate) fn commit(tmp: tempfile::NamedTempFile<File>, target: &Path) -> io::Result<()> {
+/// Diske işlenmiş geçici dosyayı hedefin yerine geçirir. `check` her denemeden hemen önce
+/// çalışır; hata verirse hedefe dokunulmaz.
+pub(crate) fn commit(
+    tmp: tempfile::NamedTempFile<File>,
+    target: &Path,
+    check: impl Fn() -> Result<(), FileError>,
+) -> Result<(), FileError> {
     if target.exists() {
         platform::copy_attributes(target, tmp.as_file(), tmp.path())?;
     }
@@ -56,15 +62,16 @@ pub(crate) fn commit(tmp: tempfile::NamedTempFile<File>, target: &Path) -> io::R
     let tmp = tmp.into_temp_path();
     let mut wait = 10;
     loop {
+        check()?;
         let Err(e) = fs::rename(&tmp, target) else {
             return Ok(());
         };
         if !platform::is_busy(&e) {
-            return Err(e);
+            return Err(e.into());
         }
         // Virüs tarayıcı gibi kısa süreli kilitler için birkaç deneme.
         if wait > 160 {
-            return swap_aside(&tmp, target).map_err(|_| e);
+            return swap_aside(&tmp, target).map_err(|_| e.into());
         }
         std::thread::sleep(Duration::from_millis(wait));
         wait *= 2;
