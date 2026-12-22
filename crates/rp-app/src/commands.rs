@@ -408,7 +408,6 @@ pub static COMMANDS: &[Def] = &[
     def(X, Cmd::About, T::About, &[]).sep(),
 ];
 
-#[cfg(test)]
 pub fn find(cmd: Cmd) -> Option<&'static Def> {
     COMMANDS.iter().find(|d| d.cmd == cmd)
 }
@@ -416,22 +415,32 @@ pub fn find(cmd: Cmd) -> Option<&'static Def> {
 /// Olaylardaki kısayolları ayıklar ve sırasıyla komutları döndürür.
 pub fn take_shortcuts(events: &mut Vec<Event>, text_focused: bool) -> Vec<Cmd> {
     let mut out = Vec::new();
-    events.retain(|e| {
-        let Event::Key {
-            key,
-            pressed: true,
-            modifiers,
-            ..
-        } = e
-        else {
-            return true;
+    let mut kept = Vec::with_capacity(events.len());
+    let mut it = std::mem::take(events).into_iter().peekable();
+    while let Some(e) = it.next() {
+        let hit = match &e {
+            Event::Key {
+                key,
+                pressed: true,
+                modifiers: m,
+                ..
+            } => {
+                // AltGr, Ctrl+Alt olarak da bildirilebilir; metin üreten tuş kısayol değildir.
+                let typing = m.alt && matches!(it.peek(), Some(Event::Text(_)));
+                COMMANDS.iter().find(|d| {
+                    !typing
+                        && (d.scope == Scope::Global || !text_focused)
+                        && d.keys.iter().any(|c| c.matches(*key, *m))
+                })
+            }
+            _ => None,
         };
-        let hit = COMMANDS.iter().find(|d| {
-            (d.scope == Scope::Global || !text_focused) && d.keys.iter().any(|c| c.matches(*key, *modifiers))
-        });
-        out.extend(hit.map(|d| d.cmd));
-        hit.is_none()
-    });
+        match hit {
+            Some(d) => out.push(d.cmd),
+            None => kept.push(e),
+        }
+    }
+    *events = kept;
     out
 }
 
@@ -526,5 +535,27 @@ mod tests {
             [Cmd::SaveAll, Cmd::Op(Op::DuplicateLines)]
         );
         assert_eq!(e.len(), 1);
+    }
+
+    #[test]
+    fn altgr_typing_is_not_a_shortcut() {
+        let ev = |key, modifiers| Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        };
+        let altgr = Modifiers::COMMAND | Modifiers::ALT;
+        let mut e = vec![
+            ev(Key::Q, altgr),
+            Event::Text("@".into()),
+            ev(Key::S, altgr),
+            Event::Text("ß".into()),
+            ev(Key::Q, Modifiers::ALT),
+        ];
+        assert_eq!(take_shortcuts(&mut e, false), []);
+        assert_eq!(e.len(), 5);
+        assert_eq!(take_shortcuts(&mut vec![ev(Key::S, altgr)], false), [Cmd::SaveAs]);
     }
 }

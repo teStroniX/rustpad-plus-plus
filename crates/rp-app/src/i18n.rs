@@ -164,6 +164,8 @@ strings! {
     Indexing: "İndeksleniyor %{0}", "Indexing {0}%";
     Saving: "Kaydediliyor…", "Saving…";
     Working: "İşleniyor…", "Working…";
+    InsertMode: "EKLE", "INS";
+    Overtype: "ÜZERİNE", "OVR";
     Opening: "Açılıyor…", "Opening…";
     // Ayarlar
     Settings: "Ayarlar…", "Settings…";

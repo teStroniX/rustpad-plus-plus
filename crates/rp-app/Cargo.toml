@@ -21,7 +21,7 @@ toml.workspace = true
 encoding_rs.workspace = true
 
 [dev-dependencies]
-egui_kittest.workspace = true
+egui_kittest = { workspace = true, features = ["eframe"] }
 tempfile.workspace = true
 
 [[bin]]

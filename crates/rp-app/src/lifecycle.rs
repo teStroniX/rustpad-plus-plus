@@ -1,6 +1,6 @@
 //! Belgelerin yaşam döngüsü: açma, kaydetme, kapatma, oturum yedeği ve çıkış.
 use crate::app::{App, parent_dir};
-use crate::documents::{BackupRef, DocId, Document, Goto, Pane, Tab};
+use crate::documents::{BackupRef, DocId, Document, Goto, Marks, Pane, Tab};
 use crate::files::{self, DialogRequest, Expect, SaveOutcome};
 use crate::i18n::{T, fill};
 use crate::jobs::{DialogResult, Msg, PANIC};
@@ -217,7 +217,10 @@ impl App {
                         let head = t.view.primary().head;
                         let line = old.line_of(head);
                         let col = head - old.line_start(line).unwrap_or(head);
+                        let lines = t.view.bookmarks().iter().map(|&b| old.line_of(b));
+                        let marks = Marks::Lines(lines.collect());
                         *t = Tab::new(id);
+                        t.marks = Some(marks);
                         t.goto = Some(Goto::Line(line, col));
                     }
                 }
@@ -634,6 +637,10 @@ impl App {
                         doc: t.doc.0,
                         anchor: sel.anchor,
                         head: sel.head,
+                        bookmarks: match &t.marks {
+                            Some(Marks::Bytes(b)) => b.clone(),
+                            _ => t.view.bookmarks().to_vec(),
+                        },
                     });
                 }
                 entry
@@ -712,6 +719,7 @@ impl App {
                     anchor: t.anchor,
                     head: t.head,
                 }));
+                tab.marks = Some(Marks::Bytes(t.bookmarks.clone()));
                 pane.tabs.push(tab);
             }
             if i == 0 {

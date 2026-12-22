@@ -47,12 +47,13 @@ pub struct PaneEntry {
     pub active: usize,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TabEntry {
     pub doc: u64,
     pub anchor: usize,
     pub head: usize,
+    pub bookmarks: Vec<usize>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -306,7 +307,7 @@ fn merge(into: &mut Manifest, from: Manifest, src: &Slot, dst: &Slot) -> io::Res
     for t in from.panes.iter().flat_map(|p| &p.tabs) {
         let tabs = &mut into.panes[0].tabs;
         if ids.contains(&t.doc) && !tabs.iter().any(|x| x.doc == t.doc) {
-            tabs.push(*t);
+            tabs.push(t.clone());
         }
     }
     into.docs.extend(fresh);

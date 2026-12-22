@@ -47,7 +47,7 @@ impl App {
         self.menu_entry(ui, d, d.sep);
     }
 
-    fn menu_entry(&mut self, ui: &mut Ui, d: &Def, sep: bool) {
+    pub(super) fn menu_entry(&mut self, ui: &mut Ui, d: &Def, sep: bool) {
         if sep {
             ui.separator();
         }

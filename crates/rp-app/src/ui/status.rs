@@ -20,6 +20,7 @@ impl App {
         };
         let s = doc.buffer.snapshot();
         let (line, col) = tab.view.caret_position(&doc.buffer, tab_width);
+        let overwrite = tab.view.overwrite();
         let carets = tab.view.selections().len();
         let selected = selected_size(&s, tab.view.selections());
         let (format, on_disk) = (doc.format, doc.stamp.is_some());
@@ -60,6 +61,7 @@ impl App {
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
+                ui.colored_label(p.weak, t(if overwrite { T::Overtype } else { T::InsertMode }));
                 let zoom = fill(t(T::Zoom), &[&self.settings.zoom_percent().to_string()]);
                 if link(ui, &zoom, t(T::ZoomReset)).clicked() {
                     self.queue.push(Cmd::ZoomReset);

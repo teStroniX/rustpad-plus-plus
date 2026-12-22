@@ -280,13 +280,13 @@ impl App {
         if doc.loading {
             return;
         }
-        let (key, old) = (doc.key(), doc.buffer.snapshot());
+        let (key, ready) = (doc.key(), doc.buffer.snapshot().index_ready());
         let changed = tab.view.exec(ctx, c, &mut doc.buffer, &mut doc.hl, &options);
         let edits_text = matches!(c, Command::Cut | Command::Indent | Command::Outdent);
-        if !changed && edits_text && !old.index_ready() {
+        if !changed && edits_text && !ready {
             self.edit_error(&EditError::NotReady);
         }
-        self.after_edit(pane, key, &old, None);
+        self.after_edit(pane, key);
         self.focus_editor = true;
     }
 
@@ -311,9 +311,9 @@ impl App {
         if doc.format.eol == Eol::CrLf {
             text = text.replace('\n', "\r\n");
         }
-        let (key, old) = (doc.key(), doc.buffer.snapshot());
+        let key = doc.key();
         match tab.view.paste(&mut doc.buffer, &mut doc.hl, &text) {
-            Ok(()) => self.after_edit(pane, key, &old, None),
+            Ok(()) => self.after_edit(pane, key),
             Err(e) => self.edit_error(&e),
         }
         self.focus_editor = true;

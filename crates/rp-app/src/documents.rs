@@ -224,15 +224,43 @@ pub struct Tab {
     pub goto: Option<Goto>,
     /// Görünüme en son verilen arama vurgularının sürümü.
     pub matches_seen: u64,
+    /// İçerik hazır olunca konacak yer imleri.
+    pub marks: Option<Marks>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Marks {
+    /// Oturumdan gelen bayt konumları.
+    Bytes(Vec<usize>),
+    /// Yeniden yüklemede korunan satırlar.
+    Lines(Vec<usize>),
 }
 
 impl Tab {
     pub fn new(doc: DocId) -> Self {
+        let mut view = EditorView::default();
+        view.track_edits(true);
         Self {
             doc,
-            view: EditorView::default(),
+            view,
             goto: None,
             matches_seen: 0,
+            marks: None,
+        }
+    }
+    fn resolve_marks(&mut self, s: &Snapshot) {
+        let ready = s.index_ready();
+        match self.marks.take() {
+            // Dosya dışarıda değiştiyse satır başına denk gelmeyenler atılır.
+            Some(Marks::Bytes(mut b)) => {
+                b.retain(|&p| p == 0 || (p <= s.len() && s.byte_at(p - 1) == Some(b'\n')));
+                self.view.set_bookmarks(b);
+            }
+            Some(Marks::Lines(l)) if ready => {
+                let b = l.into_iter().filter_map(|l| s.line_start(l)).collect();
+                self.view.set_bookmarks(b);
+            }
+            other => self.marks = other,
         }
     }
     /// Bekleyen konuma gider; satır henüz indekslenmediyse bekler.
@@ -240,8 +268,9 @@ impl Tab {
         if doc.loading {
             return;
         }
-        let Some(g) = self.goto.take() else { return };
         let s = doc.buffer.snapshot();
+        self.resolve_marks(&s);
+        let Some(g) = self.goto.take() else { return };
         let line = match &g {
             Goto::Range(r, line) => {
                 let at_line = s.line_start(*line).is_some() && s.line_of(r.start) == *line;
@@ -474,6 +503,7 @@ impl Workspace {
                 view: t.view.clone(),
                 goto: None,
                 matches_seen: 0,
+                marks: t.marks.clone(),
             };
             self.panes.push(Pane {
                 tabs: vec![copy],
@@ -670,7 +700,7 @@ mod tests {
         };
         assert_eq!(go(Goto::Line(1, 2)), 6..6);
         assert_eq!(go(Goto::Line(2, 1)), 8..8); // "ü" bölünmez
-        assert_eq!(go(Goto::Line(999, 0)), 12..12);
+        assert_eq!(go(Goto::Line(999, 0)), 13..13);
         assert_eq!(go(Goto::Range(4..7, 1)), 4..7);
         assert_eq!(go(Goto::Range(4..7, 2)), 8..8); // içerik kaymış
     }

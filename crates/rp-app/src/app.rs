@@ -18,7 +18,7 @@ use crate::{fonts, theme};
 use eframe::Frame;
 use egui::{Context, Event, ViewportCommand};
 use rp_editor::EditorOptions;
-use rp_text::{Edit, EditError, Eol, Selection, Snapshot};
+use rp_text::{Edit, EditError, Eol, Selection};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
@@ -70,6 +70,8 @@ pub struct App {
     pub op_running: bool,
     pub scroll_to_tab: bool,
     pub data_dir: PathBuf,
+    /// Dil tanımları ilk kareden sonra arka planda yüklenir.
+    preloaded: bool,
     title: String,
     applied_theme: Option<ThemePref>,
 }
@@ -123,6 +125,7 @@ impl App {
             op_running: false,
             scroll_to_tab: true,
             data_dir: cfg.data_dir,
+            preloaded: false,
             title: String::new(),
             applied_theme: None,
         };
@@ -162,27 +165,20 @@ impl App {
         }
     }
 
-    /// Belgenin içeriği değiştiyse bağlı her şeyi günceller.
-    /// `edits` bilinmiyorsa iki görüntünün farkı alınır.
-    pub fn after_edit(&mut self, pane: usize, before: DocKey, old: &Snapshot, edits: Option<&[Edit]>) {
-        let Some(doc) = self.ws.docs.get(&before.id) else {
+    /// `pane` içindeki görünümün yaptığı düzenlemeleri diğer görünüme ve aramaya yansıtır.
+    pub fn after_edit(&mut self, pane: usize, before: DocKey) {
+        let tabs = self.ws.panes.get_mut(pane).map(|p| &mut p.tabs);
+        let Some(tab) = tabs.and_then(|t| t.iter_mut().find(|t| t.doc == before.id)) else {
             return;
         };
-        let now = doc.buffer.snapshot();
-        if now.revision() == old.revision() {
-            return;
+        let steps = tab.view.take_edits();
+        for step in &steps {
+            self.ws.rebase_others(pane, before.id, step);
+            self.find.on_edit(before, step);
         }
-        let diffed;
-        let edits = match edits {
-            Some(e) => e,
-            None => {
-                diffed = crate::diff::single_edit(old, &now);
-                diffed.as_slice()
-            }
-        };
-        self.ws.rebase_others(pane, before.id, edits);
-        self.find.on_edit(before, edits);
-        self.backup.touch();
+        if !steps.is_empty() {
+            self.backup.touch();
+        }
     }
 
     /// Düzenlemeleri etkin görünüm üzerinden uygular.
@@ -191,7 +187,7 @@ impl App {
         let Some((tab, doc)) = self.ws.active_mut() else {
             return false;
         };
-        let (key, old) = (doc.key(), doc.buffer.snapshot());
+        let key = doc.key();
         let result = if doc.loading {
             Err(EditError::NotReady)
         } else {
@@ -199,7 +195,7 @@ impl App {
         };
         match result {
             Ok(()) => {
-                self.after_edit(pane, key, &old, Some(edits));
+                self.after_edit(pane, key);
                 true
             }
             Err(e) => {
@@ -488,6 +484,9 @@ impl eframe::App for App {
         }
         if let Some(r) = self.dialog_request.take() {
             self.dialog(r, frame);
+        }
+        if !std::mem::replace(&mut self.preloaded, true) {
+            std::thread::spawn(rp_syntax::preload);
         }
         self.sync_settings(&ctx);
         self.sync_title(&ctx);

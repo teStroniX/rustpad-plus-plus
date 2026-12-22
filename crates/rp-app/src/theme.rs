@@ -166,7 +166,7 @@ pub fn editor_theme(dark: bool) -> EditorTheme {
         selection: p.selection,
         caret: p.accent,
         match_background: rgb(if dark { 0x5a4a1f } else { 0xffe9a8 }),
-        match_active: rgb(if dark { 0x8f5a24 } else { 0xffbe7a }),
+        match_active: rgb(if dark { 0x7f4d1c } else { 0xffbe7a }),
         bracket: rgb(if dark { 0x4a5266 } else { 0xc9d3e6 }),
         whitespace: rgb(if dark { 0x4b515f } else { 0xb9bfca }),
         bookmark: p.accent,

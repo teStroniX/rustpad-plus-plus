@@ -1,9 +1,12 @@
 //! Bölmeler, uyarı şeridi ve editör görünümleri.
 use crate::app::App;
+use crate::commands::{self, Cmd};
 use crate::documents::{DiskAlert, DocId};
 use crate::i18n::T;
 use crate::theme;
 use egui::{CursorIcon, Frame, Id, Margin, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
+use rp_editor::Command;
+use rp_ops::Op;
 
 impl App {
     pub(super) fn editor_area(&mut self, ui: &mut Ui) {
@@ -102,6 +105,7 @@ impl App {
         let p = theme::of(ui);
         let rect = ui.available_rect_before_wrap();
         ui.painter().rect_filled(rect, 0.0, p.base);
+        let modal = self.has_modal();
         let options = self.editor_options(&self.ws.docs[&id]);
         let theme = theme::editor_theme(ui.visuals().dark_mode);
         let Some(doc) = self.ws.docs.get_mut(&id) else {
@@ -134,8 +138,12 @@ impl App {
         let i = tab.view.matches.partition_point(|m| m.start < sel.start);
         tab.view.active_match = (tab.view.matches.get(i) == Some(&sel)).then_some(i);
 
-        let (key, old) = (doc.key(), doc.buffer.snapshot());
-        if !old.index_ready() {
+        if self.focus_editor && self.ws.focused == pane && !modal {
+            self.focus_editor = false;
+            tab.view.request_focus();
+        }
+        let key = doc.key();
+        if !doc.buffer.snapshot().index_ready() {
             // İndeks ilerlemesi ve yeni satırlar görünsün.
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(100));
@@ -147,34 +155,33 @@ impl App {
                 tab.view.ui(ui, &mut doc.buffer, &mut doc.hl, &theme, &options)
             })
             .inner;
-        self.after_edit(pane, key, &old, None);
+        self.after_edit(pane, key);
         if resp.zoom_steps != 0 {
             self.zoom(resp.zoom_steps);
         }
         if resp.focused && !self.focus_editor {
             self.ws.focused = pane;
         }
-        if self.focus_editor && self.ws.focused == pane && !self.has_modal() {
-            self.focus_editor = false;
-            focus_inside(ui, rect);
+        if let Some(r) = resp.response {
+            r.context_menu(|ui| self.editor_menu(ui));
         }
     }
-}
 
-/// `EditorView` odak isteme işlevi sunmadığı için alandaki en büyük odaklanabilir bileşen seçilir.
-fn focus_inside(ui: &Ui, rect: Rect) {
-    let layer = ui.layer_id();
-    let id = ui.ctx().viewport(|v| {
-        v.this_pass
-            .widgets
-            .get_layer(layer)
-            .filter(|w| w.enabled && w.sense.is_focusable() && rect.expand(1.0).contains_rect(w.rect))
-            .max_by(|a, b| a.rect.area().total_cmp(&b.rect.area()))
-            .map(|w| w.id)
-    });
-    ui.ctx().memory_mut(|m| match (id, m.focused()) {
-        (Some(id), _) => m.request_focus(id),
-        (None, Some(old)) => m.surrender_focus(old),
-        _ => {}
-    });
+    fn editor_menu(&mut self, ui: &mut Ui) {
+        theme::menu_style(ui.style_mut());
+        ui.set_min_width(230.0);
+        for (cmd, sep) in [
+            (Cmd::Edit(Command::Cut), false),
+            (Cmd::Edit(Command::Copy), false),
+            (Cmd::Paste, false),
+            (Cmd::Edit(Command::SelectAll), false),
+            (Cmd::Op(Op::Upper), true),
+            (Cmd::Op(Op::Lower), false),
+            (Cmd::Op(Op::ToggleLineComment), true),
+        ] {
+            if let Some(d) = commands::find(cmd) {
+                self.menu_entry(ui, d, sep);
+            }
+        }
+    }
 }
