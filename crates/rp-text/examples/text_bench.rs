@@ -161,11 +161,12 @@ mod bench {
         let undo = ms(t.elapsed());
         drop(undone);
         let t = Instant::now();
-        b.redo().unwrap();
+        let redone = b.redo().unwrap();
+        let redo = ms(t.elapsed());
+        drop(redone);
         println!("== 5 milyon düzenleme (tümünü değiştir)");
         println!(
-            "  uygulama {edit:.0} ms, geri alma {undo:.0} ms, yineleme {:.0} ms, özel bellek artışı {mem:.0} MB",
-            ms(t.elapsed())
+            "  uygulama {edit:.0} ms, geri alma {undo:.0} ms, yineleme {redo:.0} ms, özel bellek artışı {mem:.0} MB",
         );
     }
 
