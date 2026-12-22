@@ -3,10 +3,11 @@ mod compare_bar;
 mod editor_area;
 mod find_bar;
 mod folder_panel;
+pub(crate) mod keys_page;
 mod menu;
 pub(crate) mod overlays;
-pub(crate) mod run_window;
-mod settings_window;
+pub(crate) mod run_page;
+pub(crate) mod settings_page;
 mod sidebar_panel;
 mod status;
 mod tabbar;
@@ -23,6 +24,13 @@ use egui::{Frame, Margin, Panel, Stroke, Ui};
 impl App {
     pub fn show(&mut self, ui: &mut Ui) {
         let p = theme::of(ui);
+        if self.settings_open {
+            self.settings_page(ui);
+            let ctx = ui.ctx().clone();
+            self.overlays(&ctx, p);
+            self.drop_hint(&ctx, p);
+            return;
+        }
         let bar = Frame::new().fill(p.panel);
         Panel::top("menu")
             .frame(bar.inner_margin(Margin::symmetric(6, 3)))
@@ -39,10 +47,12 @@ impl App {
                 .show_separator_line(false)
                 .show(ui, |ui| self.toolbar(ui));
         }
-        Panel::bottom("status")
-            .frame(bar.inner_margin(Margin::symmetric(8, 0)))
-            .exact_size(25.0)
-            .show(ui, |ui| self.status_bar(ui));
+        if self.settings.status_bar {
+            Panel::bottom("status")
+                .frame(bar.inner_margin(Margin::symmetric(8, 0)))
+                .exact_size(25.0)
+                .show(ui, |ui| self.status_bar(ui));
+        }
         if self.folder.open {
             Panel::bottom("folder_search")
                 .frame(bar.inner_margin(Margin::symmetric(8, 6)))
@@ -66,8 +76,6 @@ impl App {
         }
         egui::CentralPanel::no_frame().show(ui, |ui| self.editor_area(ui));
         let ctx = ui.ctx().clone();
-        self.settings_window(&ctx);
-        self.run_window(&ctx);
         self.overlays(&ctx, p);
         self.drop_hint(&ctx, p);
     }

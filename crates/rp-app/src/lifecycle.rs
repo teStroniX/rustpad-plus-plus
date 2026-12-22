@@ -214,6 +214,7 @@ impl App {
             Ok(Opened::Missing) if !d.opened && d.if_missing == IfMissing::Create => {
                 d.loading = false;
                 d.opened = true;
+                (d.format, d.saved_format) = (self.ws.new_format, self.ws.new_format);
                 d.reset_language();
             }
             Ok(Opened::Missing) => self.on_missing(id),
@@ -354,7 +355,15 @@ impl App {
             return;
         }
         let expect = d.stamp.map_or(Expect::Missing, Expect::Stamp);
-        files::save(&self.jobs, d, path, expect);
+        self.save_tidy(id, path, expect);
+    }
+
+    /// Ayarlardaki düzeltmeleri yapıp yazmayı başlatır.
+    fn save_tidy(&mut self, id: DocId, path: PathBuf, expect: Expect) {
+        self.tidy(id, &path);
+        if let Some(d) = self.ws.docs.get_mut(&id) {
+            files::save(&self.jobs, d, path, expect);
+        }
     }
 
     /// Dosyanın üzerine yazmak dokunulmamış baytları da değiştirecekse bir kez sorulur.
@@ -492,7 +501,7 @@ impl App {
                     if d.lossy && same {
                         self.ask_lossy(id, path);
                     } else {
-                        files::save(&self.jobs, d, path, Expect::Anything);
+                        self.save_tidy(id, path, Expect::Anything);
                     }
                 }
             }

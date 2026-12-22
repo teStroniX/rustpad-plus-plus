@@ -20,6 +20,7 @@ use crate::settings::{self, MachineState, Problem, Settings, ThemePref};
 use crate::sidebar::Tree;
 use crate::toasts::Toasts;
 use crate::ui::MenuKeys;
+use crate::ui::settings_page::SettingsUi;
 use crate::{fonts, theme};
 use eframe::Frame;
 use egui::{Context, Event, ViewportCommand};
@@ -83,9 +84,10 @@ pub struct App {
     /// Açıksa "satıra git" kutusunun metni.
     pub goto_input: Option<String>,
     pub settings_open: bool,
+    pub settings_ui: SettingsUi,
     pub about_open: bool,
     /// Açıksa çalıştırma komutları penceresinin satırları.
-    pub run_rows: Option<Vec<crate::ui::run_window::Row>>,
+    pub run_rows: Option<Vec<crate::ui::run_page::Row>>,
     pub toasts: Toasts,
     pub backup: Backup,
     pub quit: Quit,
@@ -122,6 +124,8 @@ pub struct App {
     preloaded: bool,
     title: String,
     applied_theme: Option<ThemePref>,
+    applied_font: String,
+    font_version: u32,
 }
 
 impl App {
@@ -132,7 +136,8 @@ impl App {
         settings.sanitize();
         let state = settings::load::<MachineState>(&cfg.data_dir.join("state.toml"));
         let lang = settings.language.resolve();
-        fonts::install(ctx);
+        fonts::install(ctx, &settings.font);
+        commands::set_shortcuts(&settings.keys);
         theme::install(ctx, settings.theme);
         ctx.add_plugin(KeyOrder::default());
         let (session, manifest, session_error) = match Session::open(&cfg.data_dir.join("backup")) {
@@ -160,6 +165,7 @@ impl App {
             prompts: VecDeque::new(),
             goto_input: None,
             settings_open: false,
+            settings_ui: SettingsUi::default(),
             about_open: false,
             run_rows: None,
             toasts: Toasts::default(),
@@ -189,7 +195,11 @@ impl App {
             preloaded: false,
             title: String::new(),
             applied_theme: None,
+            applied_font: String::new(),
+            font_version: 0,
         };
+        app.applied_font.clone_from(&app.settings.font);
+        app.ws.set_new_format(app.settings.new_format());
         if let Some(s) = cfg.server {
             s.run(app.jobs.clone());
         }
@@ -229,6 +239,14 @@ impl App {
             minimap: self.settings.minimap,
             read_only: doc.loading,
             eol: memory_eol(doc.format.eol),
+            font_version: self.font_version,
+            line_height: self.settings.line_height,
+            highlight_line: self.settings.highlight_line,
+            caret_blink: self.settings.caret_blink,
+            caret_width: f32::from(self.settings.caret_width),
+            ruler: self.settings.ruler,
+            auto_indent: self.settings.auto_indent,
+            auto_close: self.settings.auto_close,
         }
     }
 
@@ -431,9 +449,13 @@ impl App {
                     if d.stamp != Some(old) || d.saving.is_some() || d.loading {
                         continue;
                     }
-                    d.alert = Some(now.map_or(DiskAlert::Deleted, DiskAlert::Changed));
+                    let alert = Some(now.map_or(DiskAlert::Deleted, DiskAlert::Changed));
+                    // Yüklenemeyen sürüm için yeniden denenmez; uyarı kalır.
+                    let fresh = std::mem::replace(&mut d.alert, alert) != alert;
                     if now.is_none() {
                         d.force_dirty();
+                    } else if fresh && self.settings.auto_reload && !d.is_dirty() {
+                        self.reload(id, None);
                     }
                 }
             }
@@ -547,8 +569,18 @@ impl App {
         if self.has_modal() || self.quit == Quit::Finishing {
             return;
         }
+        if self.capture_key(ctx) {
+            return;
+        }
         let text = ctx.text_edit_focused();
         let cmds = ctx.input_mut(|i| commands::take_shortcuts(&mut i.events, text));
+        // Ayarlar sayfasında belge görünmez; komutlar da ona işlemez.
+        if self.settings_open {
+            if cmds.contains(&Cmd::Settings) {
+                self.close_settings();
+            }
+            return;
+        }
         for c in cmds {
             // Önceki kısayol bir pencere açtıysa kalanlar uygulanmaz.
             if !self.has_modal() {
@@ -586,9 +618,17 @@ impl App {
             self.applied_theme = Some(theme);
             ctx.request_repaint();
         }
+        if self.applied_font != self.settings.font {
+            fonts::install(ctx, &self.settings.font);
+            self.applied_font.clone_from(&self.settings.font);
+            self.font_version += 1;
+            ctx.request_repaint();
+        }
         // Kaydırıcı sürüklenirken sürekli yazma.
         if self.settings != self.saved_settings && !ctx.input(|i| i.pointer.any_down()) {
             self.lang = self.settings.language.resolve();
+            commands::set_shortcuts(&self.settings.keys);
+            self.ws.set_new_format(self.settings.new_format());
             self.saved_settings = self.settings.clone();
             if self.settings_writable
                 && let Err(e) = settings::save(&self.data_dir.join("settings.toml"), &self.settings)
@@ -649,6 +689,7 @@ impl App {
 
     /// Yolu açar: klasörse kenar paneline, olmayan dosyaysa yeni belgeye.
     pub fn open_target(&mut self, path: PathBuf, goto: Option<Goto>) {
+        self.close_settings();
         // Ayraçlar ve `..` düzelsin; başlıkta ve son dosyalarda bu yol görünür.
         let path = std::path::absolute(&path).unwrap_or(path);
         self.open_with(path, goto, IfMissing::Create);
@@ -703,7 +744,9 @@ impl eframe::App for App {
         for f in dropped {
             self.open_target(f.path().to_path_buf(), None);
         }
-        self.menu_keys(ctx);
+        if !self.settings_open {
+            self.menu_keys(ctx);
+        }
         self.shortcuts(ctx, frame);
         self.lifecycle(ctx, frame);
         self.watch_disk(ctx);

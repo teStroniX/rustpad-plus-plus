@@ -6,6 +6,7 @@ fn style() -> Style {
         unit: b"    ".to_vec(),
         eol: b"\n",
         base: vec![],
+        options: FormatOptions::default(),
     }
 }
 
@@ -15,6 +16,62 @@ fn pretty(syntax: Syntax, text: &str) -> String {
 }
 fn small(syntax: Syntax, text: &str) -> String {
     String::from_utf8(reformat(text.as_bytes(), syntax, None).unwrap()).unwrap()
+}
+
+/// Bütün seçenekler varsayılanın tersi.
+fn other() -> Style {
+    Style {
+        options: FormatOptions {
+            blank_lines: false,
+            json_short_arrays: true,
+            sql_keywords: KeywordCase::Upper,
+            sql_columns: false,
+            sql_conditions: false,
+            css_rule_gap: false,
+        },
+        ..style()
+    }
+}
+
+#[test]
+fn options_change_the_layout() {
+    let run = |syntax, text: &str| {
+        let out = reformat(text.as_bytes(), syntax, Some(&other())).unwrap();
+        assert_eq!(reformat(&out, syntax, Some(&other())).as_ref(), Ok(&out));
+        String::from_utf8(out).unwrap()
+    };
+    assert_eq!(
+        run(
+            Syntax::Sql,
+            "select a.id, name, t.order, 'from' from t -- where\n\n\nwhere a = 1 and [in] = 2 or date is null"
+        ),
+        "SELECT a.id, name, t.order, 'from'\nFROM t -- where\nWHERE a = 1 AND [in] = 2 OR date IS NULL"
+    );
+    assert_eq!(
+        run(Syntax::Css, "a{b:c}\n\n\nd{e:f}"),
+        "a {\n    b: c\n}\nd {\n    e: f\n}"
+    );
+    let long = format!("[{}1]", "1234567890, ".repeat(9));
+    assert_eq!(
+        run(Syntax::Json, "{\"a\":[1,\n\"b\" ,null],\"c\":[],\"d\":[1,{}]}"),
+        "{\n    \"a\": [1, \"b\", null],\n    \"c\": [],\n    \"d\": [\n        1,\n        {}\n    ]\n}"
+    );
+    assert_eq!(run(Syntax::Json, &long).lines().count(), 12);
+    for bad in ["[1", "[1,", "[1 2]", "[1,]", "[1}"] {
+        let error = |s: &Style| reformat(bad.as_bytes(), Syntax::Json, Some(s)).unwrap_err();
+        assert_eq!(error(&other()), error(&style()), "{bad}");
+    }
+    assert_eq!(run(Syntax::Xml, "<a>\n\n\n<b/></a>"), "<a>\n    <b/>\n</a>");
+    assert_eq!(run(Syntax::JavaScript, "a();\n\n\nb();"), "a();\nb();");
+    assert!(sql::RESERVED.is_sorted());
+}
+
+/// Büyüyen sözcükler yalnızca kendi harflerini değiştirir.
+#[test]
+fn case_changes_are_small_edits() {
+    let edits = gaps(b"select  a from b", b"SELECT a\nFrom b").unwrap();
+    assert_eq!(edits, [(0..8, b"SELECT ".to_vec()), (9..11, b"\nF".to_vec())]);
+    assert_eq!(gaps(b"a", b"b"), None);
 }
 
 /// Biçimlenmiş metin yeniden biçimlenince değişmez.
@@ -157,6 +214,7 @@ fn indentation_follows_settings_and_selection() {
         line_comment: None,
         insert_spaces: false,
         syntax,
+        format: FormatOptions::default(),
     };
     let run = |text: &str, sel: Range<usize>, syntax| {
         let mut b = Buffer::from_bytes(text.as_bytes().to_vec());
@@ -197,7 +255,7 @@ fn soup(syntax: Syntax, parts: &'static [&'static str], allowed: usize) {
         let doc = proptest::strategy::ValueTree::current(&doc.new_tree(&mut runner).unwrap());
         let text: String = doc.iter().map(|(a, b)| format!("{a}{b}")).collect();
         let text = text.trim();
-        for style in [Some(style()), None] {
+        for style in [Some(style()), Some(other()), None] {
             total += 1;
             match reformat(text.as_bytes(), syntax, style.as_ref()) {
                 Ok(out) => {

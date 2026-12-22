@@ -26,6 +26,32 @@ fn normalize_eol(text: &str, eol: Option<Eol>) -> String {
     }
 }
 
+const PAIRS: [(u8, u8); 6] = [
+    (b'(', b')'),
+    (b'[', b']'),
+    (b'{', b'}'),
+    (b'"', b'"'),
+    (b'\'', b'\''),
+    (b'`', b'`'),
+];
+/// Bundan uzun satırda ayraçlar sayılmaz.
+const PAIR_LINE: usize = 1 << 16;
+
+/// Satırdaki açılış ve `close` sayısı eşit mi (tırnakta: çift mi)?
+fn balanced(line: &[u8], close: u8) -> bool {
+    let count = |c| memchr::memchr_iter(c, line).count();
+    match PAIRS.iter().find(|p| p.1 == close) {
+        Some((open, _)) if *open != close => count(*open) <= count(close),
+        _ => count(close) % 2 == 0,
+    }
+}
+
+/// İmleç boş bir çiftin ortasında mı?
+fn in_pair(s: &Snapshot, p: usize) -> bool {
+    let around = p.checked_sub(1).and_then(|i| s.byte_at(i)).zip(s.byte_at(p));
+    around.is_some_and(|x| PAIRS.contains(&x))
+}
+
 /// Silme yönü ve birimi.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Erase {
@@ -76,9 +102,22 @@ impl EditorView {
     }
 
     /// Klavyeden metin; ardışık yazma tek geri alma adımıdır (birleştirmeye buffer karar verir).
-    pub(crate) fn type_text(&mut self, b: &mut Buffer, hl: &mut Highlighter, text: &str) -> bool {
+    pub(crate) fn type_text(
+        &mut self,
+        b: &mut Buffer,
+        hl: &mut Highlighter,
+        text: &str,
+        o: &EditorOptions,
+    ) -> bool {
         let s = b.snapshot();
         let over = self.state.overwrite;
+        if o.auto_close
+            && !over
+            && let &[c] = text.as_bytes()
+            && let Some(changed) = self.type_pair(b, hl, &s, c)
+        {
+            return changed;
+        }
         let items = self
             .selections
             .iter()
@@ -93,8 +132,89 @@ impl EditorView {
         self.edit_each(b, hl, items, true).unwrap_or(false)
     }
 
+    /// Ayraç veya tırnak: seçimi sarar, kapanışını da yazar ya da var olanın üstünden geçer.
+    /// `None`: karakter olduğu gibi yazılmalı.
+    fn type_pair(&mut self, b: &mut Buffer, hl: &mut Highlighter, s: &Snapshot, c: u8) -> Option<bool> {
+        let empty = self.selections.iter().all(Selection::is_empty);
+        let close = PAIRS.iter().find(|p| p.0 == c).map(|p| p.1);
+        if empty && (close.is_none() || close == Some(c)) && PAIRS.iter().any(|p| p.1 == c) {
+            // Satırda kapatılmamış açılış varsa yazılan kapanış ona aittir, atlanmaz.
+            let passes = self.selections.iter().all(|sel| {
+                let line = nav::line_at(s, sel.head).1;
+                s.byte_at(sel.head) == Some(c) && line.len() <= PAIR_LINE && balanced(&s.read(line), c)
+            });
+            if passes {
+                let next = self.selections.iter().map(|x| Selection::caret(x.head + 1));
+                self.place(next.collect(), vec![], self.primary);
+                self.state.reveal = Some(Reveal::Nearest);
+                return Some(false);
+            }
+        }
+        let close = close?;
+        // Sözcüğe bitişik tırnak kesme işaretidir; ardından yazı geliyorsa kapanış istenmez.
+        let fits = |sel: &Selection| {
+            let before = s.read(nav::prev(s, sel.head)..sel.head);
+            let word = String::from_utf8_lossy(&before)
+                .chars()
+                .any(char::is_alphanumeric);
+            let next = s.byte_at(sel.head);
+            let room = next.is_none_or(|n| n.is_ascii_whitespace() || b")]},;:".contains(&n));
+            room && !(c == close && (word || before == [c]))
+        };
+        if !self.selections.iter().all(|x| !x.is_empty() || empty && fits(x)) {
+            return None;
+        }
+        let mut edits: Vec<Edit> = vec![];
+        let mut insert = |at: usize, c: u8| match edits.last_mut() {
+            Some(e) if e.range.start == at => e.insert.push(c),
+            _ => edits.push(Edit {
+                range: at..at,
+                insert: vec![c],
+            }),
+        };
+        let mut after = vec![];
+        for (i, sel) in self.selections.iter().enumerate() {
+            let r = sel.range();
+            insert(r.start, c);
+            insert(r.end, close);
+            let shift = 2 * i + 1;
+            after.push(Selection {
+                anchor: sel.anchor + shift,
+                head: sel.head + shift,
+            });
+        }
+        let after = self.primary_to_end(after);
+        Some(self.apply(b, hl, &edits, after, false).is_ok())
+    }
+
+    /// `{|}` arasında Enter: imleç bir düzey içeride boş satırda kalır, kapanış altına iner.
+    fn open_block(&mut self, b: &mut Buffer, hl: &mut Highlighter, s: &Snapshot, o: &EditorOptions) -> bool {
+        let [sel] = self.selections[..] else { return false };
+        let p = sel.head;
+        if !sel.is_empty() || !in_pair(s, p) || s.byte_at(p).is_none_or(|c| !b"}])".contains(&c)) {
+            return false;
+        }
+        let (_, line) = nav::line_at(s, p);
+        let indent = s.read(line.start..nav::first_non_blank(s, &line).min(p));
+        let mut insert = eol_str(o.eol).as_bytes().to_vec();
+        insert.extend(&indent);
+        if o.insert_spaces {
+            insert.resize(insert.len() + o.tab_width.max(1), b' ');
+        } else {
+            insert.push(b'\t');
+        }
+        let caret = Selection::caret(p + insert.len());
+        insert.extend(eol_str(o.eol).as_bytes());
+        insert.extend(indent);
+        let edit = Edit { range: p..p, insert };
+        self.apply(b, hl, &[edit], vec![caret], false).is_ok()
+    }
+
     pub(crate) fn newline(&mut self, b: &mut Buffer, hl: &mut Highlighter, o: &EditorOptions) -> bool {
         let s = b.snapshot();
+        if o.auto_close && o.auto_indent && self.open_block(b, hl, &s, o) {
+            return true;
+        }
         let items = self
             .selections
             .iter()
@@ -103,14 +223,22 @@ impl EditorView {
                 let (_, lr) = nav::line_at(&s, r.start);
                 let indent = lr.start..nav::first_non_blank(&s, &lr).min(r.start);
                 let mut t = eol_str(o.eol).as_bytes().to_vec();
-                t.extend(s.read(indent));
+                if o.auto_indent {
+                    t.extend(s.read(indent));
+                }
                 (r, t)
             })
             .collect();
         self.edit_each(b, hl, items, false).unwrap_or(false)
     }
 
-    pub(crate) fn erase(&mut self, b: &mut Buffer, hl: &mut Highlighter, how: Erase) -> bool {
+    pub(crate) fn erase(
+        &mut self,
+        b: &mut Buffer,
+        hl: &mut Highlighter,
+        how: Erase,
+        o: &EditorOptions,
+    ) -> bool {
         let s = b.snapshot();
         let items = self
             .selections
@@ -119,6 +247,8 @@ impl EditorView {
                 let (r, p) = (sel.range(), sel.head);
                 let r = match how {
                     _ if !r.is_empty() => r,
+                    // Boş çift birlikte silinir.
+                    Erase::Left if o.auto_close && in_pair(&s, p) => p - 1..p + 1,
                     Erase::Left => nav::prev(&s, p)..p,
                     Erase::Right => p..nav::next(&s, p),
                     Erase::WordLeft => nav::word_left(&s, p)..p,
@@ -570,6 +700,14 @@ pub(crate) mod tests {
             minimap: false,
             read_only: false,
             eol: Eol::Lf,
+            font_version: 0,
+            line_height: 1.0,
+            highlight_line: true,
+            caret_blink: true,
+            caret_width: 2.0,
+            ruler: 0,
+            auto_indent: true,
+            auto_close: false,
         }
     }
 
@@ -628,10 +766,10 @@ pub(crate) mod tests {
             self.v.exec(&self.ctx, c, &mut self.b, &mut self.hl, &self.o)
         }
         fn typed(&mut self, x: &str) -> bool {
-            self.v.type_text(&mut self.b, &mut self.hl, x)
+            self.v.type_text(&mut self.b, &mut self.hl, x, &self.o)
         }
         fn erase(&mut self, e: Erase) -> bool {
-            self.v.erase(&mut self.b, &mut self.hl, e)
+            self.v.erase(&mut self.b, &mut self.hl, e, &self.o)
         }
         fn newline(&mut self) -> bool {
             self.v.newline(&mut self.b, &mut self.hl, &self.o)
@@ -694,6 +832,44 @@ pub(crate) mod tests {
                 assert_eq!(t.show(), *want, "yinele {from:?}");
             }
         }
+    }
+
+    #[test]
+    fn pairs_close_themselves() {
+        type Op = fn(&mut T) -> bool;
+        let cases: &[(&str, Op, &str)] = &[
+            ("a|b|", |t| t.typed("("), "a(|b(|"),
+            ("a|\nb|", |t| t.typed("("), "a(|)\nb(|)"),
+            ("f(|)", |t| t.typed(")"), "f()|"),
+            ("f(g(x|)", |t| t.typed(")"), "f(g(x)|)"),
+            ("|", |t| t.typed("\""), "\"|\""),
+            ("\"a|\"", |t| t.typed("\""), "\"a\"|"),
+            ("Ali|", |t| t.typed("'"), "Ali'|"),
+            ("ş|", |t| t.typed("'"), "ş'|"),
+            ("|abc", |t| t.typed("("), "(|abc"),
+            ("({|})", |t| t.erase(Erase::Left), "(|)"),
+            ("(a|)", |t| t.erase(Erase::Left), "(|)"),
+            ("  {|}", |t| t.newline(), "  {\n      |\n  }"),
+            ("\"|\"", |t| t.newline(), "\"\n|\""),
+        ];
+        for (from, op, want) in cases {
+            let mut t = t(from);
+            t.o.auto_close = true;
+            op(&mut t);
+            assert_eq!(t.show(), *want, "{from:?}");
+        }
+        // Bitişik seçimler de ayrı ayrı sarılır.
+        let mut t = t("ab c");
+        t.o.auto_close = true;
+        let sel = |a, b| Selection { anchor: a, head: b };
+        t.v.set_selections(vec![sel(0, 1), sel(1, 2)]);
+        t.typed("(");
+        assert_eq!(t.show(), "([a])([b]) c");
+        // Girinti istenmezse yeni satır baştan başlar.
+        let mut t = self::t("  a|");
+        t.o.auto_indent = false;
+        t.newline();
+        assert_eq!(t.show(), "  a\n|");
     }
 
     #[test]

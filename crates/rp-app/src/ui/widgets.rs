@@ -12,6 +12,7 @@ pub enum Icon {
     Up,
     Down,
     Right,
+    Left,
     Folder,
     File,
     Refresh,
@@ -42,6 +43,7 @@ pub fn paint(ui: &Ui, icon: Icon, center: Pos2, size: f32, color: Color32) {
         Icon::Up => line(&[(4.0, 10.0), (8.0, 6.0), (12.0, 10.0)]),
         Icon::Down => line(&[(4.0, 6.0), (8.0, 10.0), (12.0, 6.0)]),
         Icon::Right => line(&[(6.0, 4.0), (10.0, 8.0), (6.0, 12.0)]),
+        Icon::Left => line(&[(10.0, 4.0), (6.0, 8.0), (10.0, 12.0)]),
         Icon::Folder => line(&[
             (2.0, 12.5),
             (2.0, 4.0),
@@ -122,6 +124,28 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, text: &str, name: &str) -> Response {
     let pos = rect.center() - galley.size() / 2.0;
     g.galley(pos, galley, p.weak);
     r.on_hover_text(name)
+}
+
+/// Ayar satırının sağındaki açma kapama anahtarı.
+pub fn switch(ui: &mut Ui, on: &mut bool, name: &str) -> Response {
+    let (rect, mut r) = ui.allocate_exact_size(vec2(36.0, 20.0), Sense::click());
+    if r.clicked() {
+        *on = !*on;
+        r.mark_changed();
+    }
+    r.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, *on, name));
+    let p = theme::of(ui);
+    let k = ui.ctx().animate_bool_responsive(r.id, *on);
+    let back = if *on { p.accent } else { p.pressed };
+    let g = ui.painter();
+    g.rect_filled(rect, 10.0, back);
+    if r.hovered() || r.has_focus() {
+        g.rect_stroke(rect, 10.0, Stroke::new(1.0, p.weak), StrokeKind::Inside);
+    }
+    let x = egui::lerp(rect.left() + 10.0..=rect.right() - 10.0, k);
+    let knob = if *on { p.on_accent } else { p.text };
+    g.circle_filled(pos2(x, rect.center().y), 6.5, knob);
+    r
 }
 
 /// Vurgulu ana eylem düğmesi.

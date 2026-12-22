@@ -459,7 +459,7 @@ pub struct Pane {
 }
 
 impl Pane {
-    fn position(&self, id: DocId) -> Option<usize> {
+    pub fn position(&self, id: DocId) -> Option<usize> {
         self.tabs.iter().position(|t| t.doc == id)
     }
 }
@@ -471,6 +471,8 @@ pub struct Workspace {
     pub focused: usize,
     /// Sol bölmenin genişlik oranı.
     pub ratio: f32,
+    /// Yeni belgelerin kodlaması ve satır sonu.
+    pub new_format: FileFormat,
 }
 
 impl Default for Workspace {
@@ -480,6 +482,7 @@ impl Default for Workspace {
             panes: vec![Pane::default()],
             focused: 0,
             ratio: 0.5,
+            new_format: FileFormat::default(),
         };
         w.new_untitled();
         w
@@ -492,7 +495,16 @@ impl Workspace {
         let n = (1..)
             .find(|n| !self.docs.values().any(|d| d.path.is_none() && d.untitled == *n))
             .unwrap_or(1);
-        self.add(Document::new(n))
+        let mut doc = Document::new(n);
+        (doc.format, doc.saved_format) = (self.new_format, self.new_format);
+        self.add(doc)
+    }
+    /// Dokunulmamış boş belgeler de yeni biçime geçer.
+    pub fn set_new_format(&mut self, f: FileFormat) {
+        self.new_format = f;
+        for d in self.docs.values_mut().filter(|d| d.is_pristine()) {
+            (d.format, d.saved_format) = (f, f);
+        }
     }
     /// Belgeyi odaktaki bölmede, etkin sekmenin sağında açar.
     pub fn add(&mut self, doc: Document) -> DocId {
@@ -515,6 +527,9 @@ impl Workspace {
         self.docs.get(&self.active_id()?)
     }
     /// Etkin sekme ve belgesi birlikte.
+    pub fn active(&self) -> Option<(&Tab, &Document)> {
+        Some((self.active_tab()?, self.active_doc()?))
+    }
     pub fn active_mut(&mut self) -> Option<(&mut Tab, &mut Document)> {
         let p = &mut self.panes[self.focused];
         let tab = p.tabs.get_mut(p.active)?;

@@ -1,6 +1,8 @@
 //! Kullanıcı ayarları (`settings.toml`) ve makine durumu (`state.toml`).
 use crate::fsutil::{move_aside, write_atomic};
 use crate::i18n::Lang;
+use rp_ops::{FormatOptions, KeywordCase, Syntax};
+use rp_text::{Eol, FileFormat};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -49,12 +51,152 @@ pub enum ThemePref {
     SolarizedLight,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NewEol {
+    #[default]
+    CrLf,
+    Lf,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum NewEncoding {
+    #[default]
+    Utf8,
+    Utf8Bom,
+    Utf16Le,
+    Windows1254,
+}
+
+/// Biçimlendirmede kullanılan girinti.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FormatIndent {
+    #[default]
+    Editor,
+    TwoSpaces,
+    FourSpaces,
+    Tab,
+}
+
+impl FormatIndent {
+    /// Genişlik ve boşluk kullanılıp kullanılmadığı.
+    pub fn of(self, s: &Settings) -> (usize, bool) {
+        match self {
+            Self::Editor => (s.tab_width, s.insert_spaces),
+            Self::TwoSpaces => (2, true),
+            Self::FourSpaces => (4, true),
+            Self::Tab => (s.tab_width, false),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SqlKeywords {
+    #[default]
+    Keep,
+    Upper,
+    Lower,
+}
+
+/// Kaydederken biçimlendirilen türler.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FormatTypes {
+    pub json: bool,
+    pub xml: bool,
+    pub html: bool,
+    pub css: bool,
+    pub sql: bool,
+    pub javascript: bool,
+}
+
+impl Default for FormatTypes {
+    fn default() -> Self {
+        Self {
+            json: true,
+            xml: true,
+            html: true,
+            css: true,
+            sql: true,
+            javascript: true,
+        }
+    }
+}
+
+impl FormatTypes {
+    pub fn has(&self, s: Syntax) -> bool {
+        match s {
+            Syntax::Json => self.json,
+            Syntax::Xml => self.xml,
+            Syntax::Html => self.html,
+            Syntax::Css | Syntax::Scss => self.css,
+            Syntax::Sql => self.sql,
+            Syntax::JavaScript | Syntax::TypeScript => self.javascript,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FormatSettings {
+    pub on_save: bool,
+    pub indent: FormatIndent,
+    pub blank_lines: bool,
+    pub json_short_arrays: bool,
+    pub sql_keywords: SqlKeywords,
+    pub sql_columns: bool,
+    pub sql_conditions: bool,
+    pub css_rule_gap: bool,
+    /// TOML'da tablo olduğu için sonda durur.
+    pub types: FormatTypes,
+}
+
+impl Default for FormatSettings {
+    fn default() -> Self {
+        let o = FormatOptions::default();
+        Self {
+            on_save: false,
+            indent: FormatIndent::Editor,
+            blank_lines: o.blank_lines,
+            json_short_arrays: o.json_short_arrays,
+            sql_keywords: SqlKeywords::Keep,
+            sql_columns: o.sql_columns,
+            sql_conditions: o.sql_conditions,
+            css_rule_gap: o.css_rule_gap,
+            types: FormatTypes::default(),
+        }
+    }
+}
+
+impl FormatSettings {
+    pub fn options(&self) -> FormatOptions {
+        FormatOptions {
+            blank_lines: self.blank_lines,
+            json_short_arrays: self.json_short_arrays,
+            sql_keywords: match self.sql_keywords {
+                SqlKeywords::Keep => KeywordCase::Keep,
+                SqlKeywords::Upper => KeywordCase::Upper,
+                SqlKeywords::Lower => KeywordCase::Lower,
+            },
+            sql_columns: self.sql_columns,
+            sql_conditions: self.sql_conditions,
+            css_rule_gap: self.css_rule_gap,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub language: LanguagePref,
     pub theme: ThemePref,
+    /// Boşsa uygulama seçer.
+    pub font: String,
     pub font_size: f32,
+    pub line_height: f32,
     pub zoom: i32,
     pub tab_width: usize,
     pub insert_spaces: bool,
@@ -66,7 +208,25 @@ pub struct Settings {
     pub sidebar: bool,
     pub restore_session: bool,
     pub search_respects_gitignore: bool,
-    /// Uzantıya göre çalıştırma komutları. TOML'da tablo olduğu için sonda durur.
+    pub status_bar: bool,
+    pub highlight_line: bool,
+    pub caret_blink: bool,
+    pub caret_width: u8,
+    /// Cetvel sütunu; 0 ise çizilmez.
+    pub ruler: usize,
+    pub auto_indent: bool,
+    pub auto_close: bool,
+    pub new_eol: NewEol,
+    pub new_encoding: NewEncoding,
+    pub trim_on_save: bool,
+    pub final_newline: bool,
+    /// Kaydedilmemiş değişikliği olmayan dosya diskte değişince sorulmadan yenilenir.
+    pub auto_reload: bool,
+    // Bundan sonrakiler TOML'da tablo olduğu için sonda durur.
+    pub format: FormatSettings,
+    /// Değiştirilmiş kısayollar.
+    pub keys: crate::commands::Overrides,
+    /// Uzantıya göre çalıştırma komutları.
     pub run: crate::run::Rules,
 }
 
@@ -75,7 +235,9 @@ impl Default for Settings {
         Self {
             language: LanguagePref::System,
             theme: ThemePref::System,
+            font: String::new(),
             font_size: 14.0,
+            line_height: 1.0,
             zoom: 0,
             tab_width: 4,
             insert_spaces: true,
@@ -87,6 +249,20 @@ impl Default for Settings {
             sidebar: false,
             restore_session: true,
             search_respects_gitignore: true,
+            status_bar: true,
+            highlight_line: true,
+            caret_blink: true,
+            caret_width: 2,
+            ruler: 0,
+            auto_indent: true,
+            auto_close: false,
+            new_eol: NewEol::CrLf,
+            new_encoding: NewEncoding::Utf8,
+            trim_on_save: false,
+            final_newline: false,
+            auto_reload: false,
+            format: Default::default(),
+            keys: Default::default(),
             run: Default::default(),
         }
     }
@@ -97,6 +273,9 @@ impl Settings {
     const EDITOR_FONT: (f32, f32) = (6.0, 72.0);
     pub const FONT_RANGE: std::ops::RangeInclusive<f32> = 8.0..=40.0;
     pub const TAB_RANGE: std::ops::RangeInclusive<usize> = 1..=16;
+    pub const LINE_RANGE: std::ops::RangeInclusive<f32> = 1.0..=2.0;
+    pub const CARET_RANGE: std::ops::RangeInclusive<u8> = 1..=4;
+    pub const RULER_RANGE: std::ops::RangeInclusive<usize> = 0..=300;
 
     /// Elle yazılmış uç değerleri güvenli aralığa çeker.
     pub fn sanitize(&mut self) {
@@ -115,6 +294,30 @@ impl Settings {
         self.tab_width = self
             .tab_width
             .clamp(*Self::TAB_RANGE.start(), *Self::TAB_RANGE.end());
+        if !self.line_height.is_finite() {
+            self.line_height = 1.0;
+        }
+        self.line_height = self
+            .line_height
+            .clamp(*Self::LINE_RANGE.start(), *Self::LINE_RANGE.end());
+        self.caret_width = self
+            .caret_width
+            .clamp(*Self::CARET_RANGE.start(), *Self::CARET_RANGE.end());
+        self.ruler = self.ruler.min(*Self::RULER_RANGE.end());
+    }
+    /// Yeni belgelerin biçimi.
+    pub fn new_format(&self) -> FileFormat {
+        let (encoding, bom) = match self.new_encoding {
+            NewEncoding::Utf8 => (encoding_rs::UTF_8, false),
+            NewEncoding::Utf8Bom => (encoding_rs::UTF_8, true),
+            NewEncoding::Utf16Le => (encoding_rs::UTF_16LE, true),
+            NewEncoding::Windows1254 => (encoding_rs::WINDOWS_1254, false),
+        };
+        let eol = match self.new_eol {
+            NewEol::CrLf => Eol::CrLf,
+            NewEol::Lf => Eol::Lf,
+        };
+        FileFormat { encoding, bom, eol }
     }
     pub fn editor_font_size(&self) -> f32 {
         (self.font_size + self.zoom as f32).clamp(Self::EDITOR_FONT.0, Self::EDITOR_FONT.1)
@@ -220,6 +423,19 @@ mod tests {
             zoom: 3,
             theme: ThemePref::TokyoNight,
             language: LanguagePref::Turkish,
+            format: FormatSettings {
+                sql_keywords: SqlKeywords::Upper,
+                types: FormatTypes {
+                    sql: false,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            keys: [
+                ("Save".to_owned(), vec!["Ctrl+S".to_owned()]),
+                ("Undo".to_owned(), vec![]),
+            ]
+            .into(),
             run: [("py".to_owned(), "py -3 \"{file}\"".to_owned())].into(),
             ..Default::default()
         };
@@ -279,10 +495,14 @@ mod tests {
             font_size: f32::NAN,
             tab_width: 0,
             zoom: 900,
+            line_height: 9.0,
+            caret_width: 0,
+            ruler: 9000,
             ..Default::default()
         };
         s.sanitize();
         assert_eq!((s.font_size, s.tab_width, s.zoom), (14.0, 1, 58));
+        assert_eq!((s.line_height, s.caret_width, s.ruler), (2.0, 1, 300));
     }
 
     #[test]

@@ -146,7 +146,7 @@ fn pretty(b: &[u8], v: &[Tok], st: &Style) -> Result<Vec<u8>, Error> {
     for (i, t) in v.iter().enumerate() {
         let text = &b[t.at..t.end];
         let c = if t.kind == Kind::Punct { text[0] } else { b'a' };
-        let gap = t.lines > 1 && prev != b'{';
+        let gap = st.options.blank_lines && t.lines > 1 && prev != b'{';
         if is_comment(t.kind) {
             if t.lines == 0 && i > 0 {
                 if t.ws || start {
@@ -173,7 +173,8 @@ fn pretty(b: &[u8], v: &[Tok], st: &Style) -> Result<Vec<u8>, Error> {
                 st.line(&mut out, false, depth);
             }
             out.push(c);
-            (start, brk, blank, prev, after_line) = (true, true, depth == 0, c, false);
+            (start, brk, blank, prev, after_line) =
+                (true, true, depth == 0 && st.options.css_rule_gap, c, false);
             continue;
         }
         if start && c != b';' {

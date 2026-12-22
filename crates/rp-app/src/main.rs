@@ -30,6 +30,7 @@ mod sidebar;
 mod tests;
 mod theme;
 mod themes;
+mod tidy;
 mod toasts;
 mod ui;
 

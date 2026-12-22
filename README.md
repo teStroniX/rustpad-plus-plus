@@ -9,8 +9,10 @@ Rustpad++ is an independent project. It is not affiliated with or endorsed by No
 - Tabs, toolbar, split view, folder tree, command palette, Turkish and English interface
 - 16 themes with live preview: our own dark and light, Dracula, One Dark, One Light, Monokai, Nord, Tokyo Night, Catppuccin Mocha and Latte, Gruvbox and Solarized in dark and light, GitHub Dark and Light (some colors are adjusted for readability)
 - Multiple cursors, column selection, bookmarks, line operations
-- Run the open file with F5 in its own console window, using the installed program for its language (Python, JavaScript, PowerShell, Go, Rust and others); the command for each extension can be changed in Tools > Run commands
-- Format or minify the document by its type: JSON, SQL, XML, HTML, CSS, SCSS, Less, JavaScript and TypeScript
+- Run the open file with F5 in its own console window, using the installed program for its language (Python, JavaScript, PowerShell, Go, Rust and others); the command for each extension can be changed in the settings
+- Format or minify the document by its type: JSON, SQL, XML, HTML, CSS, SCSS, Less, JavaScript and TypeScript; indentation, SQL keyword case, line breaks and formatting on save can be set
+- Full-screen settings page: font, line height, ruler, bracket closing, clean-up on save, defaults for new files and more
+- Every shortcut can be changed
 - Find and replace with regex support, and search in folders
 - Side-by-side file comparison: aligned, editable on both sides (`+` added, `−` removed and `●` changed next to the line numbers), with copying of differences from one side to the other
 - 191 language options, minimap, word wrap
@@ -46,6 +48,8 @@ Add `-Uninstall` to remove it; settings and backups are kept.
 `rustpad.exe [file[:line[:column]]] [-n<line>] [-multiInst]`
 
 If the app is already running, the file opens as a tab in the existing window. `-multiInst` opens a new window.
+
+Default shortcuts; change them in Settings > Shortcuts (Ctrl+,).
 
 | Shortcut | Action |
 |---|---|

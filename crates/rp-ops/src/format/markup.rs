@@ -387,7 +387,11 @@ fn xml(b: &[u8], v: &[Item], style: Option<&Style>) -> Result<Vec<u8>, Error> {
                 // Satır sonundaki açıklama satırında kalır.
                 out.extend(t.ws.then_some(b' '));
             } else {
-                st.line(&mut out, t.lines > 1 && !opened && t.kind != Kind::Close, depth);
+                st.line(
+                    &mut out,
+                    st.options.blank_lines && t.lines > 1 && !opened && t.kind != Kind::Close,
+                    depth,
+                );
             }
         }
         opened = t.kind == Kind::Open;
@@ -484,7 +488,7 @@ fn html(b: &[u8], v: &[Item], style: Option<&Style>) -> Vec<u8> {
             Some(st) if free || t.lines > 0 => {
                 st.line(
                     &mut out,
-                    t.lines > 1 && !opened && t.kind != Kind::Close,
+                    st.options.blank_lines && t.lines > 1 && !opened && t.kind != Kind::Close,
                     depth[i],
                 );
             }

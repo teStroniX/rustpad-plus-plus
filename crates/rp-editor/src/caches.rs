@@ -46,10 +46,15 @@ impl std::fmt::Debug for Caches {
 impl Caches {
     pub fn metrics(&mut self, ctx: &egui::Context, o: &EditorOptions) -> Arc<Metrics> {
         let tab = o.tab_width.max(1);
-        if let Some(m) = self.metrics.as_ref().filter(|m| m.is_current(ctx, &o.font, tab)) {
+        let style = (o.font_version, o.line_height);
+        if let Some(m) = self
+            .metrics
+            .as_ref()
+            .filter(|m| m.is_current(ctx, &o.font, tab, style))
+        {
             return m.clone();
         }
-        let m = Arc::new(Metrics::new(ctx, &o.font, tab));
+        let m = Arc::new(Metrics::new(ctx, &o.font, tab, style));
         self.metrics = Some(m.clone());
         self.columns.begin_frame(tab);
         self.wraps = WrapCache::default();

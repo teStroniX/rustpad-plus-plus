@@ -513,6 +513,54 @@ fn blink_only_when_focused() {
 }
 
 #[test]
+fn look_follows_the_options() {
+    let mut h = harness("a|b\nc\nd");
+    h.ctx.all_styles_mut(|s| s.visuals.text_cursor.blink = true);
+    let rows = |h: &H| {
+        h.state()
+            .t
+            .v
+            .caches
+            .frame
+            .rows
+            .iter()
+            .map(|r| r.y)
+            .collect::<Vec<_>>()
+    };
+    let normal = rows(&h);
+    h.state_mut().t.o.line_height = 1.5;
+    h.state_mut().t.o.caret_blink = false;
+    h.run_steps(3);
+    let tall = rows(&h);
+    let ratio = (tall[1] - tall[0]) / (normal[1] - normal[0]);
+    assert!((1.4..1.6).contains(&ratio), "{ratio}");
+    let delay = h.output().viewport_output.values().next().unwrap().repaint_delay;
+    assert!(delay.as_secs() > 60, "yanıp sönmeyen imleç yeniden çizim istemez");
+    // Kalın imleç, geçerli satır rengi ve cetvel çizilir ya da çizilmez.
+    let shapes = |h: &H| {
+        let mut thick = 0;
+        let mut line = 0;
+        let mut ruler = 0;
+        for s in &h.output().shapes {
+            match &s.shape {
+                egui::Shape::Rect(r) if r.fill == theme().caret && r.rect.width() == 3.0 => thick += 1,
+                egui::Shape::Rect(r) if r.fill == theme().current_line => line += 1,
+                egui::Shape::LineSegment { points: [a, b], .. } if a.x == b.x && b.y - a.y > 300.0 => {
+                    ruler += 1
+                }
+                _ => {}
+            }
+        }
+        (thick, line, ruler)
+    };
+    assert_eq!(shapes(&h), (0, 1, 0));
+    let o = &mut h.state_mut().t.o;
+    (o.caret_width, o.highlight_line, o.ruler) = (3.0, false, 20);
+    h.run_steps(3);
+    assert_eq!(shapes(&h), (1, 0, 1));
+}
+
+#[test]
 fn accessibility_is_small() {
     let h = harness_for({
         let mut a = t("|");

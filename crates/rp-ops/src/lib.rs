@@ -26,7 +26,7 @@ mod text;
 #[cfg(test)]
 mod tests;
 
-pub use format::{Syntax, SyntaxError};
+pub use format::{FormatOptions, KeywordCase, Syntax, SyntaxError};
 use rp_text::{Edit, Eol, Selection, Snapshot};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +65,8 @@ pub enum Op {
     Indent,
     /// Satır başından en çok bir düzey girinti siler.
     Outdent,
+    /// Boş olmayan belgenin son satırını sonlandırır.
+    FinalNewline,
 }
 
 #[derive(Clone, Debug)]
@@ -77,6 +79,7 @@ pub struct OpContext<'a> {
     pub insert_spaces: bool,
     /// Belgenin türü; `None` ise içerikten anlaşılmaya çalışılır.
     pub syntax: Option<Syntax>,
+    pub format: FormatOptions,
 }
 
 #[derive(Clone, Debug)]
@@ -113,6 +116,18 @@ impl std::fmt::Display for OpError {
 }
 
 impl std::error::Error for OpError {}
+
+/// Seçim ne olursa olsun tüm belgeye uygular; seçimler yalnızca yeni yerlerine taşınır.
+pub fn apply_whole(
+    op: Op,
+    s: &Snapshot,
+    selections: &[Selection],
+    ctx: &OpContext,
+) -> Result<Change, OpError> {
+    let edits = apply(op, s, &[], ctx)?.edits;
+    let selections = map::Mapper::new(&edits).selections(selections, false);
+    Ok(Change { edits, selections })
+}
 
 /// Seçim boşsa sıralama gibi blok işlemleri tüm belgeye, satır işlemleri imleç satırına uygulanır.
 /// Yapılacak bir şey yoksa `edits` boştur ve seçimler aynen döner.
@@ -156,6 +171,14 @@ pub fn apply(op: Op, s: &Snapshot, selections: &[Selection], ctx: &OpContext) ->
                 .filter(|m| !m.is_empty())
                 .ok_or(OpError::NoComment)?;
             text::toggle_comment(s, &sels, marker.as_bytes())
+        }
+        Op::FinalNewline => {
+            let ends = s.is_empty() || s.byte_at(s.len() - 1) == Some(b'\n');
+            let edit = Edit {
+                range: s.len()..s.len(),
+                insert: lines::eol_bytes(ctx.eol).to_vec(),
+            };
+            (if ends { vec![] } else { vec![edit] }, sels)
         }
         Op::Format => format::convert(s, &sels, true, ctx)?,
         Op::Minify => format::convert(s, &sels, false, ctx)?,

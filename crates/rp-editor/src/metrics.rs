@@ -10,6 +10,9 @@ pub struct Metrics {
     pub ppp: f32,
     pub tab: usize,
     pub row_h: f32,
+    /// Yazının satır içindeki üst boşluğu.
+    pub pad: f32,
+    style: (u32, f32),
     /// Izgara hücresi: eş aralıklı yazı tipinde karakter genişliği, değilse geniş bir harf.
     pub cell: f64,
     pub mono: bool,
@@ -24,7 +27,8 @@ fn probe(ctx: &egui::Context, font: &FontId) -> [f32; 4] {
 }
 
 impl Metrics {
-    pub fn new(ctx: &egui::Context, font: &FontId, tab: usize) -> Self {
+    /// `style`: yazı tipi sürümü ve satır yüksekliği oranı.
+    pub fn new(ctx: &egui::Context, font: &FontId, tab: usize, style: (u32, f32)) -> Self {
         let ppp = ctx.pixels_per_point();
         let (ascii, row_h) = ctx.fonts_mut(|f| {
             (
@@ -33,13 +37,17 @@ impl Metrics {
             )
         });
         let p = PROBE.map(|c| ascii[c as usize]);
+        let text_h = (row_h * ppp).ceil().max(1.0);
+        let full = (text_h * style.1.max(1.0)).round();
         let mono = p[0] > 0.0 && p.iter().all(|w| (w - p[0]).abs() < 0.01);
         Self {
             ctx: ctx.clone(),
             font: font.clone(),
             ppp,
             tab,
-            row_h: (row_h * ppp).ceil().max(1.0) / ppp,
+            row_h: full / ppp,
+            pad: ((full - text_h) / 2.0).floor() / ppp,
+            style,
             cell: p[if mono { 0 } else { 2 }].max(1.0) as f64,
             mono,
             ascii,
@@ -47,8 +55,9 @@ impl Metrics {
         }
     }
 
-    pub fn is_current(&self, ctx: &egui::Context, font: &FontId, tab: usize) -> bool {
+    pub fn is_current(&self, ctx: &egui::Context, font: &FontId, tab: usize, style: (u32, f32)) -> bool {
         self.font == *font
+            && self.style == style
             && self.tab == tab
             && self.ppp == ctx.pixels_per_point()
             && probe(ctx, font) == PROBE.map(|c| self.ascii[c as usize])

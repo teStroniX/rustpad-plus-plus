@@ -57,6 +57,7 @@ fn ctx() -> OpContext<'static> {
         line_comment: Some("//"),
         insert_spaces: true,
         syntax: None,
+        format: Default::default(),
     }
 }
 
@@ -769,7 +770,7 @@ proptest! {
             .filter_map(|c| match c { '[' => Some(']'), '{' => Some('}'), _ => None }).collect();
         for text in [parts.concat(), format!("{nested}{}{close}", parts[0]), format!("{nested}[1, \"x\"]{close}")] {
             let want = serde_json::from_str::<serde_json::Value>(&text).ok();
-            let pretty = format::json::reformat(text.as_bytes(), Some(&format::Style { unit: b"  ".to_vec(), eol: b"\n", base: vec![] })).ok();
+            let pretty = format::json::reformat(text.as_bytes(), Some(&format::Style { unit: b"  ".to_vec(), eol: b"\n", base: vec![], options: Default::default() })).ok();
             prop_assert_eq!(want.is_some(), pretty.is_some(), "{}", text);
             if let (Some(v), Some(p)) = (want, pretty) {
                 let min = format::json::reformat(&p, None).unwrap();
@@ -826,4 +827,14 @@ fn bulk_edit_throughput() {
             c.edits.len()
         );
     }
+}
+
+#[test]
+fn whole_document_ops_keep_the_selection() {
+    check(FinalNewline, &[("a|", "a|\n"), ("a\n|", "a\n|"), ("|", "|")]);
+    let s = Buffer::from_bytes(b"a  \nbc  \n".to_vec()).snapshot();
+    let sel = Selection { anchor: 4, head: 6 };
+    let c = apply_whole(TrimTrailing, &s, &[sel], &ctx()).unwrap();
+    assert_eq!(c.edits.len(), 2);
+    assert_eq!(c.selections, [Selection { anchor: 2, head: 4 }]);
 }

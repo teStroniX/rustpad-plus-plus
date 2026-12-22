@@ -10,10 +10,12 @@ use crate::prompts::Prompt;
 use crate::run::{self, Refused};
 use crate::settings::ThemePref;
 use crate::theme;
+use crate::ui::settings_page::Page;
 use eframe::Frame;
 use egui::{Context, ViewportCommand};
 use rp_editor::Command;
 use rp_ops::{Change, Op, OpContext, OpError, Syntax};
+use rp_syntax::Language;
 use rp_text::{EditError, Encoding, Eol, Selection, Snapshot};
 use std::path::PathBuf;
 
@@ -136,7 +138,7 @@ impl App {
                 ctx.send_viewport_cmd(ViewportCommand::Fullscreen(!on));
             }
             Cmd::Run => self.run_file(frame),
-            Cmd::RunCommands => self.open_run_commands(),
+            Cmd::RunCommands => self.open_settings(Page::Run),
             Cmd::Compare => self.toggle_compare(frame),
             Cmd::NextDiff | Cmd::PrevDiff => self.go_to_diff(cmd == Cmd::NextDiff),
             Cmd::CopyDiff { right, all } => self.copy_diff(right, all),
@@ -151,7 +153,7 @@ impl App {
             Cmd::ConvertEncoding => self.open_pick(PickKind::Convert),
             Cmd::Eol(e) => self.convert_eol(e),
             Cmd::Theme => self.open_theme_pick(),
-            Cmd::Settings => self.settings_open = true,
+            Cmd::Settings => self.open_settings(self.settings_ui.page),
             Cmd::About => self.about_open = true,
         }
     }
@@ -447,11 +449,10 @@ impl App {
 
     /// Küçük kapsam hemen, büyük kapsam arka planda işlenir.
     fn run_op(&mut self, op: Op, eol: Option<Eol>) {
-        let (tab_width, insert_spaces) = (self.settings.tab_width, self.settings.insert_spaces);
         if self.op_running {
             return;
         }
-        let Some((tab, doc)) = self.ws.active_mut() else {
+        let Some((tab, doc)) = self.ws.active() else {
             return;
         };
         if doc.loading {
@@ -464,9 +465,7 @@ impl App {
         }
         let key = doc.key();
         let selections = tab.view.selections().to_vec();
-        let memory = memory_eol(doc.format.eol);
-        let language = doc.hl.language();
-        let line_comment = language.line_comment;
+        let ctx = self.op_context(op, doc, doc.hl.language());
         let selected = selections.iter().any(|s| !s.is_empty());
         // Bu işlemler seçim yokken yalnızca imleç satırına dokunur.
         let local = matches!(
@@ -489,16 +488,7 @@ impl App {
         } else {
             touched(&s, &selections)
         };
-        let work = move || {
-            let ctx = OpContext {
-                tab_width,
-                eol: memory,
-                line_comment,
-                insert_spaces,
-                syntax: Syntax::of_language(language.name),
-            };
-            rp_ops::apply(op, &s, &selections, &ctx).map_err(Some)
-        };
+        let work = move || rp_ops::apply(op, &s, &selections, &ctx).map_err(Some);
         if scope <= INLINE_OP {
             self.on_op(key, work(), eol);
         } else {
@@ -518,21 +508,41 @@ impl App {
         }
     }
 
+    pub(crate) fn op_context(&self, op: Op, doc: &Document, language: Language) -> OpContext<'static> {
+        let s = &self.settings;
+        let (tab_width, insert_spaces) = match op {
+            Op::Format => s.format.indent.of(s),
+            _ => (s.tab_width, s.insert_spaces),
+        };
+        OpContext {
+            tab_width,
+            eol: memory_eol(doc.format.eol),
+            line_comment: language.line_comment,
+            insert_spaces,
+            syntax: Syntax::of_language(language.name),
+            format: s.format.options(),
+        }
+    }
+
+    pub(crate) fn op_error(&mut self, e: &OpError) {
+        let text = match e {
+            OpError::NoFormat => {
+                let name = self.ws.active_doc().map(|d| d.hl.language().name);
+                let name = name.filter(|n| *n != rp_syntax::PLAIN_TEXT.name);
+                fill(self.t(T::NoFormat), &[name.unwrap_or(self.t(T::PlainText))])
+            }
+            e => sentence(&e.message(self.lang.is_turkish()), self.lang),
+        };
+        self.toasts.error(text);
+    }
+
     pub fn on_op(&mut self, key: DocKey, result: Result<Change, Option<OpError>>, eol: Option<Eol>) {
         let change = match result {
             Ok(c) => c,
-            Err(e) => {
-                let text = match e {
-                    Some(OpError::NoFormat) => {
-                        let name = self.ws.active_doc().map(|d| d.hl.language().name);
-                        let name = name.filter(|n| *n != rp_syntax::PLAIN_TEXT.name);
-                        fill(self.t(T::NoFormat), &[name.unwrap_or(self.t(T::PlainText))])
-                    }
-                    Some(e) => sentence(&e.message(self.lang.is_turkish()), self.lang),
-                    None => fill(self.t(T::OperationFailed), &[self.t(T::InternalError)]),
-                };
-                self.toasts.error(text);
-                return;
+            Err(Some(e)) => return self.op_error(&e),
+            Err(None) => {
+                let text = fill(self.t(T::OperationFailed), &[self.t(T::InternalError)]);
+                return self.toasts.error(text);
             }
         };
         if self.ws.active_doc().map(Document::key) != Some(key) {

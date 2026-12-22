@@ -332,6 +332,7 @@ impl EditorView {
             m,
             t,
             scroll_x: self.state.scroll.x,
+            caret: o.caret_width.max(1.0),
         };
         c.p.rect_filled(a.text, 0.0, t.background);
         let diff = self.diff.clone();
@@ -343,7 +344,7 @@ impl EditorView {
             let line = Rect::from_x_y_ranges(a.text.x_range(), r.y..=r.y + m.row_h);
             if let Some(k) = diff.as_ref().and_then(|d| d.kind_of(r.row.line)) {
                 c.p.rect_filled(line, 0.0, t.diff.line(k));
-            } else if r.row.line == active {
+            } else if o.highlight_line && r.row.line == active {
                 c.p.rect_filled(line, 0.0, t.current_line);
             }
             if let Some(d) = &diff {
@@ -358,6 +359,7 @@ impl EditorView {
                 c.bracket(r, q);
             }
         }
+        c.ruler(o.ruler);
         for r in rows {
             c.text(r);
             c.marks(r, o.show_whitespace, s);
@@ -370,7 +372,7 @@ impl EditorView {
                 let end = c.preedit(rect, text);
                 c.p.rect_filled(end, 0.0, t.caret);
                 ime_rect = Some(end);
-            } else if blink_on(ui, &mut self.state.blink) {
+            } else if !o.caret_blink || blink_on(ui, &mut self.state.blink) {
                 rows.iter()
                     .for_each(|r| c.carets(r, &self.selections, self.state.overwrite));
             }

@@ -357,7 +357,7 @@ mod tests {
     use super::*;
 
     fn lay(ctx: &egui::Context, font: egui::FontId, t: &[u8]) -> (Arc<RowLayout>, Arc<Metrics>) {
-        let m = Arc::new(Metrics::new(ctx, &font, 4));
+        let m = Arc::new(Metrics::new(ctx, &font, 4, (0, 1.0)));
         let mut c = LayoutCache::default();
         c.begin_frame(&m);
         let q = || Request {

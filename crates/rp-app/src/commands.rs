@@ -3,6 +3,8 @@ use crate::i18n::T;
 use egui::{Event, Key, Modifiers};
 use rp_ops::Op;
 use rp_text::Eol;
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cmd {
@@ -145,6 +147,41 @@ impl Chord {
         });
         s
     }
+    /// Ayar dosyasındaki yazımı.
+    pub fn id(&self) -> String {
+        let shown = [(self.ctrl, "Ctrl+"), (self.alt, "Alt+"), (self.shift, "Shift+")];
+        let mods: String = shown.iter().filter(|m| m.0).map(|m| m.1).collect();
+        mods + self.key.name()
+    }
+    /// Tanınmayan ya da kısayol olamayacak yazım `None` verir.
+    pub fn parse(text: &str) -> Option<Self> {
+        let mut parts = text.split('+').map(str::trim).rev();
+        let mut c = key(Key::from_name(parts.next()?)?);
+        for m in parts {
+            let on = match m.to_ascii_lowercase().as_str() {
+                "ctrl" => &mut c.ctrl,
+                "alt" => &mut c.alt,
+                "shift" => &mut c.shift,
+                _ => return None,
+            };
+            *on = true;
+        }
+        c.problem().is_none().then_some(c)
+    }
+    /// Kısayol olamamasının nedeni.
+    pub fn problem(&self) -> Option<T> {
+        let function = Key::ALL
+            .iter()
+            .position(|k| *k == Key::F1)
+            .zip(Key::ALL.iter().position(|k| *k == self.key));
+        let function = function.is_some_and(|(first, k)| (first..first + 24).contains(&k));
+        match self.key {
+            Key::C | Key::X | Key::V if self.ctrl => Some(T::KeyClipboard),
+            _ if self.alt && !self.ctrl => Some(T::KeyAltMenus),
+            _ if !self.ctrl && !function => Some(T::KeyNeedsCtrl),
+            _ => None,
+        }
+    }
 }
 
 pub struct Def {
@@ -164,9 +201,20 @@ pub struct Def {
 
 impl Def {
     pub fn shortcut_text(&self) -> String {
-        self.keys
+        self.chords()
             .first()
             .map_or_else(|| self.hint.to_owned(), Chord::text)
+    }
+    /// Kullanıcının değişiklikleriyle geçerli kısayollar.
+    pub fn chords(&self) -> Vec<Chord> {
+        KEYMAP.with_borrow(|m| {
+            let at = COMMANDS.iter().position(|d| d.cmd == self.cmd);
+            at.map_or_else(Vec::new, |i| m.keys[i].clone())
+        })
+    }
+    /// Ayar dosyasındaki adı.
+    pub fn id(&self) -> String {
+        format!("{:?}", self.name)
     }
 }
 
@@ -462,6 +510,85 @@ pub fn find(cmd: Cmd) -> Option<&'static Def> {
     COMMANDS.iter().find(|d| d.cmd == cmd)
 }
 
+/// Komut adına göre değiştirilmiş kısayollar; boş liste kısayolu kaldırır.
+pub type Overrides = BTreeMap<String, Vec<String>>;
+
+/// Varsayılanlar ile kullanıcının değişikliklerinin birleşimi.
+struct Keymap {
+    /// `COMMANDS` sırasıyla.
+    keys: Vec<Vec<Chord>>,
+    /// Kimsede kalmayan varsayılanlar; editörün aynı tuştaki yerleşik işi de çalışmaz.
+    dead: Vec<Chord>,
+}
+
+impl Keymap {
+    fn new(changes: &Overrides) -> Self {
+        let own = |d: &Def| {
+            let list = changes.get(&d.id())?;
+            Some(list.iter().filter_map(|t| Chord::parse(t)).collect::<Vec<_>>())
+        };
+        let mut keys: Vec<_> = COMMANDS.iter().map(own).collect();
+        // Kullanıcının verdiği tuş, onu varsayılan olarak kullanan komuttan alınır.
+        let taken: Vec<Chord> = keys.iter().flatten().flatten().copied().collect();
+        for (d, k) in COMMANDS.iter().zip(&mut keys) {
+            k.get_or_insert_with(|| d.keys.iter().filter(|c| !taken.contains(c)).copied().collect());
+        }
+        let keys: Vec<Vec<Chord>> = keys.into_iter().flatten().collect();
+        let defaults = COMMANDS.iter().flat_map(|d| d.keys);
+        let dead = defaults
+            .filter(|c| !keys.iter().flatten().any(|k| k == *c))
+            .copied();
+        Self {
+            dead: dead.collect(),
+            keys,
+        }
+    }
+    fn find(&self, k: Key, m: Modifiers) -> impl Iterator<Item = &'static Def> {
+        let hit = move |c: &Chord| c.matches(k, m);
+        COMMANDS
+            .iter()
+            .zip(&self.keys)
+            .filter(move |(_, keys)| keys.iter().any(hit))
+            .map(|(d, _)| d)
+    }
+}
+
+thread_local! {
+    /// Tuşlar, menüler ve ipuçları aynı eşlemeyi arayüz iş parçacığında okur.
+    static KEYMAP: RefCell<Keymap> = RefCell::new(Keymap::new(&Overrides::new()));
+}
+
+pub fn set_shortcuts(changes: &Overrides) {
+    KEYMAP.set(Keymap::new(changes));
+}
+
+/// Tuşu şu an kullanan komut.
+pub fn owner(c: Chord) -> Option<&'static Def> {
+    COMMANDS.iter().find(|d| d.chords().contains(&c))
+}
+
+/// Komutun kısayollarını değiştirir. Tuşlar başka komuttaysa oradan alınır; varsayılana dönen
+/// komut listeden çıkar.
+pub fn assign(changes: &mut Overrides, def: &Def, chords: &[Chord]) {
+    let ids = |list: &[Chord]| list.iter().map(Chord::id).collect::<Vec<_>>();
+    let mut set = |d: &Def, list: &[Chord]| {
+        if list == d.keys {
+            changes.remove(&d.id());
+        } else {
+            changes.insert(d.id(), ids(list));
+        }
+    };
+    for d in COMMANDS.iter().filter(|d| d.cmd != def.cmd) {
+        let old = d.chords();
+        let left: Vec<_> = old.iter().filter(|c| !chords.contains(c)).copied().collect();
+        if left.len() < old.len() {
+            set(d, &left);
+        }
+    }
+    set(def, chords);
+    set_shortcuts(changes);
+}
+
 /// AltGr, Ctrl+Alt olarak da bildirilebilir; metin üreten tuş kısayol değildir.
 pub fn chord_at(events: &[Event], i: usize) -> Option<(Key, Modifiers)> {
     let Event::Key {
@@ -474,7 +601,7 @@ pub fn chord_at(events: &[Event], i: usize) -> Option<(Key, Modifiers)> {
         return None;
     };
     let typing = m.alt && matches!(events.get(i + 1), Some(Event::Text(_)));
-    let known = || COMMANDS.iter().flat_map(|d| d.keys).any(|c| c.matches(*key, *m));
+    let known = || KEYMAP.with_borrow(|map| map.find(*key, *m).next().is_some());
     (!typing && known()).then_some((*key, *m))
 }
 
@@ -493,11 +620,15 @@ pub fn take_shortcuts(events: &mut Vec<Event>, text_focused: bool) -> Vec<Cmd> {
             } => {
                 // AltGr, Ctrl+Alt olarak da bildirilebilir; metin üreten tuş kısayol değildir.
                 let typing = m.alt && matches!(it.peek(), Some(Event::Text(_)));
-                COMMANDS.iter().find(|d| {
-                    !typing
-                        && (d.scope == Scope::Global || !text_focused)
-                        && d.keys.iter().any(|c| c.matches(*key, *m))
-                })
+                let (hit, dead) = KEYMAP.with_borrow(|map| {
+                    let free = |d: &&Def| d.scope == Scope::Global || !text_focused;
+                    let dead = map.dead.iter().any(|c| c.matches(*key, *m));
+                    (map.find(*key, *m).find(free), dead && !text_focused)
+                });
+                if dead && !typing {
+                    continue;
+                }
+                hit.filter(|_| !typing)
             }
             _ => None,
         };
@@ -525,6 +656,74 @@ mod tests {
             for (other, k2) in &all[i + 1..] {
                 assert_ne!(k, k2, "{cmd:?} ve {other:?} aynı kısayolu kullanıyor");
             }
+        }
+    }
+
+    #[test]
+    fn shortcuts_can_be_changed() {
+        let press = |c: &str| {
+            let c = Chord::parse(c).unwrap();
+            let mut m = Modifiers::NONE;
+            (m.ctrl, m.command, m.shift, m.alt) = (c.ctrl, c.ctrl, c.shift, c.alt);
+            let mut e = vec![Event::Key {
+                key: c.key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: m,
+            }];
+            (take_shortcuts(&mut e, false), e.len())
+        };
+        let def = |c| find(c).unwrap();
+        let mut o = Overrides::new();
+        // Başkasındaki tuş ondan alınır; geri verilince iki komut da varsayılana döner.
+        let save = Chord::parse("Ctrl+S").unwrap();
+        assign(&mut o, def(Cmd::Compare), &[save]);
+        assert_eq!(press("Ctrl+S"), (vec![Cmd::Compare], 0));
+        assert_eq!(def(Cmd::Save).shortcut_text(), "");
+        assert_eq!(owner(save).unwrap().cmd, Cmd::Compare);
+        assign(&mut o, def(Cmd::Save), &[save]);
+        assign(&mut o, def(Cmd::Compare), def(Cmd::Compare).keys);
+        assert!(o.is_empty(), "{o:?}");
+        // Kaldırılan kısayol editörün yerleşik tuşuna da gitmez.
+        let undo = Cmd::Edit(rp_editor::Command::Undo);
+        assign(&mut o, def(undo), &[]);
+        assert_eq!(press("Ctrl+Z"), (vec![], 0));
+        // Elle yazılmış ayar: geçersizler atlanır, çakışan varsayılan bırakılır.
+        o = [
+            ("SaveAll", vec!["ctrl + shift + F9", "Alt+Q", "Q", "Ctrl+Yok"]),
+            ("Yok", vec!["Ctrl+S"]),
+            ("About", vec!["Ctrl+N"]),
+        ]
+        .map(|(k, v)| (k.to_owned(), v.into_iter().map(str::to_owned).collect()))
+        .into();
+        set_shortcuts(&o);
+        assert_eq!(press("Ctrl+Shift+F9").0, [Cmd::SaveAll]);
+        assert_eq!(press("Ctrl+S").0, [Cmd::Save]);
+        assert_eq!(press("Ctrl+N").0, [Cmd::About]);
+        assert_eq!(press("Ctrl+Shift+S"), (vec![], 0));
+    }
+
+    #[test]
+    fn chords_round_trip_and_defaults_are_allowed() {
+        for d in COMMANDS {
+            for k in d.keys {
+                assert_eq!(Chord::parse(&k.id()), Some(*k), "{}", k.id());
+            }
+        }
+        for k in Key::ALL {
+            let c = ctrl(*k);
+            assert_eq!(Chord::parse(&c.id()).is_none(), c.problem().is_some(), "{k:?}");
+        }
+        for (c, bad) in [
+            ("F1", false),
+            ("Shift+F24", false),
+            ("Alt+F1", true),
+            ("Shift+A", true),
+            ("Ctrl+V", true),
+            ("Ctrl+Alt+K", false),
+        ] {
+            assert_eq!(Chord::parse(c).is_none(), bad, "{c}");
         }
     }
 

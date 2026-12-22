@@ -311,7 +311,12 @@ pub(crate) mod tests {
     use rp_text::Buffer;
 
     pub fn metrics(tab: usize) -> Metrics {
-        Metrics::new(&egui::Context::default(), &egui::FontId::monospace(14.0), tab)
+        Metrics::new(
+            &egui::Context::default(),
+            &egui::FontId::monospace(14.0),
+            tab,
+            (0, 1.0),
+        )
     }
 
     fn with<R>(s: &Snapshot, m: &Metrics, wrap: Option<f64>, f: impl FnOnce(&mut Geo) -> R) -> R {

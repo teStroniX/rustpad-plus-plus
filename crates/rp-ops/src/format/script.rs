@@ -408,7 +408,7 @@ fn pretty(b: &[u8], v: &[Tok], st: &Style) -> Vec<u8> {
                 line = inner(label);
                 st.line(
                     &mut out,
-                    t.lines > 1 && !matches!(before, b"{" | b"(" | b"["),
+                    st.options.blank_lines && t.lines > 1 && !matches!(before, b"{" | b"(" | b"["),
                     line,
                 );
             } else if t.ws && !out.is_empty() {
@@ -467,7 +467,7 @@ fn pretty(b: &[u8], v: &[Tok], st: &Style) -> Vec<u8> {
             };
             st.line(
                 &mut out,
-                t.lines > 1 && !closing && !matches!(before, b"{" | b"(" | b"["),
+                st.options.blank_lines && t.lines > 1 && !closing && !matches!(before, b"{" | b"(" | b"["),
                 line,
             );
         } else if i > 0 && !empty {

@@ -2,7 +2,7 @@
 //!
 //! Ana bölümler (`FROM`, `WHERE`, `JOIN`…) yeni satıra alınır, sütunlar alt alta yazılır,
 //! `BEGIN … END` ve alt sorgular girintilenir. Kullanıcının kendi satır sonları korunur;
-//! anahtar sözcüklerin harf büyüklüğüne dokunulmaz.
+//! anahtar sözcüklerin harf büyüklüğü yalnızca istenirse değişir.
 use super::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -203,7 +203,7 @@ fn raw_line(b: &[u8], at: usize) -> Option<usize> {
 
 pub(super) fn reformat(b: &[u8], style: Option<&Style>) -> Result<Vec<u8>, Error> {
     let v = lex(b)?;
-    let out = match style {
+    let mut out = match style {
         Some(st) => pretty(b, &v, st)?,
         None => minify(b, &v),
     };
@@ -214,11 +214,122 @@ pub(super) fn reformat(b: &[u8], style: Option<&Style>) -> Result<Vec<u8>, Error
             .collect()
     };
     if lex(&out).is_ok_and(|w| words(&out, &w) == words(b, &v)) {
+        if let Some(st) = style {
+            recase(&mut out, st.options.sql_keywords);
+        }
         Ok(out)
     } else {
         Err((0, UNSAFE))
     }
 }
+
+/// Ayrılmış sözcüklerin yazımını değiştirir. Bunlar tırnaksız ad olamadığından anlam değişmez;
+/// ad olabilen sözcükler (`name`, `date`, `count`) olduğu gibi kalır.
+fn recase(b: &mut [u8], case: KeywordCase) {
+    if case == KeywordCase::Keep {
+        return;
+    }
+    let Ok(v) = lex(b) else { return };
+    let mut member = false;
+    for t in &v {
+        let text = &mut b[t.at..t.end];
+        // `t.order` gibi yazımlarda sözcük addır.
+        let name = std::mem::replace(&mut member, text.ends_with(b"."));
+        if t.kind != Kind::Word || name || !text.iter().all(|c| c.is_ascii_alphabetic()) {
+            continue;
+        }
+        let word = String::from_utf8_lossy(text).to_ascii_uppercase();
+        if RESERVED.binary_search(&word.as_str()).is_ok() {
+            match case {
+                KeywordCase::Lower => text.make_ascii_lowercase(),
+                _ => text.make_ascii_uppercase(),
+            }
+        }
+    }
+}
+
+/// Yaygın lehçelerde ayrılmış olan sözcükler; sıralıdır.
+pub(super) const RESERVED: &[&str] = &[
+    "ALL",
+    "ALTER",
+    "AND",
+    "ANY",
+    "AS",
+    "ASC",
+    "BEGIN",
+    "BETWEEN",
+    "BY",
+    "CASE",
+    "CHECK",
+    "CONSTRAINT",
+    "CREATE",
+    "CROSS",
+    "DECLARE",
+    "DEFAULT",
+    "DELETE",
+    "DESC",
+    "DISTINCT",
+    "DROP",
+    "ELSE",
+    "END",
+    "EXCEPT",
+    "EXEC",
+    "EXECUTE",
+    "EXISTS",
+    "FETCH",
+    "FOR",
+    "FOREIGN",
+    "FROM",
+    "FULL",
+    "FUNCTION",
+    "GRANT",
+    "GROUP",
+    "HAVING",
+    "IF",
+    "IN",
+    "INDEX",
+    "INNER",
+    "INSERT",
+    "INTERSECT",
+    "INTO",
+    "IS",
+    "JOIN",
+    "KEY",
+    "LEFT",
+    "LIKE",
+    "LIMIT",
+    "MERGE",
+    "NOT",
+    "NULL",
+    "ON",
+    "OR",
+    "ORDER",
+    "OUTER",
+    "OVER",
+    "PRIMARY",
+    "PROCEDURE",
+    "REFERENCES",
+    "RETURN",
+    "REVOKE",
+    "RIGHT",
+    "SELECT",
+    "SET",
+    "TABLE",
+    "THEN",
+    "TOP",
+    "TRIGGER",
+    "TRUNCATE",
+    "UNION",
+    "UNIQUE",
+    "UPDATE",
+    "USING",
+    "VALUES",
+    "VIEW",
+    "WHEN",
+    "WHERE",
+    "WHILE",
+    "WITH",
+];
 
 /// Küçültmede silinen yorum; sorgu ipuçları (`/*+`, `/*!`, `--+`) kalır.
 fn dropped(b: &[u8], t: &Tok) -> bool {
@@ -441,6 +552,8 @@ struct Printer<'a> {
     up: Vec<String>,
     q: Query,
     open: Vec<Opened>,
+    /// Sütunlar alt alta yazılır.
+    columns: bool,
 }
 
 impl Printer<'_> {
@@ -612,7 +725,7 @@ impl Printer<'_> {
 
     fn list(&mut self, i: usize) {
         self.q.clause = Clause::List;
-        self.q.multi = self.has_comma(i);
+        self.q.multi = self.columns && self.has_comma(i);
         self.q.first = true;
     }
 }
@@ -641,6 +754,7 @@ fn pretty(b: &[u8], v: &[Tok], st: &Style) -> Result<Vec<u8>, Error> {
         up,
         q: FRESH,
         open: vec![],
+        columns: st.options.sql_columns,
     };
     let mut out: Vec<u8> = Vec::with_capacity(b.len() + b.len() / 3);
     // Sıradaki sözcükten önce satır açılacak; bulunulan satırın girintisi.
@@ -658,7 +772,7 @@ fn pretty(b: &[u8], v: &[Tok], st: &Style) -> Result<Vec<u8>, Error> {
         let next = p.word(ni).to_owned();
         let user = t.lines > 0;
         let mut brk = user || hard;
-        let mut blank = t.lines > 1;
+        let mut blank = st.options.blank_lines && t.lines > 1;
         let mut ind = None;
         let mut glued = false;
 
@@ -806,7 +920,7 @@ fn pretty(b: &[u8], v: &[Tok], st: &Style) -> Result<Vec<u8>, Error> {
                 } else if w == "AND" && p.q.between {
                     p.q.between = false;
                 } else if any(&w, &["AND", "OR"]) && p.q.clause == Clause::Condition {
-                    brk = true;
+                    brk |= st.options.sql_conditions;
                 } else if p.q.first && !is_modifier(&prev, &w, t.kind) {
                     brk = p.q.multi || hard;
                     p.q.first = false;

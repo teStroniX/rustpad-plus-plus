@@ -41,6 +41,8 @@ pub struct Canvas<'a> {
     pub m: &'a Metrics,
     pub t: &'a EditorTheme,
     pub scroll_x: f64,
+    /// İmleç kalınlığı.
+    pub caret: f32,
 }
 
 impl Painted {
@@ -155,7 +157,7 @@ impl Canvas<'_> {
             let left = x + s.x;
             if left < self.text.right() && left + s.galley.size().x > self.text.left() {
                 self.p
-                    .galley(pos2(left, r.y), s.galley.clone(), self.t.foreground);
+                    .galley(pos2(left, r.y + self.m.pad), s.galley.clone(), self.t.foreground);
             }
         }
     }
@@ -205,10 +207,21 @@ impl Canvas<'_> {
         }
     }
 
+    /// `column` karakterlik genişliğin sonundaki dikey çizgi.
+    pub fn ruler(&self, column: usize) {
+        let x = self.text.left() + (column as f64 * self.m.cell - self.scroll_x) as f32;
+        if column > 0 && self.text.x_range().contains(x) {
+            let x = (x * self.m.ppp).round() / self.m.ppp;
+            let line = Stroke::new(1.0, self.t.whitespace.gamma_multiply(0.6));
+            self.p.vline(x, self.text.y_range(), line);
+        }
+    }
+
     pub fn caret_rect(&self, r: &Painted, pos: usize) -> Option<Rect> {
         (r.owns(pos) && pos >= r.start && pos <= r.end()).then(|| {
             let x = self.x(r, pos);
-            Rect::from_min_size(pos2(x - 1.0, r.y), vec2(2.0, self.m.row_h))
+            let left = x - (self.caret / 2.0).floor();
+            Rect::from_min_size(pos2(left, r.y), vec2(self.caret, self.m.row_h))
         })
     }
 
@@ -238,7 +251,7 @@ impl Canvas<'_> {
         let min = caret.min + vec2(1.0, 0.0);
         let rect = Rect::from_min_size(min, vec2(g.size().x, self.m.row_h));
         self.p.rect_filled(rect, 0.0, self.t.background);
-        self.p.galley(min, g, self.t.foreground);
+        self.p.galley(min + vec2(0.0, self.m.pad), g, self.t.foreground);
         let line = Stroke::new(1.0, self.t.caret);
         self.p.hline(rect.x_range(), rect.bottom() - 1.0, line);
         caret.translate(vec2(rect.width(), 0.0))
@@ -304,7 +317,7 @@ impl EditorView {
                 };
                 let g = p.layout_no_wrap((r.row.line + 1).to_string(), m.font.clone(), color);
                 p.galley(
-                    pos2(rect.right() - 8.0 - self.diff_width() - g.size().x, r.y),
+                    pos2(rect.right() - 8.0 - self.diff_width() - g.size().x, r.y + m.pad),
                     g,
                     color,
                 );

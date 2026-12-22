@@ -64,6 +64,44 @@ impl Syntax {
     }
 }
 
+/// SQL'in ayrılmış sözcüklerinin yazımı.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum KeywordCase {
+    #[default]
+    Keep,
+    Upper,
+    Lower,
+}
+
+/// Biçimlendirme tercihleri; küçültmeyi etkilemez.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FormatOptions {
+    /// Bölümler arasındaki boş satırların biri kalır; değilse hepsi silinir.
+    pub blank_lines: bool,
+    /// Satıra sığan, yalnızca basit değerler içeren diziler tek satırda durur.
+    pub json_short_arrays: bool,
+    pub sql_keywords: KeywordCase,
+    /// Virgülle ayrılan sütunların her biri kendi satırına gelir.
+    pub sql_columns: bool,
+    /// Koşuldaki `AND` ve `OR` satır başına gelir.
+    pub sql_conditions: bool,
+    /// Üst düzey kurallar boş satırla ayrılır.
+    pub css_rule_gap: bool,
+}
+
+impl Default for FormatOptions {
+    fn default() -> Self {
+        Self {
+            blank_lines: true,
+            json_short_arrays: false,
+            sql_keywords: KeywordCase::Keep,
+            sql_columns: true,
+            sql_conditions: true,
+            css_rule_gap: true,
+        }
+    }
+}
+
 /// Hata nedeni: Türkçe, İngilizce.
 pub(crate) type Cause = (&'static str, &'static str);
 /// Girdideki konumuyla.
@@ -97,6 +135,7 @@ pub(crate) struct Style {
     pub eol: &'static [u8],
     /// Seçimin ilk satırının girintisi; bütün yeni satırların başına gelir.
     pub base: Vec<u8>,
+    pub options: FormatOptions,
 }
 
 impl Style {
@@ -159,6 +198,7 @@ pub(crate) fn convert(
                 } else {
                     vec![]
                 },
+                options: ctx.format,
             }
         });
         let old = &data[from..to];
@@ -227,23 +267,49 @@ pub(crate) fn reformat(b: &[u8], syntax: Syntax, style: Option<&Style>) -> Forma
     }
 }
 
-/// Yalnızca boşluklar değiştiyse değişen aralıklar; imleç ve yer imleri sözcüğünde kalır.
+/// Yalnızca boşluklar ve harflerin büyüklüğü değiştiyse değişen aralıklar; imleç ve yer imleri
+/// yerinde kalır.
 fn gaps(old: &[u8], new: &[u8]) -> Option<Vec<(Range<usize>, Vec<u8>)>> {
     let run = |b: &[u8], i: usize| i + b[i..].iter().take_while(|c| is_ws(**c)).count();
     let (mut i, mut j) = (0, 0);
-    let mut list = vec![];
+    let mut list: Vec<(Range<usize>, Vec<u8>)> = vec![];
     loop {
         let (a, b) = (run(old, i), run(new, j));
         if old[i..a] != new[j..b] {
             if list.len() == MAX_GAPS {
                 return None;
             }
-            list.push((i..a, new[j..b].to_vec()));
+            match list.last_mut() {
+                Some((r, text)) if r.end == i => {
+                    r.end = a;
+                    text.extend_from_slice(&new[j..b]);
+                }
+                _ => list.push((i..a, new[j..b].to_vec())),
+            }
         }
         (i, j) = (a, b);
         match (old.get(i), new.get(j)) {
             (None, None) => return Some(list),
             (Some(x), Some(y)) if x == y => (i, j) = (i + 1, j + 1),
+            (Some(x), Some(y)) if x.eq_ignore_ascii_case(y) => {
+                let pairs = old[i..].iter().zip(&new[j..]);
+                let n = pairs
+                    .take_while(|(x, y)| x != y && x.eq_ignore_ascii_case(y))
+                    .count();
+                let word = &new[j..j + n];
+                if list.len() == MAX_GAPS {
+                    return None;
+                }
+                match list.last_mut() {
+                    // Önündeki boşluk da değiştiyse aralıklar bitişmesin.
+                    Some((r, text)) if r.end == i => {
+                        r.end = i + n;
+                        text.extend_from_slice(word);
+                    }
+                    _ => list.push((i..i + n, word.to_vec())),
+                }
+                (i, j) = (i + n, j + n);
+            }
             _ => return None,
         }
     }

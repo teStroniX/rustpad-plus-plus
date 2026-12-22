@@ -40,7 +40,7 @@ impl EditorView {
                     modifiers,
                     ..
                 } => self.key(ui.ctx(), m, *key, *modifiers, b, hl, o),
-                Event::Text(t) => Some(!o.read_only && self.type_text(b, hl, t)),
+                Event::Text(t) => Some(!o.read_only && self.type_text(b, hl, t, o)),
                 Event::Paste(t) => Some(!o.read_only && !t.is_empty() && self.paste(b, hl, t).is_ok()),
                 Event::Copy => {
                     self.copy(ui.ctx(), b, o);
@@ -76,7 +76,7 @@ impl EditorView {
             }
             ImeEvent::Commit(t) => {
                 self.state.ime = None;
-                !t.is_empty() && !o.read_only && self.type_text(b, hl, t)
+                !t.is_empty() && !o.read_only && self.type_text(b, hl, t, o)
             }
             ImeEvent::DeleteSurrounding {
                 before_chars,
@@ -139,11 +139,11 @@ impl EditorView {
             }
             Key::Backspace if !(ctrl && shift) => {
                 let how = if ctrl { Erase::WordLeft } else { Erase::Left };
-                return edit(!ro && self.erase(b, hl, how));
+                return edit(!ro && self.erase(b, hl, how, o));
             }
             Key::Delete if !shift => {
                 let how = if ctrl { Erase::WordRight } else { Erase::Right };
-                return edit(!ro && self.erase(b, hl, how));
+                return edit(!ro && self.erase(b, hl, how, o));
             }
             Key::Enter if !ctrl => return edit(!ro && self.newline(b, hl, o)),
             Key::Tab if !ctrl && shift => return edit(!ro && self.outdent(b, hl, o)),

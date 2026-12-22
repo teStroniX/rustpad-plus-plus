@@ -93,6 +93,19 @@ pub struct EditorOptions {
     pub minimap: bool,
     pub read_only: bool,
     pub eol: Eol,
+    /// Yazı tipi dosyası değiştikçe artar; adı aynı kalsa da ölçüler yenilenir.
+    pub font_version: u32,
+    /// Satır yüksekliğinin yazı tipininkine oranı.
+    pub line_height: f32,
+    pub highlight_line: bool,
+    pub caret_blink: bool,
+    pub caret_width: f32,
+    /// Bu sütunda dikey çizgi; 0 ise yok.
+    pub ruler: usize,
+    /// Yeni satır öncekinin girintisiyle başlar.
+    pub auto_indent: bool,
+    /// Açılan ayraç ve tırnak kapanışıyla birlikte yazılır.
+    pub auto_close: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

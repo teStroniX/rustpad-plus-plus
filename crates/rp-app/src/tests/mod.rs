@@ -3,6 +3,7 @@ mod compare;
 mod files;
 mod last;
 mod regress;
+mod settings;
 mod shell;
 mod ui;
 

@@ -70,6 +70,13 @@ pub(crate) fn reformat(b: &[u8], style: Option<&Style>) -> Result<Vec<u8>, Error
             continue;
         }
         if expect == Expect::FirstOrEnd {
+            // Az önce açılan dizi kısaysa kapanışına dek tek satırda yazılır.
+            if !object && let Some(end) = style.and_then(|st| short_array(b, i, st, &mut out)) {
+                stack.pop();
+                i = end;
+                expect = Expect::CommaOrEnd;
+                continue;
+            }
             newline(&mut out, stack.len());
             expect = if object { Expect::Key } else { Expect::Value };
         }
@@ -123,6 +130,48 @@ pub(crate) fn reformat(b: &[u8], style: Option<&Style>) -> Result<Vec<u8>, Error
             }
         }
     }
+}
+
+/// Tek satırdaki dizinin en uzun hâli.
+const SHORT_ARRAY: usize = 80;
+
+/// `[` sonrasındaki öğeler basit ve kısaysa kapanışıyla birlikte yazar; dizinin sonunu döndürür.
+fn short_array(b: &[u8], mut i: usize, st: &Style, out: &mut Vec<u8>) -> Option<usize> {
+    let from = out.len();
+    let mut line = || loop {
+        let end = scalar_end(b, i).ok()?;
+        out.extend_from_slice(&b[i..end]);
+        i = end;
+        while b.get(i).is_some_and(|&c| is_ws(c)) {
+            i += 1;
+        }
+        let c = *b.get(i)?;
+        i += 1;
+        if out.len() - from > SHORT_ARRAY {
+            return None;
+        }
+        match c {
+            b']' => {
+                out.push(c);
+                return Some(i);
+            }
+            b',' => out.extend_from_slice(b", "),
+            _ => return None,
+        }
+        while b.get(i).is_some_and(|&c| is_ws(c)) {
+            i += 1;
+        }
+        b.get(i)?;
+    };
+    let end = if st.options.json_short_arrays {
+        line()
+    } else {
+        None
+    };
+    if end.is_none() {
+        out.truncate(from);
+    }
+    end
 }
 
 fn scalar_end(b: &[u8], i: usize) -> Result<usize, Error> {

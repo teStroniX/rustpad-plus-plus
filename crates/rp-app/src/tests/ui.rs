@@ -717,6 +717,8 @@ fn run_commands_window_edits_the_rules() {
     assert_eq!(e.app().settings.run["sql"], "sqlcmd -E -i {file}");
     assert_eq!(e.text(), "select 1");
     assert!(e.h.get_by_label("Command .py").rect().width() > 400.0);
+    e.h.get_by_label("Add extension").scroll_to_me();
+    e.h.run_steps(20);
     e.click("Add extension");
     e.type_text("*.FOO");
     e.h.get_by_label("Command .*.FOO").focus();
