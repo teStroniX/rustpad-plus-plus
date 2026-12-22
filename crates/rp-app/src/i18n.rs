@@ -213,6 +213,8 @@ strings! {
     AlreadyOpen: "{0} başka bir sekmede açık; üzerine kaydedilmedi.", "{0} is open in another tab; it was not overwritten.";
     NotOnDisk: "Belge henüz diske kaydedilmedi.", "The document has not been saved to disk yet.";
     StillIndexing: "Dosya hâlâ indeksleniyor; bitince düzenlenebilir.", "The file is still being indexed; it can be edited when that finishes.";
+    InternalError: "iç hata", "internal error";
+    BackupUnread: "Kaydedilmemiş bir içerik geri yüklenemedi; sonraki açılışta yeniden denenecek: {0}", "Some unsaved content could not be restored; it will be tried again next time: {0}";
     OperationFailed: "İşlem yapılamadı: {0}", "The operation failed: {0}";
     DocumentChanged: "Belge bu sırada değişti; işlem uygulanmadı.", "The document changed meanwhile; nothing was applied.";
     InvalidJson: "Geçersiz JSON: {0}", "Invalid JSON: {0}";

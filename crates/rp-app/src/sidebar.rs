@@ -1,5 +1,5 @@
 //! Klasör ağacı modeli; alt klasörler açıldıkça arka planda okunur.
-use crate::jobs::{Jobs, Msg};
+use crate::jobs::{Fault, Jobs, Msg};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -15,7 +15,7 @@ pub struct Entry {
 
 pub struct DirMsg {
     pub dir: PathBuf,
-    pub result: Result<Vec<Entry>, String>,
+    pub result: Result<Vec<Entry>, Fault>,
 }
 
 pub struct TreeRow {
@@ -28,7 +28,7 @@ pub struct TreeRow {
 pub struct Tree {
     pub root: Option<PathBuf>,
     expanded: HashSet<PathBuf>,
-    dirs: HashMap<PathBuf, Result<Vec<Entry>, String>>,
+    dirs: HashMap<PathBuf, Result<Vec<Entry>, Fault>>,
     pending: HashSet<PathBuf>,
 }
 
@@ -63,14 +63,14 @@ impl Tree {
         jobs.spawn(
             move |_| {
                 Msg::Dir(DirMsg {
-                    result: read_dir(&d).map_err(|e| e.to_string()),
+                    result: read_dir(&d).map_err(Fault::Io),
                     dir: d,
                 })
             },
             move || {
                 Msg::Dir(DirMsg {
                     dir: d2,
-                    result: Err(crate::jobs::PANIC.into()),
+                    result: Err(Fault::Panic),
                 })
             },
         );
@@ -81,12 +81,8 @@ impl Tree {
             self.dirs.insert(m.dir, m.result);
         }
     }
-    pub fn error(&self) -> Option<&str> {
-        self.dirs
-            .get(self.root.as_ref()?)?
-            .as_ref()
-            .err()
-            .map(String::as_str)
+    pub fn error(&self) -> Option<&Fault> {
+        self.dirs.get(self.root.as_ref()?)?.as_ref().err()
     }
     pub fn is_loading(&self) -> bool {
         self.root.as_ref().is_some_and(|r| !self.dirs.contains_key(r))

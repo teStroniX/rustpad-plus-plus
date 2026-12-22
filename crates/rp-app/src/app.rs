@@ -1,7 +1,7 @@
 //! Uygulama durumu, ileti pompası ve kare döngüsü.
 use crate::cli::OpenTarget;
 use crate::commands::{self, Cmd};
-use crate::documents::{DiskAlert, DocId, DocKey, Document, Goto, Workspace};
+use crate::documents::{DiskAlert, DocId, DocKey, Document, Goto, IfMissing, Workspace};
 use crate::files::{DialogRequest, Dialogs, Watcher};
 use crate::folder_search::FolderSearch;
 use crate::i18n::{Lang, T, fill};
@@ -90,6 +90,7 @@ impl App {
             Ok((s, m)) => (Some(s), m, None),
             Err(e) => (None, Default::default(), Some(e.to_string())),
         };
+        let unread = session.as_ref().map(Session::unread).unwrap_or_default();
         let mut app = Self {
             ws: Workspace::default(),
             saved_settings: settings.clone(),
@@ -139,6 +140,10 @@ impl App {
         if let Some(e) = session_error {
             app.toasts.error(fill(app.t(T::SessionFailed), &[&e]));
         }
+        for p in unread {
+            app.toasts
+                .error(fill(app.t(T::BackupUnread), &[&p.to_string_lossy()]));
+        }
         app.restore_session(manifest);
         for t in cfg.targets {
             let goto = t.line.map(|l| Goto::Line(l - 1, t.column.map_or(0, |c| c - 1)));
@@ -167,6 +172,11 @@ impl App {
 
     /// `pane` içindeki görünümün yaptığı düzenlemeleri diğer görünüme ve aramaya yansıtır.
     pub fn after_edit(&mut self, pane: usize, before: DocKey) {
+        if let Some(d) = self.ws.docs.get_mut(&before.id)
+            && d.generation == before.generation
+        {
+            d.follow_eol(before.revision);
+        }
         let tabs = self.ws.panes.get_mut(pane).map(|p| &mut p.tabs);
         let Some(tab) = tabs.and_then(|t| t.iter_mut().find(|t| t.doc == before.id)) else {
             return;
@@ -418,16 +428,7 @@ impl App {
     pub fn open_target(&mut self, path: PathBuf, goto: Option<Goto>) {
         // Ayraçlar ve `..` düzelsin; başlıkta ve son dosyalarda bu yol görünür.
         let path = std::path::absolute(&path).unwrap_or(path);
-        if path.is_dir() {
-            self.set_folder(path);
-        } else if path.exists() || self.ws.find_path(&path).is_some() {
-            self.open_path(path, goto);
-        } else {
-            let mut d = Document::new(0);
-            d.path = Some(path);
-            d.reset_language();
-            self.add_replacing_pristine(d);
-        }
+        self.open_with(path, goto, IfMissing::Create);
     }
 
     pub fn set_folder(&mut self, path: PathBuf) {

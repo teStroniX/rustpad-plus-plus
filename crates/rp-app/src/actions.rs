@@ -1,7 +1,7 @@
 //! Komutların çalıştırılması.
 use crate::app::{App, memory_eol, parent_dir};
 use crate::commands::Cmd;
-use crate::documents::{DiskAlert, DocId, DocKey, Document, Goto};
+use crate::documents::{DiskAlert, DocId, DocKey, Document, Goto, IfMissing};
 use crate::files::{self, DialogRequest};
 use crate::i18n::{T, fill};
 use crate::jobs::Msg;
@@ -34,14 +34,7 @@ impl App {
                 self.dialog(DialogRequest::Folder { dir }, frame);
             }
             Cmd::Recent => self.open_pick(PickKind::Recent),
-            Cmd::ReopenClosed => {
-                while let Some(p) = self.closed.pop() {
-                    if self.ws.find_path(&p).is_none() && p.is_file() {
-                        self.open_path(p, None);
-                        break;
-                    }
-                }
-            }
+            Cmd::ReopenClosed => self.reopen_closed(),
             Cmd::Save => {
                 if let Some(id) = self.ws.active_id() {
                     self.save_doc(id, frame);
@@ -245,15 +238,7 @@ impl App {
                 }
             }
             PickAction::Eol(e) => self.convert_eol(e),
-            PickAction::Open(p) => {
-                if p.exists() {
-                    self.open_target(p, None);
-                } else {
-                    let name = p.to_string_lossy();
-                    self.toasts.error(fill(self.lang.t(T::FileMissing), &[&name]));
-                    self.state.recent.retain(|r| *r != name);
-                }
-            }
+            PickAction::Open(p) => self.open_with(p, None, IfMissing::Forget),
         }
     }
 
@@ -399,7 +384,7 @@ impl App {
                 let text = match e {
                     Some(OpError::Json(m)) => fill(self.t(T::InvalidJson), &[&m]),
                     Some(OpError::NoComment) => self.t(T::NoLineComment).to_owned(),
-                    None => fill(self.t(T::OperationFailed), &[crate::jobs::PANIC]),
+                    None => fill(self.t(T::OperationFailed), &[self.t(T::InternalError)]),
                 };
                 self.toasts.error(text);
                 return;
@@ -413,7 +398,7 @@ impl App {
             return;
         }
         if let (Some(e), Some((_, d))) = (eol, self.ws.active_mut()) {
-            d.format.eol = e;
+            d.set_eol(e, key.revision);
         }
         self.focus_editor = true;
     }

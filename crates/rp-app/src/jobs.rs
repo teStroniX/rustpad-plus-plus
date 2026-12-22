@@ -1,11 +1,12 @@
 //! Arka plan işleri ve arayüze dönen iletiler.
 use crate::documents::{DocId, DocKey};
-use crate::files::SaveOutcome;
+use crate::files::{Opened, SaveOutcome};
 use crate::folder_search::FolderMsg;
+use crate::i18n::{Lang, T};
 use crate::search::SearchMsg;
 use crate::sidebar::DirMsg;
 use rp_ops::{Change, OpError};
-use rp_text::{Eol, FileStamp, LoadedFile};
+use rp_text::{Eol, FileError, FileStamp};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -14,12 +15,12 @@ pub enum Msg {
     Loaded {
         doc: DocId,
         generation: u32,
-        result: Result<(LoadedFile, Option<PathBuf>), String>,
+        result: Result<Opened, Fault>,
     },
     /// Oturumdan geri yüklenen kaydedilmemiş içerik.
     Restored {
         doc: DocId,
-        result: Result<Vec<u8>, String>,
+        result: Result<Vec<u8>, Fault>,
     },
     Saved {
         doc: DocId,
@@ -38,7 +39,7 @@ pub enum Msg {
     Search(SearchMsg),
     Folder(FolderMsg),
     Dir(DirMsg),
-    Backup(Result<(), String>),
+    Backup(Result<(), Fault>),
 }
 
 pub enum DialogResult {
@@ -78,4 +79,21 @@ impl Jobs {
     }
 }
 
-pub const PANIC: &str = "internal error";
+/// Arka plan hatası; metni gösterilirken arayüz dilinde üretilir.
+#[derive(Debug)]
+pub enum Fault {
+    /// İş çöktü.
+    Panic,
+    File(FileError),
+    Io(std::io::Error),
+}
+
+impl Fault {
+    pub fn text(&self, lang: Lang) -> String {
+        match self {
+            Self::Panic => lang.t(T::InternalError).to_owned(),
+            Self::File(e) => e.to_string(),
+            Self::Io(e) => e.to_string(),
+        }
+    }
+}

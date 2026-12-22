@@ -1,5 +1,6 @@
 //! Kabuğun uçtan uca testleri: gerçek `App`, penceresiz egui.
 mod files;
+mod regress;
 mod shell;
 
 use crate::app::{App, Config};

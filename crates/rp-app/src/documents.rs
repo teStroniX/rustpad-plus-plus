@@ -52,6 +52,26 @@ pub struct BackupRef {
     pub revision: u64,
 }
 
+/// Açılacak yolda dosya yoksa ne yapılacağı.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum IfMissing {
+    #[default]
+    Error,
+    /// Yol adıyla yeni belge (komut satırı, sürükle bırak).
+    Create,
+    /// Son dosyalardan silinir.
+    Forget,
+    /// Kapatılmış dosyayı yeniden açma: sıradaki denenir.
+    Skip,
+}
+
+/// Metni değiştiren bir satır sonu dönüşümü; geri alma ve yineleme bu sürümler arasında geçer.
+#[derive(Clone, Copy, Debug)]
+struct EolStep {
+    before: (u64, Eol),
+    after: (u64, Eol),
+}
+
 pub struct Document {
     pub id: DocId,
     pub generation: u32,
@@ -79,6 +99,8 @@ pub struct Document {
     pub close_after_save: bool,
     pub alert: Option<DiskAlert>,
     pub backup: Option<BackupRef>,
+    pub if_missing: IfMissing,
+    eol_steps: Vec<EolStep>,
 }
 
 impl Document {
@@ -103,6 +125,8 @@ impl Document {
             close_after_save: false,
             alert: None,
             backup: None,
+            if_missing: IfMissing::Error,
+            eol_steps: vec![],
         }
     }
     pub fn key(&self) -> DocKey {
@@ -133,6 +157,7 @@ impl Document {
         self.format = file.format;
         self.saved_format = file.format;
         self.stamp = Some(file.stamp);
+        self.eol_steps.clear();
         self.generation += 1;
         self.loading = false;
         self.opened = true;
@@ -147,6 +172,35 @@ impl Document {
             rp_syntax::detect(self.path.as_deref(), &first_line(&self.buffer.snapshot()))
         };
         self.hl = Highlighter::new(lang);
+    }
+    /// Satır sonu biçimini seçer; `before` dönüşümden önceki sürümdür.
+    pub fn set_eol(&mut self, eol: Eol, before: u64) {
+        let now = self.buffer.snapshot().revision();
+        if now != before {
+            self.eol_steps.push(EolStep {
+                before: (before, self.format.eol),
+                after: (now, eol),
+            });
+        }
+        self.format.eol = eol;
+    }
+    /// Geri alma/yineleme bir dönüşümün üzerinden geçtiyse biçim de metne uyar. CR bellekte LF
+    /// tutulduğu için içerikten anlaşılamaz.
+    pub fn follow_eol(&mut self, before: u64) {
+        let now = self.buffer.snapshot().revision();
+        for s in &mut self.eol_steps {
+            let (left, reached) = if (s.before.0, s.after.0) == (before, now) {
+                (&mut s.before, &s.after)
+            } else if (s.after.0, s.before.0) == (before, now) {
+                (&mut s.after, &s.before)
+            } else {
+                continue;
+            };
+            // Metni değiştirmeyen LF <-> CR seçimi bu arada yapılmış olabilir.
+            left.1 = self.format.eol;
+            self.format.eol = reached.1;
+            return;
+        }
     }
     pub fn set_language(&mut self, lang: Language) {
         self.language_manual = true;
@@ -192,10 +246,15 @@ impl Document {
         let again = self.save_again.take()?;
         (self.is_dirty() || self.path.as_ref() != Some(&again)).then_some(again)
     }
-    pub fn fail_save(&mut self) {
-        self.saving = None;
-        self.save_again = None;
-        self.close_after_save = false;
+    /// Kayıt başarısız. Bu sırada başka yola kaydetme istenmişse o yolu döndürür; o kayıt
+    /// başarısız olandan bağımsızdır.
+    pub fn fail_save(&mut self) -> Option<PathBuf> {
+        let failed = self.saving.take().map(|t| t.path);
+        let again = self.save_again.take().filter(|p| Some(p) != failed.as_ref());
+        if again.is_none() {
+            self.close_after_save = false;
+        }
+        again
     }
 }
 

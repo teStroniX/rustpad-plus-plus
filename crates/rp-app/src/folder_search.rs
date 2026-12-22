@@ -1,5 +1,6 @@
 //! Klasörde arama: sonuçlar bulundukça akar.
-use crate::jobs::{Jobs, Msg};
+use crate::i18n::Lang;
+use crate::jobs::{Fault, Jobs, Msg};
 use rp_search::{Cancel, FolderHit, FolderQuery, Query};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -13,7 +14,21 @@ pub struct FolderMsg {
     pub id: u64,
     pub hits: Vec<FolderHit>,
     /// Bittiyse hata metni ya da `None`.
-    pub done: Option<Option<String>>,
+    pub done: Option<Option<FolderError>>,
+}
+
+pub enum FolderError {
+    Search(rp_search::SearchError),
+    Fault(Fault),
+}
+
+impl FolderError {
+    pub fn text(&self, lang: Lang) -> String {
+        match self {
+            Self::Search(e) => e.to_string(),
+            Self::Fault(f) => f.text(lang),
+        }
+    }
 }
 
 pub struct Group {
@@ -38,7 +53,7 @@ pub struct FolderSearch {
     pub running: bool,
     pub searched: bool,
     pub truncated: bool,
-    pub error: Option<String>,
+    pub error: Option<FolderError>,
     pub groups: Vec<Group>,
     pub total: usize,
     pub rows: Vec<Row>,
@@ -98,8 +113,8 @@ impl FolderSearch {
                 let error = match std::fs::read_dir(&q.root) {
                     Ok(_) => rp_search::search_folder(&q, &cancel, &sink)
                         .err()
-                        .map(|rp_search::SearchError::BadPattern(e)| e),
-                    Err(e) => Some(e.to_string()),
+                        .map(FolderError::Search),
+                    Err(e) => Some(FolderError::Fault(Fault::Io(e))),
                 };
                 Msg::Folder(FolderMsg {
                     id,
@@ -111,7 +126,7 @@ impl FolderSearch {
                 Msg::Folder(FolderMsg {
                     id,
                     hits: vec![],
-                    done: Some(Some(crate::jobs::PANIC.into())),
+                    done: Some(Some(FolderError::Fault(Fault::Panic))),
                 })
             },
         );
