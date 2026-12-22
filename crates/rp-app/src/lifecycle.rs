@@ -407,6 +407,9 @@ impl App {
             }
             return;
         }
+        if !matches!(outcome, SaveOutcome::Saved(_)) {
+            self.run_after_save = self.run_after_save.filter(|r| *r != id);
+        }
         match outcome {
             SaveOutcome::Saved(stamp) => {
                 let again = d.finish_save(stamp);
@@ -419,10 +422,13 @@ impl App {
                         Expect::Anything
                     };
                     files::save(&self.jobs, d, p, expect);
-                } else if close {
+                } else {
                     d.close_after_save = false;
+                    self.run_saved(id);
                     // Kayıt sürerken yazıldıysa yeniden sorulur.
-                    self.close_doc(id);
+                    if close {
+                        self.close_doc(id);
+                    }
                 }
             }
             SaveOutcome::Conflict => {

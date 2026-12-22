@@ -21,6 +21,7 @@ mod lifecycle;
 mod pick;
 mod prompts;
 mod relocate;
+mod run;
 mod search;
 mod session;
 mod settings;

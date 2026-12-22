@@ -49,6 +49,8 @@ pub enum Cmd {
     PrevTab,
     FullScreen,
     PickLanguage,
+    /// Açık dosyayı diline göre çalıştırır.
+    Run,
     Compare,
     NextDiff,
     PrevDiff,
@@ -417,7 +419,8 @@ pub static COMMANDS: &[Def] = &[
     def(M, Cmd::Op(Op::Format), T::Format, &[]).ed().sep(),
     def(M, Cmd::Op(Op::Minify), T::Minify, &[]).ed(),
     //
-    def(X, Cmd::Compare, T::Compare, &[ctrl(Key::F7)]),
+    def(X, Cmd::Run, T::Run, &[key(Key::F5)]),
+    def(X, Cmd::Compare, T::Compare, &[ctrl(Key::F7)]).sep(),
     def(X, Cmd::NextDiff, T::NextDiff, &[key(Key::F7)]),
     def(X, Cmd::PrevDiff, T::PrevDiff, &[shift(key(Key::F7))]),
     def(X, COPY_RIGHT, T::CopyDiffRight, &[key(Key::F9)]).sep(),
@@ -571,6 +574,7 @@ mod tests {
             (Cmd::Edit(C::NextBookmark), "F2"),
             (Cmd::Edit(C::MatchingBracket), "Ctrl+B"),
             (Cmd::Palette, "Ctrl+Shift+P"),
+            (Cmd::Run, "F5"),
         ] {
             assert_eq!(find(cmd).unwrap().shortcut_text(), text);
         }

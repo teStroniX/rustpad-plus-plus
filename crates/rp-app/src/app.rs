@@ -60,6 +60,9 @@ impl Places {
     }
 }
 
+/// Programı başlatan işlev; testler gerçek pencere açmasın diye değiştirilebilir.
+pub type Launcher = Box<dyn FnMut(&crate::run::Plan, &str, &str) -> std::io::Result<()>>;
+
 pub struct App {
     pub ws: Workspace,
     pub settings: Settings,
@@ -87,6 +90,9 @@ pub struct App {
     /// Sırayla kapatılacak ve kaydedilecek belgeler.
     pub close_queue: VecDeque<DocId>,
     pub save_queue: VecDeque<DocId>,
+    /// Kaydı bitince çalıştırılacak belge.
+    pub run_after_save: Option<DocId>,
+    pub launcher: Launcher,
     pub closed: Vec<PathBuf>,
     watcher: Watcher,
     was_focused: bool,
@@ -158,6 +164,8 @@ impl App {
             quit: Quit::No,
             close_queue: VecDeque::new(),
             save_queue: VecDeque::new(),
+            run_after_save: None,
+            launcher: Box::new(crate::run::launch),
             closed: vec![],
             was_focused: true,
             queue: vec![],

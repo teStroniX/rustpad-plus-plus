@@ -30,6 +30,7 @@ pub enum Tool {
     Minimap,
     Split,
     Compare,
+    Run,
 }
 
 /// Çizgi kalınlığı (piksel) ve bir konumu o kalınlıktaki çizginin bulaşmadan oturacağı yere
@@ -90,6 +91,7 @@ pub fn paint(ui: &Ui, tool: Tool, center: Pos2, size: f32, color: Color32) {
         line(&[(10.0, 10.0), (14.0, 14.0)]);
     };
     match tool {
+        Tool::Run => line(&[(4.5, 2.5), (13.0, 8.0), (4.5, 13.5), (4.5, 2.5)]),
         Tool::NewFile => {
             page();
             line(&[(8.0, 6.5), (8.0, 11.5)]);

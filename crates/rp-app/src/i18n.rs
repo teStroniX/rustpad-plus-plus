@@ -142,6 +142,11 @@ strings! {
     Zoom: "%{0}", "{0}%";
     Split: "Bölünmüş görünüm", "Split view";
     MoveToOtherView: "Diğer bölmeye taşı", "Move to other view";
+    Run: "Dosyayı çalıştır", "Run file";
+    RunLanguage: "{0} dosyaları çalıştırılamaz. Dil yanlışsa Biçim menüsünden seçin.", "{0} files cannot be run. If the language is wrong, choose it in the Format menu.";
+    RunMissing: "{0} için gereken program bulunamadı ({1}). Kurulu ve PATH içinde olmalı.", "No program found to run {0} ({1}). It must be installed and on PATH.";
+    RunDone: "Program bitti. Çıkış kodu:", "Program finished. Exit code:";
+    RunClose: "Kapatmak için bir tuşa basın.", "Press any key to close.";
     Compare: "Karşılaştır…", "Compare…";
     NextDiff: "Sonraki fark", "Next difference";
     PrevDiff: "Önceki fark", "Previous difference";

@@ -7,6 +7,7 @@ use crate::i18n::{Lang, T, fill};
 use crate::jobs::Msg;
 use crate::pick::{Item, Pick, PickAction, PickKind};
 use crate::prompts::Prompt;
+use crate::run::{self, Refused};
 use crate::settings::ThemePref;
 use crate::theme;
 use eframe::Frame;
@@ -134,6 +135,7 @@ impl App {
                 let on = ctx.input(|i| i.viewport().fullscreen).unwrap_or(false);
                 ctx.send_viewport_cmd(ViewportCommand::Fullscreen(!on));
             }
+            Cmd::Run => self.run_file(frame),
             Cmd::Compare => self.toggle_compare(frame),
             Cmd::NextDiff | Cmd::PrevDiff => self.go_to_diff(cmd == Cmd::NextDiff),
             Cmd::CopyDiff { right, all } => self.copy_diff(right, all),
@@ -150,6 +152,64 @@ impl App {
             Cmd::Theme => self.open_theme_pick(),
             Cmd::Settings => self.settings_open = true,
             Cmd::About => self.about_open = true,
+        }
+    }
+
+    /// Değişiklik varsa önce kaydeder; hiç kaydedilmemiş belge geçici dosyadan çalışır.
+    fn run_file(&mut self, frame: &Frame) {
+        let Some(d) = self.ws.active_doc().filter(|d| !d.loading) else {
+            return;
+        };
+        let (id, language) = (d.id, d.hl.language().name);
+        let Some(ext) = run::extension(language) else {
+            let plain = language == rp_syntax::PLAIN_TEXT.name;
+            let name = if plain { self.t(T::PlainText) } else { language };
+            self.toasts.error(fill(self.t(T::RunLanguage), &[name]));
+            return;
+        };
+        let Some(path) = d.path.clone() else {
+            let s = d.buffer.snapshot();
+            let text = s.read(0..s.len());
+            match run::write_temp(&self.data_dir.join("run"), &self.doc_name(d), ext, &text) {
+                Ok(path) => self.launch(language, &path),
+                Err(e) => self.toasts.error(e.to_string()),
+            }
+            return;
+        };
+        if d.is_dirty() || d.saving.is_some() {
+            self.save_doc(id, frame);
+            // Kayıt başlamadıysa kullanıcıya soru sorulmuştur; çalıştırma ona bağlanmaz.
+            let saving = self.ws.docs.get(&id).is_some_and(|d| d.saving.is_some());
+            self.run_after_save = saving.then_some(id);
+        } else {
+            self.launch(language, &path);
+        }
+    }
+
+    /// Dosya kaydedildi; bunu bekleyen çalıştırma varsa yapılır.
+    pub fn run_saved(&mut self, id: DocId) {
+        if self.run_after_save != Some(id) {
+            return;
+        }
+        self.run_after_save = None;
+        let doc = self.ws.docs.get(&id);
+        if let Some((language, path)) = doc.and_then(|d| Some((d.hl.language().name, d.path.clone()?))) {
+            self.launch(language, &path);
+        }
+    }
+
+    fn launch(&mut self, language: &str, file: &std::path::Path) {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let temp = self.data_dir.join("run");
+        let result = match run::plan(language, file, &temp, &path) {
+            Ok(p) => std::fs::create_dir_all(&temp)
+                .and_then(|()| (self.launcher)(&p, self.lang.t(T::RunDone), self.lang.t(T::RunClose)))
+                .map_err(|e| e.to_string()),
+            Err(Refused::Missing(names)) => Err(fill(self.t(T::RunMissing), &[language, &names])),
+            Err(Refused::Language) => Err(fill(self.t(T::RunLanguage), &[language])),
+        };
+        if let Err(text) = result {
+            self.toasts.error(text);
         }
     }
 
@@ -179,6 +239,7 @@ impl App {
             Cmd::Edit(Command::Undo) => d.buffer.can_undo() && !d.loading,
             Cmd::Edit(Command::Redo) => d.buffer.can_redo() && !d.loading,
             Cmd::Paste
+            | Cmd::Run
             | Cmd::Op(_)
             | Cmd::Eol(_)
             | Cmd::Edit(Command::Cut | Command::Indent | Command::Outdent) => !d.loading,

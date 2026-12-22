@@ -51,6 +51,7 @@ const GROUPS: &[&[(Cmd, Tool)]] = &[
         (Cmd::Minimap, Tool::Minimap),
     ],
     &[(Cmd::Split, Tool::Split), (Cmd::Compare, Tool::Compare)],
+    &[(Cmd::Run, Tool::Run)],
 ];
 
 /// Düğmelerin soldan uzaklıkları; sığmayanlar listede yoktur.

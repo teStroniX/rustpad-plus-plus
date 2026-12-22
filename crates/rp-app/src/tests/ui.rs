@@ -647,3 +647,49 @@ fn lists_grow_back_after_being_short() {
     let small = open(&mut e, Cmd::PickLanguage);
     assert!((150.0..=300.0 - 48.0).contains(&small), "{small}");
 }
+
+#[test]
+fn run_saves_first_and_explains_refusals() {
+    use std::sync::{Arc, Mutex};
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("a.bat");
+    std::fs::write(&file, "echo 1").unwrap();
+    let data = dir.path().join("data");
+    let mut e = start(&data, &[&file]);
+    let runs = Arc::new(Mutex::new(vec![]));
+    let log = runs.clone();
+    e.app().launcher = Box::new(move |p, _, _| {
+        log.lock().unwrap().push(format!("{p:?}"));
+        Ok(())
+    });
+    e.type_text("@");
+    e.keys(Modifiers::NONE, Key::F5);
+    e.until("çalıştırma", |_| !runs.lock().unwrap().is_empty());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "@echo 1");
+    assert!(!e.dirty());
+    assert!(runs.lock().unwrap()[0].contains("a.bat"));
+    // Dosya diskte değişmişse önce sorulur, eski içerik çalıştırılmaz.
+    e.type_text("x");
+    std::fs::write(&file, "echo another version").unwrap();
+    e.keys(Modifiers::NONE, Key::F5);
+    e.until("soru", |a| !a.prompts.is_empty());
+    assert_eq!(e.app().run_after_save, None);
+    assert_eq!(runs.lock().unwrap().len(), 1);
+    e.app().prompts.clear();
+    // Kaydedilmemiş belge: düz metin açıklanır, dili seçilince geçici dosyadan çalışır.
+    e.app().queue.push(Cmd::New);
+    e.h.run_steps(3);
+    e.type_text("echo 2");
+    e.keys(Modifiers::NONE, Key::F5);
+    assert!(e.app().toasts.0.last().unwrap().text.contains("cannot be run"));
+    let batch = rp_syntax::languages().iter().find(|l| l.name == "Batch").unwrap();
+    e.app().ws.active_mut().unwrap().1.set_language(*batch);
+    e.keys(Modifiers::NONE, Key::F5);
+    assert_eq!(runs.lock().unwrap().len(), 2);
+    let temp = std::fs::read_dir(data.join("run"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap();
+    assert_eq!(std::fs::read_to_string(temp.path()).unwrap(), "echo 2");
+}
