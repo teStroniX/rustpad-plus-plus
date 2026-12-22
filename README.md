@@ -53,6 +53,7 @@ Ayarlar ve yedekler `%APPDATA%\Rustpad++` altındadır. Başka bir konum için `
 - UTF-8 olmayan 64 MB üstü dosyalar açılırken önce dönüştürülür; bu adım iptal edilemez.
 - 16 KB'tan uzun satırlar renklendirilmez. 64 MB üstü dosyalarda uzun blok yorumların rengi hatalı olabilir.
 - Açık bir büyük dosyanın diski veya ağ paylaşımı koparsa uygulama çökebilir.
+- Çok büyük bir belge sıralandıktan sonra yer imleri yerlerine kısa bir gecikmeyle (100 MB için yaklaşık 1 sn) gelir.
 - Eklenti, makro, dosya karşılaştırma, yazdırma ve sağdan sola yazım yoktur.
 
 ## Yapı

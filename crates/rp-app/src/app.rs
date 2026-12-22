@@ -12,6 +12,7 @@ use crate::jobs::{Jobs, Msg};
 use crate::lifecycle::{Backup, Quit};
 use crate::pick::Pick;
 use crate::prompts::{Answer, Prompt};
+use crate::relocate::{Item, Relocations, Step, Target};
 use crate::search::{Find, SearchMsg};
 use crate::session::Session;
 use crate::settings::{self, MachineState, Problem, Settings, ThemePref};
@@ -97,6 +98,9 @@ pub struct App {
     /// Bu karede bir editör odaktaydı.
     pub editor_focused: Option<egui::Id>,
     pub op_running: bool,
+    pub relocations: Relocations,
+    /// Bundan büyük blokların satırları arka planda eşlenir.
+    pub remap_inline: usize,
     /// Bu karede işlenen ya da sonraki karelere kalan tuşlar var.
     pub input_busy: bool,
     pub menu: MenuKeys,
@@ -158,6 +162,8 @@ impl App {
             focus_editor: true,
             editor_focused: None,
             op_running: false,
+            relocations: Relocations::default(),
+            remap_inline: 1024 * 1024,
             input_busy: false,
             menu: MenuKeys::default(),
             scroll_to_tab: true,
@@ -224,6 +230,7 @@ impl App {
             self.ws.rebase_others(pane, before.id, step);
             self.find.on_edit(before, step);
         }
+        self.extend_relocations(pane, before, &steps);
         if !steps.is_empty() {
             self.backup.touch();
         }
@@ -259,30 +266,69 @@ impl App {
         };
         let after = doc.buffer.snapshot();
         let m = Remap::new(step, &old.text, &after, known);
-        if !old.positions().into_iter().any(|p| m.is_inside(p)) {
+        let positions = old.positions();
+        if !positions.iter().any(|&p| m.is_inside(p)) {
             return;
         }
+        let id = old.key.id;
+        let inline = m.cost(&positions) <= self.remap_inline;
+        let now = |p: usize| inline || !m.is_inside(p);
+        let mut later = vec![];
         for (pane, marks, selections) in &old.views {
+            let moving = *pane == self.ws.focused || self.relocations.has_carets(id, *pane);
             let tabs = &mut self.ws.panes[*pane].tabs;
-            for t in tabs.iter_mut().filter(|t| t.doc == old.key.id) {
+            for t in tabs.iter_mut().filter(|t| t.doc == id) {
+                let (near, far): (Vec<usize>, Vec<usize>) = marks.iter().partition(|p| now(**p));
                 t.view
-                    .set_bookmarks(marks.iter().map(|&p| m.map(p, true)).collect());
+                    .set_bookmarks(near.into_iter().map(|p| m.map(p, true)).collect());
+                if !far.is_empty() {
+                    later.push(Item {
+                        target: Target::Marks { pane: *pane },
+                        places: far.into_iter().map(|p| (p, true)).collect(),
+                    });
+                }
                 // Düzenlemeyi yapan görünümün imleci zaten doğru yerdedir.
-                if *pane != self.ws.focused {
-                    // Seçim, kenarına eklenen metni içine almaz.
-                    let sel = |s: &Selection| Selection {
-                        anchor: m.map(s.anchor, s.anchor < s.head),
-                        head: m.map(s.head, s.head < s.anchor),
+                if moving {
+                    continue;
+                }
+                // Seçim, kenarına eklenen metni içine almaz.
+                let ends = |s: &Selection| [(s.anchor, s.anchor < s.head), (s.head, s.head < s.anchor)];
+                let places: Vec<_> = selections.iter().flat_map(ends).collect();
+                if places.iter().all(|p| now(p.0)) {
+                    let to = |p: &[(usize, bool); 2]| Selection {
+                        anchor: m.map(p[0].0, p[0].1),
+                        head: m.map(p[1].0, p[1].1),
                     };
-                    t.view.set_selections(selections.iter().map(sel).collect());
+                    t.view
+                        .set_selections(places.as_chunks::<2>().0.iter().map(to).collect());
+                } else {
+                    let shown = t.view.selections().to_vec();
+                    later.push(Item {
+                        target: Target::Carets { pane: *pane, shown },
+                        places,
+                    });
                 }
             }
         }
-        if let Some(b) = &old.bounds {
-            self.find.bounds = Some({
+        if let Some(b) = old.bounds.as_ref().filter(|_| !self.relocations.has_bounds(id)) {
+            if now(b.start) && now(b.end) {
                 let start = m.map(b.start, true);
-                start..m.map(b.end, false).max(start)
-            });
+                self.find.bounds = Some(start..m.map(b.end, false).max(start));
+            } else if let Some(shown) = self.find.bounds_for(old.key) {
+                later.push(Item {
+                    target: Target::Bounds { shown },
+                    places: vec![(b.start, true), (b.end, false)],
+                });
+            }
+        }
+        if !later.is_empty() {
+            let step = Step::Mapped {
+                spans: step.to_vec(),
+                before: old.text.clone(),
+                after: after.clone(),
+                known: known.to_vec(),
+            };
+            self.relocate(old.key, later, step, after);
         }
     }
 
@@ -337,6 +383,7 @@ impl App {
     }
 
     fn pump(&mut self, ctx: &Context, frame: &Frame) {
+        self.check_relocations();
         while let Ok(msg) = self.rx.try_recv() {
             match msg {
                 Msg::Open(r) => self.on_request(r, ctx),
@@ -377,6 +424,7 @@ impl App {
                 self.op_running = false;
                 self.on_op(key, result, eol);
             }
+            Msg::Relocated { id, result } => self.on_relocated(id, result),
             Msg::Search(m) => self.on_search(m),
             Msg::Folder(m) => self.folder.on_msg(m),
             Msg::Dir(m) => self.tree.on_msg(m),

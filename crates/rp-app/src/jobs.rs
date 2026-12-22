@@ -36,6 +36,11 @@ pub enum Msg {
         /// Satır sonu dönüşümüyse yeni biçim.
         eol: Option<Eol>,
     },
+    /// Taşınan konumlar ve geçilen adım sayısı; `None` ise iş çöktü.
+    Relocated {
+        id: u64,
+        result: Option<(usize, Vec<Option<Vec<crate::relocate::Place>>>)>,
+    },
     Search(SearchMsg),
     Folder(FolderMsg),
     Dir(DirMsg),

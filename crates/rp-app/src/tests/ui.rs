@@ -169,6 +169,7 @@ fn marked(e: &mut Env, line: usize) -> usize {
 
 /// Yer imlerinin ve diğer bölmedeki imlecin satırları.
 fn lines(e: &mut Env) -> Vec<usize> {
+    e.until("taşıma", |a| a.relocations.is_empty());
     let a = e.app();
     let s = a.ws.active_doc().unwrap().buffer.snapshot();
     let views = a.ws.panes.iter().map(|p| &p.tabs[0].view);
@@ -185,9 +186,17 @@ fn lines(e: &mut Env) -> Vec<usize> {
 
 #[test]
 fn huge_replace_keeps_count_caret_and_bookmarks() {
+    // Satırlar arayüzde ve arka planda eşlenir.
+    for inline in [usize::MAX, 0] {
+        huge_replace_keeps_count_caret_and_bookmarks_with(inline);
+    }
+}
+
+fn huge_replace_keeps_count_caret_and_bookmarks_with(inline: usize) {
     const N: usize = 25_000;
     let d = dir(&"xx foo\nara\n".repeat(N));
     let mut e = start(&d.data, &[&d.file]);
+    e.app().remap_inline = inline;
     // (değiştirme, satır başına eklenen satır sayısı)
     for (with, extra) in [("ba", 0), (r"b\na", 1)] {
         let line = N + 1;
@@ -223,8 +232,16 @@ fn huge_replace_keeps_count_caret_and_bookmarks() {
 
 #[test]
 fn huge_operations_keep_bookmarks() {
+    // Satırlar arayüzde ve arka planda eşlenir.
+    for inline in [usize::MAX, 0] {
+        huge_operations_keep_bookmarks_with(inline);
+    }
+}
+
+fn huge_operations_keep_bookmarks_with(inline: usize) {
     let d = dir(&"\tab  \r\n".repeat(25_000));
     let mut e = start(&d.data, &[&d.file]);
+    e.app().remap_inline = inline;
     marked(&mut e, 12_345);
     let ctx = e.h.ctx.clone();
     let frame = eframe::Frame::_new_kittest();

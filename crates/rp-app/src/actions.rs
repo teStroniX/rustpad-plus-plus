@@ -275,6 +275,9 @@ impl App {
         if !changed && edits_text && !ready {
             self.edit_error(&EditError::NotReady);
         }
+        if c == Command::ClearBookmarks {
+            self.relocations.forget_marks(key.id, pane);
+        }
         let steps = self.after_edit(pane, key);
         if let (Some(p), [step]) = (places, steps.as_slice()) {
             let known = self.ws.docs.get(&key.id).map(|d| d.moves_from(key.revision));

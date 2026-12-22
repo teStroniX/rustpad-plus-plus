@@ -94,8 +94,15 @@ fn line_at(e: &mut Env, p: usize) -> String {
 /// `line` satırındaki yer imi ile diğer bölmedeki imlecin (satırda 2. sütun) işlemden, geri almadan
 /// ve yinelemeden sonraki satır içerikleri ve sütunları.
 fn track(content: &str, op: Op, line: usize) -> Vec<(String, String, usize)> {
+    let direct = track_with(content, op, line, usize::MAX);
+    assert_eq!(track_with(content, op, line, 0), direct, "arka plan {op:?}");
+    direct
+}
+
+fn track_with(content: &str, op: Op, line: usize, inline: usize) -> Vec<(String, String, usize)> {
     let d = dir(content);
     let mut e = start(&d.data, &[&d.file]);
+    e.app().remap_inline = inline;
     e.app().queue.push(Cmd::Split);
     e.h.run_steps(3);
     let s = e.app().ws.active_doc().unwrap().buffer.snapshot();
@@ -121,7 +128,7 @@ fn track(content: &str, op: Op, line: usize) -> Vec<(String, String, usize)> {
         Cmd::Edit(rp_editor::Command::Redo),
     ] {
         e.app().run(cmd, &ctx, &frame);
-        e.until("işlem", |a| !a.op_running);
+        e.until("işlem", |a| !a.op_running && a.relocations.is_empty());
         let view = &e.app().ws.panes[0].tabs[0].view;
         let (mark, caret) = (view.bookmarks()[0], view.primary().head);
         let s = e.app().ws.active_doc().unwrap().buffer.snapshot();
@@ -260,4 +267,156 @@ fn f5_text_after_a_shortcut_survives_close() {
     e.until("çıkış", |a| a.quit == Quit::Done);
     drop(e);
     assert_eq!(start(&d.data, &[]).text(), "son");
+}
+
+/// Sıralanan belgede yer imi ve diğer bölmenin imleci "s0700" satırında, taşıma sürüyor.
+fn sorting(d: &Dir) -> Env {
+    let mut e = start(&d.data, &[&d.file]);
+    e.app().remap_inline = 0;
+    e.app().queue.push(Cmd::Split);
+    e.h.run_steps(3);
+    let s = e.app().ws.active_doc().unwrap().buffer.snapshot();
+    let at = s.line_start(300).unwrap();
+    let view = &mut e.app().ws.panes[0].tabs[0].view;
+    view.set_bookmarks(vec![at]);
+    view.set_selections(vec![Selection::caret(at + 2)]);
+    run(&mut e, Cmd::Op(Op::ReverseLines));
+    assert!(!e.app().relocations.is_empty());
+    assert!(e.app().ws.panes[0].tabs[0].view.bookmarks().is_empty());
+    e
+}
+
+fn run(e: &mut Env, cmd: Cmd) {
+    let ctx = e.h.ctx.clone();
+    e.app().run(cmd, &ctx, &eframe::Frame::_new_kittest());
+}
+
+fn reversible() -> Dir {
+    // 0. satır "s1000", 300. satır "s0700".
+    dir(&(1..=1000).rev().map(|i| format!("s{i:04}\n")).collect::<String>())
+}
+
+/// Taşıma bitince yer imlerinin ve diğer bölmedeki imlecin satırları.
+fn landed(e: &mut Env) -> (Vec<String>, String) {
+    e.until("taşıma", |a| a.relocations.is_empty());
+    let view = &e.app().ws.panes[0].tabs[0].view;
+    let (marks, caret) = (view.bookmarks().to_vec(), view.primary().head);
+    (
+        marks.into_iter().map(|p| line_at(e, p)).collect(),
+        line_at(e, caret),
+    )
+}
+
+#[test]
+fn edits_during_relocation_are_followed() {
+    let d = reversible();
+    let here = || (vec!["s0700".to_owned()], "s0700".to_owned());
+    // Belgenin başına yazmak konumları kaydırır.
+    let mut e = sorting(&d);
+    e.app()
+        .ws
+        .active_mut()
+        .unwrap()
+        .0
+        .view
+        .set_selections(vec![Selection::caret(0)]);
+    e.app().paste_text("yeni\nsatırlar\n");
+    assert!(!e.app().relocations.is_empty());
+    assert_eq!(landed(&mut e), here());
+    drop(e);
+    // İş sürerken geri alma ve yineleme.
+    let mut e = sorting(&d);
+    run(&mut e, Cmd::Edit(rp_editor::Command::Undo));
+    assert_eq!(landed(&mut e), here());
+    drop(e);
+    let mut e = sorting(&d);
+    run(&mut e, Cmd::Edit(rp_editor::Command::Undo));
+    run(&mut e, Cmd::Edit(rp_editor::Command::Redo));
+    assert_eq!(landed(&mut e), here());
+}
+
+#[test]
+fn relocation_respects_the_user() {
+    let d = reversible();
+    // Diğer bölmede imleci taşıyan ve yer imi koyan kullanıcının seçimi kalır.
+    let mut e = sorting(&d);
+    let s = e.app().ws.active_doc().unwrap().buffer.snapshot();
+    let at = s.line_start(9).unwrap();
+    let view = &mut e.app().ws.panes[0].tabs[0].view;
+    view.set_selections(vec![Selection::caret(at)]);
+    view.set_bookmarks(vec![at]);
+    assert_eq!(
+        landed(&mut e),
+        (vec!["s0010".into(), "s0700".into()], "s0010".into())
+    );
+    drop(e);
+    // Silinen yer imleri geri gelmez.
+    let mut e = sorting(&d);
+    e.app().ws.focused = 0;
+    run(&mut e, Cmd::Edit(rp_editor::Command::ClearBookmarks));
+    assert_eq!(landed(&mut e).0, Vec::<String>::new());
+}
+
+#[test]
+fn closing_waits_for_relocation() {
+    let d = reversible();
+    let mut e = sorting(&d);
+    assert!(!e.app().is_settled());
+    landed(&mut e);
+    assert!(e.app().is_settled());
+    drop(e);
+    let mut e = sorting(&d);
+    e.request_close();
+    e.until("çıkış", |a| a.quit == Quit::Done);
+    drop(e);
+    let mut e = start(&d.data, &[]);
+    e.until("geri yükleme", |a| a.ws.docs.values().all(|d| !d.loading));
+    e.h.run_steps(3);
+    assert_eq!(landed(&mut e).0, ["s0700"]);
+}
+
+/// Yaklaşık 110 MB'ta sıralamanın arayüzü tuttuğu süreler: `--release -- --ignored --nocapture`.
+#[test]
+#[ignore = "ölçüm"]
+fn sort_blocking_time() {
+    let n = 2_000_000usize;
+    let text: String = (0..n)
+        .map(|i| format!("satır {:08} {}\n", i * 7919 % 100_000_007, "x".repeat(38)))
+        .collect();
+    println!("{} MB", text.len() / 1_000_000);
+    for (name, inline) in [("önce", usize::MAX), ("sonra", 1024 * 1024)] {
+        let d = dir(&text);
+        let mut e = start(&d.data, &[&d.file]);
+        e.until("indeks", |a| {
+            a.ws.active_doc().unwrap().buffer.snapshot().index_ready()
+        });
+        e.app().remap_inline = inline;
+        let s = e.app().ws.active_doc().unwrap().buffer.snapshot();
+        let at = s.line_start(n / 2).unwrap();
+        let name_at = line_at(&mut e, at);
+        e.app().ws.active_mut().unwrap().0.view.set_bookmarks(vec![at]);
+        for cmd in [
+            Cmd::Op(Op::SortAscending),
+            Cmd::Edit(rp_editor::Command::Undo),
+            Cmd::Edit(rp_editor::Command::Redo),
+        ] {
+            let all = std::time::Instant::now();
+            let mut worst = std::time::Duration::ZERO;
+            let t = std::time::Instant::now();
+            run(&mut e, cmd);
+            worst = worst.max(t.elapsed());
+            while e.app().op_running || !e.app().relocations.is_empty() {
+                let t = std::time::Instant::now();
+                e.h.step();
+                worst = worst.max(t.elapsed());
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            println!(
+                "{name} {cmd:?}: en uzun kare {worst:?}, toplam {:?}",
+                all.elapsed()
+            );
+            let mark = e.app().ws.active_tab().unwrap().view.bookmarks()[0];
+            assert_eq!(line_at(&mut e, mark), name_at);
+        }
+    }
 }

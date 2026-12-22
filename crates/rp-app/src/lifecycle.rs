@@ -110,13 +110,15 @@ impl App {
         self.pump_backup(ctx);
     }
 
-    fn is_settled(&self) -> bool {
+    pub fn is_settled(&self) -> bool {
         self.prompts.is_empty()
             // Bu karenin tuşları belgeye çizim sırasında işlenir.
             && !self.input_busy
             && !self.dialog_open
             && self.save_queue.is_empty()
             && !self.op_running
+            // Yoldaki yer imleri oturuma yazılmalı.
+            && self.relocations.is_empty()
             // Okunmakta olan yedek henüz kirli sayılmaz; beklenmezse silinebilir.
             && self
                 .ws

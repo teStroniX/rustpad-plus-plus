@@ -82,6 +82,20 @@ impl<'a> Remap<'a> {
     pub fn is_inside(&self, p: usize) -> bool {
         self.edit_before(p).is_some_and(|(e, _)| p < e.range.end)
     }
+    /// Konumların içine düştüğü blokların eski ve yeni boyutları toplamı; `map` bunları eşler.
+    pub fn cost(&self, positions: &[usize]) -> usize {
+        let mut last = usize::MAX;
+        let mut at: Vec<_> = positions
+            .iter()
+            .filter(|p| self.is_inside(**p) && self.known.binary_search_by_key(*p, |k| k.0).is_err())
+            .map(|&p| self.edits.partition_point(|(e, _)| e.range.start < p) - 1)
+            .collect();
+        at.sort_unstable();
+        at.into_iter()
+            .filter(|i| std::mem::replace(&mut last, *i) != *i)
+            .map(|i| self.edits[i].0.range.len() + self.edits[i].0.inserted)
+            .sum()
+    }
     /// `after`: tam konuma eklenen metnin ardına geçilir (yer imi), yoksa önünde kalınır (imleç).
     pub fn map(&self, p: usize, after: bool) -> usize {
         if let Ok(i) = self.known.binary_search_by_key(&p, |k| k.0) {
