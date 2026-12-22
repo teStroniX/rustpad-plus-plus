@@ -4,6 +4,7 @@ use crate::app::App;
 use crate::commands::Cmd;
 use crate::documents::path_key;
 use crate::i18n::T;
+use crate::settings::SidebarView;
 use crate::theme;
 use egui::{ScrollArea, Sense, Ui, pos2, vec2};
 
@@ -12,9 +13,10 @@ const ROW: f32 = 22.0;
 impl App {
     pub(super) fn sidebar_panel(&mut self, ui: &mut Ui) {
         self.sidebar_tabs(ui);
-        if self.settings.sidebar_quick {
-            self.quick_panel(ui);
-            return;
+        match self.settings.sidebar_view {
+            SidebarView::Folder => {}
+            SidebarView::Quick => return self.quick_panel(ui),
+            SidebarView::Tabs => return self.open_panel(ui),
         }
         let p = theme::of(ui);
         let Some(root) = self.tree.root.clone() else {

@@ -42,6 +42,8 @@ pub enum Cmd {
     Toolbar,
     Sidebar,
     QuickAccess,
+    /// Kenar panelinde açık sekmeler.
+    OpenTabs,
     WordWrap,
     Whitespace,
     LineNumbers,
@@ -441,6 +443,7 @@ pub static COMMANDS: &[Def] = &[
     def(V, Cmd::Toolbar, T::Toolbar, &[]).sep(),
     def(V, Cmd::Sidebar, T::Sidebar, &[shift(ctrl(Key::E))]),
     def(V, Cmd::QuickAccess, T::QuickAccess, &[shift(ctrl(Key::K))]),
+    def(V, Cmd::OpenTabs, T::OpenTabs, &[shift(ctrl(Key::B))]),
     def(V, Cmd::WordWrap, T::WordWrap, &[]),
     def(V, Cmd::Whitespace, T::Whitespace, &[]),
     def(V, Cmd::LineNumbers, T::LineNumbers, &[]),

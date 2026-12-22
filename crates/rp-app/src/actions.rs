@@ -8,7 +8,7 @@ use crate::jobs::Msg;
 use crate::pick::{Item, Pick, PickAction, PickKind};
 use crate::prompts::Prompt;
 use crate::run::{self, Refused};
-use crate::settings::ThemePref;
+use crate::settings::{SidebarView, ThemePref};
 use crate::shell::Session;
 use crate::terminal::{self, StartIn, Terminal};
 use crate::theme;
@@ -101,11 +101,8 @@ impl App {
             Cmd::FindInFolder => self.open_folder_search(),
             Cmd::GoToLine => self.goto_input = Some(String::new()),
             Cmd::Palette => self.open_pick(PickKind::Commands),
-            Cmd::QuickAccess => {
-                let s = &mut self.settings;
-                s.sidebar = !(s.sidebar && s.sidebar_quick);
-                s.sidebar_quick = true;
-            }
+            Cmd::QuickAccess => self.toggle_sidebar(SidebarView::Quick),
+            Cmd::OpenTabs => self.toggle_sidebar(SidebarView::Tabs),
             Cmd::AddQuick => {
                 if let Some(p) = self.active_path() {
                     self.add_quick(&[p], None);
@@ -117,8 +114,7 @@ impl App {
                 }
             }
             Cmd::Sidebar => {
-                let s = &mut self.settings;
-                s.sidebar = !s.sidebar || std::mem::take(&mut s.sidebar_quick);
+                self.toggle_sidebar(SidebarView::Folder);
                 if self.settings.sidebar
                     && self.tree.root.is_none()
                     && let Some(d) = self.active_dir()
@@ -407,12 +403,20 @@ impl App {
         }
     }
 
+    /// Kenar panelinde görünümü açar; zaten görünüyorsa paneli kapatır.
+    fn toggle_sidebar(&mut self, view: SidebarView) {
+        let s = &mut self.settings;
+        s.sidebar = !(s.sidebar && s.sidebar_view == view);
+        s.sidebar_view = view;
+    }
+
     /// Menüde onay işareti gösterilecek komutlar.
     pub fn checked(&self, cmd: Cmd) -> bool {
         let s = &self.settings;
         match cmd {
-            Cmd::Sidebar => s.sidebar && !s.sidebar_quick,
-            Cmd::QuickAccess => s.sidebar && s.sidebar_quick,
+            Cmd::Sidebar => s.sidebar && s.sidebar_view == SidebarView::Folder,
+            Cmd::QuickAccess => s.sidebar && s.sidebar_view == SidebarView::Quick,
+            Cmd::OpenTabs => s.sidebar && s.sidebar_view == SidebarView::Tabs,
             Cmd::WordWrap => s.word_wrap,
             Cmd::Whitespace => s.show_whitespace,
             Cmd::LineNumbers => s.line_numbers,

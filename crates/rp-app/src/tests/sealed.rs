@@ -363,3 +363,49 @@ fn files_dropped_on_the_panel_are_added() {
     assert_eq!(names(&e).len(), 2);
     assert!(e.app().ws.docs.len() >= docs);
 }
+
+#[test]
+fn open_tabs_in_the_sidebar() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = ["a.txt", "b.txt", "c.txt"].map(|n| dir.path().join(n));
+    for f in &files {
+        fs::write(f, f.file_name().unwrap().to_str().unwrap()).unwrap();
+    }
+    let mut e = start(&dir.path().join("data"), &files.each_ref().map(|f| &**f));
+    e.app().queue.push(Cmd::OpenTabs);
+    e.h.run_steps(3);
+    let at = |e: &Env, n: &str| {
+        let mut all = e.h.get_all_by_role_and_label(egui::accesskit::Role::ListItem, n);
+        all.next().unwrap().rect().center()
+    };
+    let order = |e: &Env| -> Vec<String> {
+        let ws = &e.h.state().ws;
+        let tabs = ws.panes[0].tabs.iter();
+        tabs.map(|t| ws.docs[&t.doc].file_name().unwrap()).collect()
+    };
+    let click = |e: &mut Env, pos, button| {
+        for pressed in [true, false] {
+            e.h.event(egui::Event::PointerMoved(pos));
+            e.h.event(egui::Event::PointerButton {
+                pos,
+                button,
+                pressed,
+                modifiers: NONE,
+            });
+            e.h.run_steps(2);
+        }
+    };
+    let b = at(&e, "b.txt");
+    click(&mut e, b, PointerButton::Primary);
+    assert_eq!(e.text(), "b.txt");
+    let (a, c) = (at(&e, "a.txt"), at(&e, "c.txt"));
+    drag(&mut e, a, c + egui::vec2(0.0, 4.0));
+    assert_eq!(order(&e), ["b.txt", "c.txt", "a.txt"]);
+    let c = at(&e, "c.txt");
+    click(&mut e, c, PointerButton::Middle);
+    assert_eq!(order(&e), ["b.txt", "a.txt"]);
+    // Aynı komut paneli kapatır.
+    e.app().queue.push(Cmd::OpenTabs);
+    e.h.run_steps(3);
+    assert!(!e.app().settings.sidebar);
+}

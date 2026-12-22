@@ -7,6 +7,7 @@ use crate::files::DialogRequest;
 use crate::i18n::{T, fill};
 use crate::prompts::Prompt;
 use crate::quick::Place;
+use crate::settings::SidebarView;
 use crate::theme;
 use egui::{Id, Key, Popup, Pos2, Rect, ScrollArea, Sense, Stroke, TextEdit, Ui, pos2, vec2};
 use std::path::PathBuf;
@@ -70,7 +71,7 @@ impl App {
             return;
         }
         self.settings.sidebar = true;
-        self.settings.sidebar_quick = true;
+        self.settings.sidebar_view = SidebarView::Quick;
         let r = self.quick.add(paths, folder).map(drop);
         self.quick_done(r);
     }
@@ -344,23 +345,26 @@ impl App {
         self.quick_done(done);
     }
 
-    /// Klasör ağacı ile kolay erişim arasında geçiş.
+    /// Kenar panelinin görünümleri arasında geçiş.
     pub(super) fn sidebar_tabs(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            ui.add_space(4.0);
-            let quick = self.settings.sidebar_quick;
-            for (on, name, cmd) in [
-                (!quick, T::FolderTab, Cmd::Sidebar),
-                (quick, T::QuickAccess, Cmd::QuickAccess),
+        // Panel dardaysa sekmeler alt satıra geçer.
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 1.0;
+            ui.spacing_mut().button_padding.x = 6.0;
+            ui.add_space(2.0);
+            let view = self.settings.sidebar_view;
+            for (own, name, cmd) in [
+                (SidebarView::Folder, T::FolderTab, Cmd::Sidebar),
+                (SidebarView::Quick, T::QuickAccess, Cmd::QuickAccess),
+                (SidebarView::Tabs, T::TabsTab, Cmd::OpenTabs),
             ] {
+                let on = view == own;
                 if ui.selectable_label(on, self.t(name)).clicked() && !on {
                     self.queue.push(cmd);
                 }
             }
-            if quick {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    self.quick_add_button(ui);
-                });
+            if view == SidebarView::Quick {
+                self.quick_add_button(ui);
             }
         });
     }

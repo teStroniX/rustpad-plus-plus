@@ -11,7 +11,7 @@ const MAX_WIDTH: f32 = 240.0;
 /// Kilit simgesinin yeri.
 const LOCK: f32 = 15.0;
 
-enum TabAction {
+pub(super) enum TabAction {
     Activate(usize),
     Close(usize),
     Move(usize, usize),
@@ -19,12 +19,14 @@ enum TabAction {
     Run(usize, Cmd),
 }
 
-struct TabInfo {
-    name: String,
-    tip: String,
-    dirty: bool,
-    loading: bool,
-    sealed: bool,
+pub(super) struct TabInfo {
+    pub name: String,
+    pub tip: String,
+    /// İçinde bulunduğu klasörün adı.
+    pub dir: Option<String>,
+    pub dirty: bool,
+    pub loading: bool,
+    pub sealed: bool,
 }
 
 impl App {
@@ -35,24 +37,7 @@ impl App {
         let bottom = Stroke::new(1.0, p.border);
         ui.painter().hline(bar.x_range(), bar.bottom() - 0.5, bottom);
 
-        let tabs: Vec<TabInfo> = self.ws.panes[pane]
-            .tabs
-            .iter()
-            .map(|t| {
-                let d = &self.ws.docs[&t.doc];
-                let name = self.doc_name(d);
-                TabInfo {
-                    tip: d
-                        .path
-                        .as_ref()
-                        .map_or_else(|| name.clone(), |p| p.to_string_lossy().into_owned()),
-                    name,
-                    dirty: d.is_dirty(),
-                    loading: d.loading,
-                    sealed: d.secret.is_some() || d.locked,
-                }
-            })
-            .collect();
+        let tabs = self.tab_infos(pane);
         let active = self.ws.panes[pane].active;
         let focused = self.ws.focused == pane;
         let reveal = focused && self.scroll_to_tab;
@@ -107,15 +92,45 @@ impl App {
             },
         );
 
+        if let Some(a) = action {
+            self.tab_action(pane, a);
+        }
+    }
+
+    pub(super) fn tab_infos(&self, pane: usize) -> Vec<TabInfo> {
+        self.ws.panes[pane]
+            .tabs
+            .iter()
+            .map(|t| {
+                let d = &self.ws.docs[&t.doc];
+                let name = self.doc_name(d);
+                TabInfo {
+                    tip: d
+                        .path
+                        .as_ref()
+                        .map_or_else(|| name.clone(), |p| p.to_string_lossy().into_owned()),
+                    dir: d.path.as_ref().and_then(|p| {
+                        let dir = p.parent()?.file_name()?;
+                        Some(dir.to_string_lossy().into_owned())
+                    }),
+                    name,
+                    dirty: d.is_dirty(),
+                    loading: d.loading,
+                    sealed: d.secret.is_some() || d.locked,
+                }
+            })
+            .collect()
+    }
+
+    pub(super) fn tab_action(&mut self, pane: usize, action: TabAction) {
         match action {
-            Some(TabAction::Activate(i)) => self.activate(pane, i),
-            Some(TabAction::Close(i)) => self.request_close(pane, i),
-            Some(TabAction::Move(a, b)) => self.ws.move_tab(pane, a, b),
-            Some(TabAction::Run(i, c)) => {
+            TabAction::Activate(i) => self.activate(pane, i),
+            TabAction::Close(i) => self.request_close(pane, i),
+            TabAction::Move(a, b) => self.ws.move_tab(pane, a, b),
+            TabAction::Run(i, c) => {
                 self.activate(pane, i);
                 self.queue.push(c);
             }
-            None => {}
         }
     }
 
@@ -200,44 +215,7 @@ impl App {
             if r.dragged() {
                 dragged = Some(i);
             }
-            r.context_menu(|ui| {
-                theme::menu_style(ui.style_mut());
-                ui.set_min_width(210.0);
-                let sealed = t.sealed;
-                for (cmd, label, sep) in [
-                    (Cmd::CloseTab, T::CloseTab, false),
-                    (Cmd::CloseOthers, T::CloseOthers, false),
-                    (Cmd::CloseAll, T::CloseAll, false),
-                    (Cmd::Save, T::Save, true),
-                    (Cmd::SaveAs, T::SaveAs, false),
-                    (Cmd::CopyPath, T::CopyPath, true),
-                    (Cmd::Reveal, T::Reveal, false),
-                    (Cmd::NewTerminal, T::NewTerminal, false),
-                    (Cmd::AddQuick, T::AddQuick, true),
-                    if sealed {
-                        (Cmd::Decrypt, T::Decrypt, false)
-                    } else {
-                        (Cmd::Encrypt, T::Encrypt, false)
-                    },
-                    (Cmd::MoveToOtherView, T::MoveToOtherView, true),
-                    (Cmd::Split, T::Split, false),
-                ] {
-                    if sep {
-                        ui.separator();
-                    }
-                    let doc = &self.ws.docs[&self.ws.panes[pane].tabs[i].doc];
-                    let on = match cmd {
-                        Cmd::CopyPath | Cmd::NewTerminal | Cmd::AddQuick => doc.path.is_some(),
-                        Cmd::Reveal => doc.stamp.is_some(),
-                        Cmd::Encrypt | Cmd::Decrypt => doc.stamp.is_some() && !doc.loading,
-                        _ => true,
-                    };
-                    if ui.add_enabled(on, egui::Button::new(self.t(label))).clicked() {
-                        action = Some(TabAction::Run(i, cmd));
-                        ui.close();
-                    }
-                }
-            });
+            r.context_menu(|ui| action = self.tab_menu(ui, pane, i, t.sealed).or(action.take()));
             if !r.dragged() {
                 r.on_hover_text(&t.tip);
             }
@@ -251,6 +229,47 @@ impl App {
                 .count();
             if to != from {
                 action = Some(TabAction::Move(from, to));
+            }
+        }
+        action
+    }
+
+    /// Sekmenin sağ tık menüsü.
+    pub(super) fn tab_menu(&self, ui: &mut Ui, pane: usize, i: usize, sealed: bool) -> Option<TabAction> {
+        let mut action = None;
+        theme::menu_style(ui.style_mut());
+        ui.set_min_width(210.0);
+        for (cmd, label, sep) in [
+            (Cmd::CloseTab, T::CloseTab, false),
+            (Cmd::CloseOthers, T::CloseOthers, false),
+            (Cmd::CloseAll, T::CloseAll, false),
+            (Cmd::Save, T::Save, true),
+            (Cmd::SaveAs, T::SaveAs, false),
+            (Cmd::CopyPath, T::CopyPath, true),
+            (Cmd::Reveal, T::Reveal, false),
+            (Cmd::NewTerminal, T::NewTerminal, false),
+            (Cmd::AddQuick, T::AddQuick, true),
+            if sealed {
+                (Cmd::Decrypt, T::Decrypt, false)
+            } else {
+                (Cmd::Encrypt, T::Encrypt, false)
+            },
+            (Cmd::MoveToOtherView, T::MoveToOtherView, true),
+            (Cmd::Split, T::Split, false),
+        ] {
+            if sep {
+                ui.separator();
+            }
+            let doc = &self.ws.docs[&self.ws.panes[pane].tabs[i].doc];
+            let on = match cmd {
+                Cmd::CopyPath | Cmd::NewTerminal | Cmd::AddQuick => doc.path.is_some(),
+                Cmd::Reveal => doc.stamp.is_some(),
+                Cmd::Encrypt | Cmd::Decrypt => doc.stamp.is_some() && !doc.loading,
+                _ => true,
+            };
+            if ui.add_enabled(on, egui::Button::new(self.t(label))).clicked() {
+                action = Some(TabAction::Run(i, cmd));
+                ui.close();
             }
         }
         action

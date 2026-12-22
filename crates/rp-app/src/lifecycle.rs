@@ -863,9 +863,9 @@ impl App {
 
     pub fn restore_session(&mut self, m: Manifest) {
         if let Some(f) = &m.folder {
-            let shown = (self.settings.sidebar, self.settings.sidebar_quick);
+            let shown = (self.settings.sidebar, self.settings.sidebar_view);
             self.set_folder(f.into());
-            (self.settings.sidebar, self.settings.sidebar_quick) = shown;
+            (self.settings.sidebar, self.settings.sidebar_view) = shown;
         }
         // Ayar kapalı olsa da çökmeden kalan kaydedilmemiş içerik geri yüklenir.
         let docs: Vec<&DocEntry> = m

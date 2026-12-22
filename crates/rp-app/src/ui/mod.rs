@@ -5,6 +5,7 @@ mod find_bar;
 mod folder_panel;
 pub(crate) mod keys_page;
 mod menu;
+mod open_panel;
 pub(crate) mod overlays;
 pub(crate) mod quick_panel;
 pub(crate) mod run_page;
@@ -81,7 +82,7 @@ impl App {
             Panel::left("sidebar")
                 .frame(bar.inner_margin(Margin::symmetric(4, 4)))
                 .resizable(true)
-                .default_size(230.0)
+                .default_size(256.0)
                 .size_range(140.0..=600.0)
                 .show(ui, |ui| self.sidebar_panel(ui));
         }

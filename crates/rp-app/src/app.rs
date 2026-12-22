@@ -737,7 +737,7 @@ impl App {
     pub fn set_folder(&mut self, path: PathBuf) {
         self.tree.set_root(Some(path), &self.jobs);
         self.settings.sidebar = true;
-        self.settings.sidebar_quick = false;
+        self.settings.sidebar_view = crate::settings::SidebarView::Folder;
         self.backup.touch();
     }
 }

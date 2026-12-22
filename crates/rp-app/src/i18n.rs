@@ -335,6 +335,9 @@ strings! {
     KeyTypes: "Bu tuşlar klavyenizde bir karakter yazıyor", "These keys type a character on your keyboard";
     // Kolay erişim ve şifreleme
     FolderTab: "Klasör", "Folder";
+    TabsTab: "Sekmeler", "Tabs";
+    LeftView: "Sol görünüm", "Left view";
+    RightView: "Sağ görünüm", "Right view";
     AddQuick: "Kolay erişime ekle", "Add to quick access";
     QuickHelp: "Sık kullandığınız dosyaları buraya ekleyin. Dosyalar diskte yerinde kalır.", "Add the files you use often. They stay where they are on disk.";
     QuickAdd: "Ekle", "Add";
