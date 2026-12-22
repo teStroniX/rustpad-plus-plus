@@ -84,3 +84,7 @@ Ayarlar ve yedekler `%APPDATA%\Rustpad++` altındadır. Başka bir konum için `
 | `rp-app` | Uygulama |
 
 Tasarım kararları: [docs/PROJE_PLANI.md](docs/PROJE_PLANI.md)
+
+## Lisans
+
+[MIT](LICENSE). Kullanılan kütüphaneler kendi lisanslarına tabidir.
