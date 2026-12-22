@@ -233,7 +233,7 @@ fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
 }
 
 /// `bg` üstünde en az `min` karşıtlığa ulaşana kadar rengi beyaza veya siyaha yaklaştırır.
-fn readable(v: Color32, bg: Color32, min: f32) -> Color32 {
+pub fn readable(v: Color32, bg: Color32, min: f32) -> Color32 {
     let end = if contrast(Color32::WHITE, bg) > contrast(Color32::BLACK, bg) {
         Color32::WHITE
     } else {

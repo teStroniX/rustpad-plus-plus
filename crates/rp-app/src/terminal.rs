@@ -80,6 +80,63 @@ pub fn installed(path: &OsStr) -> Vec<(Terminal, &'static str)> {
         .collect()
 }
 
+/// `Auto` seçiminin açacağı terminalin adı. Windows Terminal uygulama içinde açılamaz.
+pub fn automatic(inside: bool, path: &OsStr) -> &'static str {
+    let all = installed(path);
+    let first = all.iter().find(|k| !inside || k.0 != Terminal::Tabs);
+    first.map_or("cmd", |k| k.1)
+}
+
+/// Uygulama içinde çalışacak kabuk ve adı. Hep kendi penceresini açan terminal için `None`.
+pub fn plan_inside(
+    kind: Terminal,
+    command: &str,
+    dir: &Path,
+    path: &OsStr,
+) -> Option<Result<(Plan, String), String>> {
+    let kind = match kind {
+        Terminal::Tabs => return None,
+        Terminal::Auto => {
+            let name = automatic(true, path);
+            KNOWN
+                .iter()
+                .find(|k| k.1 == name)
+                .map_or(Terminal::CommandPrompt, |k| k.0)
+        }
+        k => k,
+    };
+    let plan = if kind == Terminal::GitBash {
+        // `git-bash.exe` kendi penceresini açar.
+        find("bash", path)
+            .ok_or_else(|| "Git Bash".to_owned())
+            .map(|program| Plan {
+                program,
+                args: "--login -i".into(),
+                dir: dir.to_path_buf(),
+            })
+    } else {
+        plan(kind, command, dir, path)
+    };
+    Some(plan.map(|p| {
+        let own = || {
+            p.program
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned()
+        };
+        let name = match kind {
+            Terminal::PowerShell => "PowerShell".into(),
+            Terminal::CommandPrompt => "cmd".into(),
+            k => KNOWN
+                .iter()
+                .find(|n| n.0 == k)
+                .map_or_else(own, |n| n.1.to_owned()),
+        };
+        (p, name)
+    }))
+}
+
 /// Bulunamazsa eksik programın adı döner.
 pub fn plan(kind: Terminal, command: &str, dir: &Path, path: &OsStr) -> Result<Plan, String> {
     if kind == Terminal::Custom {

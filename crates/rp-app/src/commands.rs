@@ -54,7 +54,10 @@ pub enum Cmd {
     /// Açık dosyayı diline göre çalıştırır.
     Run,
     RunCommands,
+    /// Terminal panelini açar, odaklar veya gizler.
     Terminal,
+    NewTerminal,
+    TerminalWindow,
     PickTerminal,
     Compare,
     NextDiff,
@@ -473,6 +476,8 @@ pub static COMMANDS: &[Def] = &[
     def(X, Cmd::Run, T::Run, &[key(Key::F5)]),
     def(X, Cmd::RunCommands, T::RunCommands, &[]),
     def(X, Cmd::Terminal, T::OpenTerminal, &[shift(key(Key::F5))]).sep(),
+    def(X, Cmd::NewTerminal, T::NewTerminal, &[shift(ctrl(Key::F5))]),
+    def(X, Cmd::TerminalWindow, T::TerminalWindow, &[]),
     def(X, Cmd::PickTerminal, T::PickTerminal, &[]),
     def(X, Cmd::Compare, T::Compare, &[ctrl(Key::F7)]).sep(),
     def(X, Cmd::NextDiff, T::NextDiff, &[key(Key::F7)]),
@@ -611,6 +616,32 @@ pub fn chord_at(events: &[Event], i: usize) -> Option<(Key, Modifiers)> {
 
 /// Olaylardaki kısayolları ayıklar ve sırasıyla komutları döndürür.
 pub fn take_shortcuts(events: &mut Vec<Event>, text_focused: bool) -> Vec<Cmd> {
+    take(events, text_focused, |_| true)
+}
+
+/// Terminal odaktayken Ctrl+R, Ctrl+W gibi tuşlar kabuğundur; yalnızca pencereye ait komutlar
+/// alınır.
+pub fn take_shell_shortcuts(events: &mut Vec<Event>) -> Vec<Cmd> {
+    take(events, true, |c| {
+        matches!(
+            c,
+            Cmd::Terminal
+                | Cmd::NewTerminal
+                | Cmd::TerminalWindow
+                | Cmd::PickTerminal
+                | Cmd::Palette
+                | Cmd::Settings
+                | Cmd::FullScreen
+                | Cmd::NextTab
+                | Cmd::PrevTab
+                | Cmd::ZoomIn
+                | Cmd::ZoomOut
+                | Cmd::ZoomReset
+        )
+    })
+}
+
+fn take(events: &mut Vec<Event>, text_focused: bool, allowed: impl Fn(Cmd) -> bool) -> Vec<Cmd> {
     let mut out = Vec::new();
     let mut kept = Vec::with_capacity(events.len());
     let mut it = std::mem::take(events).into_iter().peekable();
@@ -625,7 +656,7 @@ pub fn take_shortcuts(events: &mut Vec<Event>, text_focused: bool) -> Vec<Cmd> {
                 // AltGr, Ctrl+Alt olarak da bildirilebilir; metin üreten tuş kısayol değildir.
                 let typing = m.alt && matches!(it.peek(), Some(Event::Text(_)));
                 let (hit, dead) = KEYMAP.with_borrow(|map| {
-                    let free = |d: &&Def| d.scope == Scope::Global || !text_focused;
+                    let free = |d: &&Def| (d.scope == Scope::Global || !text_focused) && allowed(d.cmd);
                     let dead = map.dead.iter().any(|c| c.matches(*key, *m));
                     (map.find(*key, *m).find(free), dead && !text_focused)
                 });

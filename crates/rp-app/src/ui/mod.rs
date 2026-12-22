@@ -11,6 +11,7 @@ pub(crate) mod settings_page;
 mod sidebar_panel;
 mod status;
 mod tabbar;
+pub(crate) mod terminal_panel;
 mod toolbar;
 mod tools;
 mod widgets;
@@ -52,6 +53,19 @@ impl App {
                 .frame(bar.inner_margin(Margin::symmetric(8, 0)))
                 .exact_size(25.0)
                 .show(ui, |ui| self.status_bar(ui));
+        }
+        if self.terminals.open {
+            Panel::bottom("terminal")
+                .frame(bar.inner_margin(Margin {
+                    left: 6,
+                    right: 6,
+                    top: 4,
+                    bottom: 2,
+                }))
+                .resizable(true)
+                .default_size(260.0)
+                .size_range(90.0..=900.0)
+                .show(ui, |ui| self.terminal_panel(ui));
         }
         if self.folder.open {
             Panel::bottom("folder_search")

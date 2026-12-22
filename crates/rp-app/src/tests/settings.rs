@@ -262,6 +262,7 @@ fn terminal_opens_where_the_settings_say() {
         log.lock().unwrap().push(p.clone());
         Ok(())
     });
+    e.app().settings.terminal_inside = false;
     let last = || runs.lock().unwrap().last().cloned().unwrap();
     e.keys(Modifiers::SHIFT, Key::F5);
     assert_eq!(last().dir, dir.path());
@@ -297,4 +298,103 @@ fn terminal_opens_where_the_settings_say() {
     assert_eq!(last().args, format!("/k dir \"{}\"", folder.display()));
     let saved = fs::read_to_string(data.join("settings.toml")).unwrap();
     assert!(saved.contains("terminal = \"custom\""), "{saved}");
+}
+
+#[test]
+fn terminal_runs_inside_the_window() {
+    use crate::shell::screen;
+    let (dir, data, file) = setup("a.txt", "x");
+    let mut e = start(&data, &[&file]);
+    e.app().settings.terminal = Terminal::CommandPrompt;
+    e.h.run_steps(2);
+    let text = |a: &crate::app::App| screen(&a.terminals.list[a.terminals.active]);
+    e.keys(Modifiers::SHIFT, Key::F5);
+    let folder = dir.path().file_name().unwrap().to_string_lossy().into_owned();
+    e.until("istem", |a| {
+        text(a).replace('\n', "").contains(&format!("{folder}>"))
+    });
+    assert!(e.app().terminals.focused);
+    // Yazılanlar kabuğa gider; belge değişmez, Ctrl+W sekmeyi kapatmaz.
+    e.type_text("echo one^two");
+    e.keys(CTRL, Key::W);
+    e.keys(Modifiers::NONE, Key::Escape);
+    e.type_text("echo in^side");
+    e.keys(Modifiers::NONE, Key::Enter);
+    e.until("çıktı", |a| text(a).contains("\ninside"));
+    assert_eq!(e.text(), "x");
+    // Aynı tuş gizler ve editöre döner; kabuk çalışmaya devam eder.
+    e.keys(Modifiers::SHIFT, Key::F5);
+    e.h.run_steps(3);
+    assert!(!e.app().terminals.open);
+    e.type_text("y");
+    assert_eq!(e.text(), "yx");
+    e.keys(Modifiers::SHIFT, Key::F5);
+    e.h.run_steps(3);
+    assert_eq!(e.app().terminals.list.len(), 1);
+    assert!(text(e.app()).contains("\ninside"));
+    // İkinci terminal; kabuk kapanınca sekmesi de kapanır.
+    e.keys(CTRL | Modifiers::SHIFT, Key::F5);
+    e.h.run_steps(3);
+    assert_eq!((e.app().terminals.list.len(), e.app().terminals.active), (2, 1));
+    e.type_text("exit");
+    e.keys(Modifiers::NONE, Key::Enter);
+    e.until("kapanma", |a| a.terminals.list.len() == 1);
+    e.click("Close terminal");
+    e.h.run_steps(3);
+    assert!(e.app().terminals.list.is_empty() && !e.app().terminals.open);
+    e.type_text("z");
+    assert_eq!(e.text(), "yzx");
+}
+
+#[test]
+fn terminal_text_is_selected_copied_and_scrolled() {
+    use crate::shell::screen;
+    use egui::{Event, MouseWheelUnit, OutputCommand, PointerButton, TouchPhase, vec2};
+    let (_d, data, file) = setup("a.txt", "x");
+    let mut e = start(&data, &[&file]);
+    e.app().settings.terminal = Terminal::CommandPrompt;
+    e.keys(Modifiers::SHIFT, Key::F5);
+    e.until("istem", |a| screen(&a.terminals.list[0]).contains('>'));
+    e.type_text("for /l %i in (1,1,60) do @echo row^_%i");
+    e.keys(Modifiers::NONE, Key::Enter);
+    e.until("çıktı", |a| screen(&a.terminals.list[0]).contains("row_60"));
+    e.h.run_steps(3);
+    let area = e.h.get_by_label("cmd").rect();
+    // İlk satır, sürüklenerek seçilir.
+    let start = area.min + vec2(7.0, 8.0);
+    for (pos, pressed) in [(start, true), (start + vec2(200.0, 0.0), false)] {
+        e.h.event(Event::PointerMoved(pos));
+        e.h.step();
+        e.h.event(Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        e.h.step();
+    }
+    e.h.event(Event::Copy);
+    e.h.step();
+    let copied =
+        e.h.output()
+            .platform_output
+            .commands
+            .iter()
+            .find_map(|c| match c {
+                OutputCommand::CopyText(t) => Some(t.clone()),
+                _ => None,
+            });
+    let first = copied.expect("kopyalanan metin").trim().to_owned();
+    assert!(first.starts_with("row_"), "{first}");
+    e.h.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Line,
+        delta: vec2(0.0, 2.0),
+        modifiers: Modifiers::NONE,
+        phase: TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+    });
+    e.h.run_steps(2);
+    let row = |t: &str| t.trim_start_matches("row_").parse::<u32>().unwrap();
+    let top = screen(&e.app().terminals.list[0]);
+    assert_eq!(row(top.lines().nth(1).unwrap().trim()), row(&first) - 6);
 }

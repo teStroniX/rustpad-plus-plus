@@ -147,7 +147,14 @@ strings! {
     RunMissing: "{0} için gereken program bulunamadı ({1}). Kurulu ve PATH içinde olmalı.", "No program found to run {0} ({1}). It must be installed and on PATH.";
     RunCommands: "Çalıştırma komutları…", "Run commands…";
     RunHelp: "Dosya çalıştırılırken uzantıya göre kullanılacak komut. Boş bırakılan satırda gri yazılı komut kullanılır.", "The command used to run files with each extension. If a row is empty, the command shown in grey is used.";
-    OpenTerminal: "Terminal aç", "Open terminal";
+    OpenTerminal: "Terminal", "Terminal";
+    NewTerminal: "Yeni terminal", "New terminal";
+    TerminalWindow: "Ayrı pencerede terminal aç", "Open terminal in a window";
+    CloseTerminal: "Terminali kapat", "Close terminal";
+    HideTerminal: "Paneli gizle", "Hide panel";
+    TerminalEnded: "{0} hemen kapandı. Çıkış kodu: {1}", "{0} closed right away. Exit code: {1}";
+    TerminalInside: "Uygulama içinde aç", "Open inside the app";
+    TerminalInsideHint: "Kapalıysa ayrı pencerede açılır. Windows Terminal her zaman ayrı penceredir", "If off, terminals open in a separate window. Windows Terminal always uses its own window";
     PickTerminal: "Terminal seçerek aç…", "Open in another terminal…";
     TerminalHere: "Burada terminal aç", "Open terminal here";
     TerminalMissing: "{0} bulunamadı. Ayarlar > Terminal sayfasından başka bir terminal seçebilirsiniz.", "{0} was not found. You can choose another terminal in Settings > Terminal.";

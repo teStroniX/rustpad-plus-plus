@@ -9,6 +9,7 @@ use crate::pick::{Item, Pick, PickAction, PickKind};
 use crate::prompts::Prompt;
 use crate::run::{self, Refused};
 use crate::settings::ThemePref;
+use crate::shell::Session;
 use crate::terminal::{self, StartIn, Terminal};
 use crate::theme;
 use crate::ui::settings_page::Page;
@@ -139,9 +140,14 @@ impl App {
                 ctx.send_viewport_cmd(ViewportCommand::Fullscreen(!on));
             }
             Cmd::Run => self.run_file(frame),
-            Cmd::Terminal => {
+            Cmd::Terminal => self.toggle_terminal(),
+            Cmd::NewTerminal => {
                 let dir = self.terminal_dir();
                 self.start_terminal(self.settings.terminal, &dir);
+            }
+            Cmd::TerminalWindow => {
+                let dir = self.terminal_dir();
+                self.terminal_window(self.settings.terminal, &dir);
             }
             Cmd::PickTerminal => self.open_terminal_pick(),
             Cmd::RunCommands => self.open_settings(Page::Run),
@@ -235,7 +241,48 @@ impl App {
         dir.or_else(home).unwrap_or_else(|| "C:\\".into())
     }
 
+    /// Paneli açar; açıksa odaklar, zaten odaktaysa gizler.
+    fn toggle_terminal(&mut self) {
+        let t = &mut self.terminals;
+        if t.open && t.focused {
+            self.hide_terminals();
+        } else if t.list.is_empty() {
+            let dir = self.terminal_dir();
+            self.start_terminal(self.settings.terminal, &dir);
+        } else {
+            t.open = true;
+            t.focus = true;
+            self.focus_editor = false;
+        }
+    }
+
+    /// Ayara göre uygulama içinde veya ayrı pencerede yeni terminal açar.
     pub fn start_terminal(&mut self, kind: Terminal, dir: &std::path::Path) {
+        let command = &self.settings.terminal_command;
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let empty = kind == Terminal::Custom && command.trim().is_empty();
+        let inside = self.settings.terminal_inside && !empty;
+        let plan = inside.then(|| terminal::plan_inside(kind, command, dir, &path));
+        let result = match plan.flatten() {
+            None => return self.terminal_window(kind, dir),
+            Some(Ok((p, name))) => Session::start(self.jobs.context(), &p, name, self.terminals.size)
+                .map_err(|e| format!("{}: {e}", dir.display())),
+            Some(Err(name)) => Err(fill(self.t(T::TerminalMissing), &[&name])),
+        };
+        match result {
+            Ok(s) => {
+                let t = &mut self.terminals;
+                t.list.push(s);
+                t.active = t.list.len() - 1;
+                t.open = true;
+                t.focus = true;
+                self.focus_editor = false;
+            }
+            Err(text) => self.toasts.error(text),
+        }
+    }
+
+    fn terminal_window(&mut self, kind: Terminal, dir: &std::path::Path) {
         let command = &self.settings.terminal_command;
         if kind == Terminal::Custom && command.trim().is_empty() {
             self.toasts.error(self.t(T::TerminalEmpty));
@@ -402,8 +449,8 @@ impl App {
                 }
             }
             PickAction::Terminal(kind, dir) => {
-                self.start_terminal(kind, &dir);
                 self.focus_editor = true;
+                self.start_terminal(kind, &dir);
             }
             PickAction::CompareFile => {
                 let dir = self.active_dir();

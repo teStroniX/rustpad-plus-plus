@@ -21,6 +21,7 @@ use crate::sidebar::Tree;
 use crate::toasts::Toasts;
 use crate::ui::MenuKeys;
 use crate::ui::settings_page::SettingsUi;
+use crate::ui::terminal_panel::Terminals;
 use crate::{fonts, theme};
 use eframe::Frame;
 use egui::{Context, Event, ViewportCommand};
@@ -99,6 +100,7 @@ pub struct App {
     pub run_after_save: Option<DocId>,
     pub launcher: Launcher,
     pub open_terminal: TerminalLauncher,
+    pub terminals: Terminals,
     pub closed: Vec<PathBuf>,
     watcher: Watcher,
     was_focused: bool,
@@ -178,6 +180,7 @@ impl App {
             run_after_save: None,
             launcher: Box::new(crate::run::launch),
             open_terminal: Box::new(crate::terminal::launch),
+            terminals: Terminals::default(),
             closed: vec![],
             was_focused: true,
             queue: vec![],
@@ -576,7 +579,14 @@ impl App {
             return;
         }
         let text = ctx.text_edit_focused();
-        let cmds = ctx.input_mut(|i| commands::take_shortcuts(&mut i.events, text));
+        let shell = self.terminals.focused && self.terminals.open;
+        let cmds = ctx.input_mut(|i| {
+            if shell {
+                commands::take_shell_shortcuts(&mut i.events)
+            } else {
+                commands::take_shortcuts(&mut i.events, text)
+            }
+        });
         // Ayarlar sayfasında belge görünmez; komutlar da ona işlemez.
         if self.settings_open {
             if cmds.contains(&Cmd::Settings) {
@@ -743,11 +753,13 @@ impl eframe::App for App {
             ctx.request_repaint();
         }
         self.pump(ctx, frame);
+        self.reap_terminals();
         let dropped = ctx.input_mut(|i| std::mem::take(&mut i.raw.dropped_files));
         for f in dropped {
             self.open_target(f.path().to_path_buf(), None);
         }
-        if !self.settings_open {
+        // Terminaldeyken Alt+harf kabuğundur.
+        if !self.settings_open && !self.terminals.focused {
             self.menu_keys(ctx);
         }
         self.shortcuts(ctx, frame);
@@ -762,6 +774,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut Frame) {
         let ctx = ui.ctx().clone();
         self.editor_focused = None;
+        self.terminals.focused = false;
         self.show(ui);
         for c in std::mem::take(&mut self.queue) {
             self.run(c, &ctx, frame);
@@ -783,7 +796,10 @@ impl eframe::App for App {
         let mut keys = keys.lock();
         keys.editor = self.editor_focused;
         keys.target = self.input_target();
-        keys.moving = self.focus_editor && !self.has_modal() || self.find.focus || self.menu.is_moving();
+        keys.moving = self.focus_editor && !self.has_modal()
+            || self.find.focus
+            || self.terminals.focus && self.terminals.open && !self.has_modal()
+            || self.menu.is_moving();
     }
 
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {

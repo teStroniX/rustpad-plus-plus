@@ -56,6 +56,8 @@ pub struct SettingsUi {
     pub filter: String,
     fonts: Vec<&'static str>,
     terminals: Vec<(Terminal, &'static str)>,
+    /// "Otomatik" seçiminin uygulama içinde ve ayrı pencerede açtığı.
+    auto_terminal: [&'static str; 2],
 }
 
 impl App {
@@ -74,6 +76,7 @@ impl App {
         if page == Page::Terminal {
             let path = std::env::var_os("PATH").unwrap_or_default();
             self.settings_ui.terminals = terminal::installed(&path);
+            self.settings_ui.auto_terminal = [true, false].map(|i| terminal::automatic(i, &path));
         }
         if page == Page::Run {
             self.open_run_commands();
@@ -172,7 +175,7 @@ impl App {
         let s = &mut self.settings;
         let found = &self.settings_ui.terminals;
         card(ui, p, None, |ui| {
-            let first = found.first().map_or("cmd", |f| f.1);
+            let first = self.settings_ui.auto_terminal[usize::from(!s.terminal_inside)];
             let auto = fill(t(T::TerminalAuto), &[first]);
             let mut all = vec![(Terminal::Auto, auto.as_str())];
             all.extend(found);
@@ -184,6 +187,8 @@ impl App {
                 all.push((k.0, l));
             }
             all.push((Terminal::Custom, t(T::TerminalCustom)));
+            let inside = Some(T::TerminalInsideHint);
+            check(ui, lang, T::TerminalInside, inside, &mut s.terminal_inside);
             choose(ui, lang, T::TerminalApp, None, &mut s.terminal, &all);
             if s.terminal == Terminal::Custom {
                 let title = t(T::TerminalCustom);
@@ -206,6 +211,7 @@ impl App {
             let d = Settings::default();
             s.terminal = d.terminal;
             s.terminal_command = d.terminal_command;
+            s.terminal_inside = d.terminal_inside;
             s.terminal_start = d.terminal_start;
         });
     }

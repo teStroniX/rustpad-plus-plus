@@ -25,6 +25,7 @@ mod run;
 mod search;
 mod session;
 mod settings;
+mod shell;
 mod sidebar;
 mod terminal;
 #[cfg(test)]

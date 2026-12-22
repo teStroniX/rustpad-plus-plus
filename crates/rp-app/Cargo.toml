@@ -17,6 +17,7 @@ rp-diff.workspace = true
 eframe.workspace = true
 egui.workspace = true
 rfd.workspace = true
+alacritty_terminal.workspace = true
 arboard.workspace = true
 serde.workspace = true
 serde_json.workspace = true

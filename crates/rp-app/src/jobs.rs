@@ -75,6 +75,9 @@ impl Jobs {
         let (tx, rx) = channel();
         (Self { tx, ctx }, rx)
     }
+    pub fn context(&self) -> &egui::Context {
+        &self.ctx
+    }
     pub fn send(&self, msg: Msg) {
         if self.tx.send(msg).is_ok() {
             self.ctx.request_repaint();
