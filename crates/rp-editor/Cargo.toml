@@ -1,0 +1,21 @@
+[package]
+name = "rp-editor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+rp-text.workspace = true
+rp-syntax.workspace = true
+egui.workspace = true
+unicode-segmentation.workspace = true
+unicode-width.workspace = true
+memchr.workspace = true
+
+[dev-dependencies]
+egui_kittest.workspace = true
+proptest.workspace = true
+
+[lib]
+doctest = false

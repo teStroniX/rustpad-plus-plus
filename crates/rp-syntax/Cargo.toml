@@ -1,0 +1,17 @@
+[package]
+name = "rp-syntax"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+rp-text.workspace = true
+syntect.workspace = true
+two-face.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lib]
+doctest = false
