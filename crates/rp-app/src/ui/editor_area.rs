@@ -1,0 +1,180 @@
+//! Bölmeler, uyarı şeridi ve editör görünümleri.
+use crate::app::App;
+use crate::documents::{DiskAlert, DocId};
+use crate::i18n::T;
+use crate::theme;
+use egui::{CursorIcon, Frame, Id, Margin, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
+
+impl App {
+    pub(super) fn editor_area(&mut self, ui: &mut Ui) {
+        let full = ui.available_rect_before_wrap();
+        self.refresh_search(ui);
+        if self.ws.panes.len() < 2 {
+            self.pane(ui, 0, full);
+            return;
+        }
+        let x = full.left() + full.width() * self.ws.ratio;
+        let left = Rect::from_min_max(full.min, pos2(x - 1.0, full.bottom()));
+        let right = Rect::from_min_max(pos2(x + 1.0, full.top()), full.max);
+        self.pane(ui, 0, left);
+        // İlk bölme kapanmış olabilir.
+        if self.ws.panes.len() > 1 {
+            self.pane(ui, 1, right);
+        }
+        let p = theme::of(ui);
+        let grab = Rect::from_center_size(pos2(x, full.center().y), vec2(8.0, full.height()));
+        let r = ui
+            .interact(grab, Id::unique("split_handle"), Sense::click_and_drag())
+            .on_hover_and_drag_cursor(CursorIcon::ResizeHorizontal);
+        let color = if r.hovered() || r.dragged() {
+            p.accent
+        } else {
+            p.border
+        };
+        ui.painter().vline(x, full.y_range(), Stroke::new(2.0, color));
+        if let (true, Some(pos)) = (r.dragged(), r.interact_pointer_pos()) {
+            self.ws.ratio = ((pos.x - full.left()) / full.width().max(1.0)).clamp(0.15, 0.85);
+        }
+        if r.double_clicked() {
+            self.ws.ratio = 0.5;
+        }
+    }
+
+    /// Arama sonuçlarını etkin belgenin son haline göre tazeler.
+    fn refresh_search(&mut self, ui: &Ui) {
+        let Some(d) = self.ws.active_doc().filter(|d| !d.loading) else {
+            return;
+        };
+        let (key, s) = (d.key(), d.buffer.snapshot());
+        if let Some(wait) = self.find.refresh(&self.jobs, key, &s) {
+            ui.ctx().request_repaint_after(wait);
+        }
+    }
+
+    fn pane(&mut self, ui: &mut Ui, pane: usize, rect: Rect) {
+        ui.scope_builder(UiBuilder::new().max_rect(rect).id_salt(("pane", pane)), |ui| {
+            ui.set_clip_rect(rect.intersect(ui.clip_rect()));
+            ui.spacing_mut().item_spacing.y = 0.0;
+            self.tab_bar(ui, pane);
+            // Sekme çubuğundaki işlem bölmeyi kaldırmış olabilir.
+            let active = self.ws.panes.get(pane).and_then(|p| p.tabs.get(p.active));
+            let Some(id) = active.map(|t| t.doc) else {
+                return;
+            };
+            self.alert_bar(ui, id);
+            self.editor(ui, pane, id);
+        });
+    }
+
+    fn alert_bar(&mut self, ui: &mut Ui, id: DocId) {
+        let doc = &self.ws.docs[&id];
+        let Some(alert) = doc.alert else { return };
+        let dirty = doc.is_dirty();
+        let text = match alert {
+            DiskAlert::Deleted => T::AlertDeleted,
+            DiskAlert::Changed(_) if dirty => T::AlertChangedDirty,
+            DiskAlert::Changed(_) => T::AlertChanged,
+        };
+        let p = theme::of(ui);
+        Frame::new()
+            .fill(p.raised)
+            .stroke(Stroke::new(1.0, p.border))
+            .inner_margin(Margin::symmetric(12, 6))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.colored_label(p.warn, self.t(text));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button(self.t(T::KeepMine)).clicked() {
+                            self.keep_mine(id);
+                        }
+                        if alert != DiskAlert::Deleted {
+                            let label = if dirty { T::ReloadDiscard } else { T::Reload };
+                            if ui.button(self.t(label)).clicked() {
+                                self.reload(id, None);
+                            }
+                        }
+                    });
+                });
+            });
+    }
+
+    fn editor(&mut self, ui: &mut Ui, pane: usize, id: DocId) {
+        let p = theme::of(ui);
+        let rect = ui.available_rect_before_wrap();
+        ui.painter().rect_filled(rect, 0.0, p.base);
+        let options = self.editor_options(&self.ws.docs[&id]);
+        let theme = theme::editor_theme(ui.visuals().dark_mode);
+        let Some(doc) = self.ws.docs.get_mut(&id) else {
+            return;
+        };
+        if doc.loading && !doc.opened {
+            ui.painter().text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                self.lang.t(T::Opening),
+                egui::FontId::proportional(14.0),
+                p.weak,
+            );
+            return;
+        }
+        let tabs = self.ws.panes.get_mut(pane);
+        let Some(tab) = tabs.and_then(|p| p.tabs.get_mut(p.active)) else {
+            return;
+        };
+        tab.resolve_goto(doc);
+        let version = self.find.highlight_version(id);
+        if tab.matches_seen != version {
+            tab.matches_seen = version;
+            tab.view.matches = match &self.find.results {
+                Some(r) if version != 0 => r.matches.clone(),
+                _ => vec![],
+            };
+        }
+        let sel = tab.view.primary().range();
+        let i = tab.view.matches.partition_point(|m| m.start < sel.start);
+        tab.view.active_match = (tab.view.matches.get(i) == Some(&sel)).then_some(i);
+
+        let (key, old) = (doc.key(), doc.buffer.snapshot());
+        if !old.index_ready() {
+            // İndeks ilerlemesi ve yeni satırlar görünsün.
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(100));
+        }
+        let builder = UiBuilder::new().max_rect(rect).id_salt(("editor", pane, id.0));
+        let resp = ui
+            .scope_builder(builder, |ui| {
+                ui.set_clip_rect(rect.intersect(ui.clip_rect()));
+                tab.view.ui(ui, &mut doc.buffer, &mut doc.hl, &theme, &options)
+            })
+            .inner;
+        self.after_edit(pane, key, &old, None);
+        if resp.zoom_steps != 0 {
+            self.zoom(resp.zoom_steps);
+        }
+        if resp.focused && !self.focus_editor {
+            self.ws.focused = pane;
+        }
+        if self.focus_editor && self.ws.focused == pane && !self.has_modal() {
+            self.focus_editor = false;
+            focus_inside(ui, rect);
+        }
+    }
+}
+
+/// `EditorView` odak isteme işlevi sunmadığı için alandaki en büyük odaklanabilir bileşen seçilir.
+fn focus_inside(ui: &Ui, rect: Rect) {
+    let layer = ui.layer_id();
+    let id = ui.ctx().viewport(|v| {
+        v.this_pass
+            .widgets
+            .get_layer(layer)
+            .filter(|w| w.enabled && w.sense.is_focusable() && rect.expand(1.0).contains_rect(w.rect))
+            .max_by(|a, b| a.rect.area().total_cmp(&b.rect.area()))
+            .map(|w| w.id)
+    });
+    ui.ctx().memory_mut(|m| match (id, m.focused()) {
+        (Some(id), _) => m.request_focus(id),
+        (None, Some(old)) => m.surrender_focus(old),
+        _ => {}
+    });
+}

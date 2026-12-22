@@ -1,0 +1,116 @@
+//! Durum çubuğu.
+use crate::app::App;
+use crate::commands::Cmd;
+use crate::documents::eol_name;
+use crate::i18n::{T, fill, number};
+use crate::pick::{PickKind, encoding_name};
+use crate::theme;
+use egui::{Align, Button, Layout, RichText, Ui};
+use rp_text::{Selection, Snapshot};
+
+/// Bundan uzun seçimde karakter yerine bayt gösterilir.
+const COUNT_LIMIT: usize = 1024 * 1024;
+
+impl App {
+    pub(super) fn status_bar(&mut self, ui: &mut Ui) {
+        let p = theme::of(ui);
+        let tab_width = self.settings.tab_width;
+        let Some((tab, doc)) = self.ws.active_mut() else {
+            return;
+        };
+        let s = doc.buffer.snapshot();
+        let (line, col) = tab.view.caret_position(&doc.buffer, tab_width);
+        let carets = tab.view.selections().len();
+        let selected = selected_size(&s, tab.view.selections());
+        let (format, on_disk) = (doc.format, doc.stamp.is_some());
+        let language = doc.hl.language().name;
+        let progress = (!s.index_ready()).then(|| s.index_progress());
+        let saving = doc.saving.is_some();
+        let lang = self.lang;
+        let t = |k| lang.t(k);
+
+        ui.style_mut().override_text_style = Some(egui::TextStyle::Small);
+        ui.spacing_mut().item_spacing.x = 14.0;
+        ui.spacing_mut().button_padding = egui::vec2(6.0, 2.0);
+        let link = |ui: &mut Ui, text: &str, tip: &str| {
+            ui.add(Button::new(RichText::new(text).color(p.weak)).frame_when_inactive(false))
+                .on_hover_text(tip)
+        };
+        ui.horizontal_centered(|ui| {
+            let pos = fill(t(T::Position), &[&number(line + 1), &number(col + 1)]);
+            if link(ui, &pos, t(T::GoToLine)).clicked() {
+                self.queue.push(Cmd::GoToLine);
+            }
+            let info = |ui: &mut Ui, k, n| ui.colored_label(p.weak, fill(t(k), &[&number(n)]));
+            if carets > 1 {
+                info(ui, T::Carets, carets);
+            }
+            if selected > 0 {
+                info(ui, T::Selected, selected);
+            }
+            info(ui, T::Length, s.len());
+            info(ui, T::Lines, s.line_count());
+            if let Some(f) = progress {
+                let percent = ((f * 100.0) as u32).to_string();
+                ui.colored_label(p.accent, fill(t(T::Indexing), &[&percent]));
+            } else if saving {
+                ui.colored_label(p.accent, t(T::Saving));
+            } else if self.op_running {
+                ui.colored_label(p.accent, t(T::Working));
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                let zoom = fill(t(T::Zoom), &[&self.settings.zoom_percent().to_string()]);
+                if link(ui, &zoom, t(T::ZoomReset)).clicked() {
+                    self.queue.push(Cmd::ZoomReset);
+                }
+                let encoding = encoding_name(format.encoding, format.bom);
+                let r = link(ui, &encoding, t(T::Encoding));
+                egui::Popup::menu(&r).style(theme::menu_style).show(|ui| {
+                    let reopen = ui.add_enabled(on_disk, Button::new(t(T::ReopenEncoding)));
+                    if reopen.clicked() {
+                        self.open_pick(PickKind::Reopen);
+                    }
+                    if ui.button(t(T::ConvertEncoding)).clicked() {
+                        self.open_pick(PickKind::Convert);
+                    }
+                });
+                if link(ui, eol_name(format.eol), t(T::PickEol)).clicked() {
+                    self.open_pick(PickKind::Eol);
+                }
+                let plain = language == rp_syntax::PLAIN_TEXT.name;
+                let name = if plain { t(T::PlainText) } else { language };
+                if link(ui, name, t(T::PickLanguage)).clicked() {
+                    self.open_pick(PickKind::Language);
+                }
+            });
+        });
+    }
+}
+
+/// Seçili karakter sayısı; çok uzunsa bayt.
+fn selected_size(s: &Snapshot, sel: &[Selection]) -> usize {
+    let bytes = sel.iter().map(|r| r.range().len()).sum();
+    if bytes == 0 || bytes > COUNT_LIMIT {
+        return bytes;
+    }
+    sel.iter()
+        .flat_map(|r| s.chunks(r.range()))
+        .flatten()
+        .filter(|b| **b & 0xC0 != 0x80)
+        .count()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selection_counts_characters() {
+        let s = rp_text::Buffer::from_bytes("ağaç".into()).snapshot();
+        let sel = |anchor, head| Selection { anchor, head };
+        assert_eq!(selected_size(&s, &[sel(0, 6)]), 4);
+        assert_eq!(selected_size(&s, &[sel(3, 1), sel(4, 6)]), 2);
+        assert_eq!(selected_size(&s, &[sel(1, 1)]), 0);
+    }
+}

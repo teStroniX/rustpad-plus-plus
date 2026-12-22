@@ -2791,6 +2791,7 @@ dependencies = [
  "eframe",
  "egui",
  "egui_kittest",
+ "encoding_rs",
  "rfd",
  "rp-editor",
  "rp-ops",
@@ -2800,7 +2801,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "thiserror 2.0.21",
  "toml",
 ]
 

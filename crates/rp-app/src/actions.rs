@@ -1,0 +1,589 @@
+//! Komutların çalıştırılması.
+use crate::app::{App, memory_eol, parent_dir};
+use crate::commands::Cmd;
+use crate::documents::{DiskAlert, DocId, DocKey, Document, Goto};
+use crate::files::{self, DialogRequest};
+use crate::i18n::{T, fill};
+use crate::jobs::Msg;
+use crate::pick::{Pick, PickAction, PickKind};
+use crate::prompts::Prompt;
+use eframe::Frame;
+use egui::{Context, ViewportCommand};
+use rp_editor::Command;
+use rp_ops::{Change, Op, OpContext, OpError};
+use rp_text::{EditError, Encoding, Eol};
+use std::path::PathBuf;
+
+/// Bundan büyük kapsamdaki dönüşümler arka planda yapılır.
+const INLINE_OP: usize = 1024 * 1024;
+
+impl App {
+    pub fn run(&mut self, cmd: Cmd, ctx: &Context, frame: &Frame) {
+        self.backup.touch();
+        match cmd {
+            Cmd::New => {
+                self.ws.new_untitled();
+                self.show_active();
+            }
+            Cmd::Open => {
+                let dir = self.active_dir().or_else(|| self.tree.root.clone());
+                self.dialog(DialogRequest::Open { dir }, frame);
+            }
+            Cmd::OpenFolder => {
+                let dir = self.tree.root.clone().or_else(|| self.active_dir());
+                self.dialog(DialogRequest::Folder { dir }, frame);
+            }
+            Cmd::Recent => self.open_pick(PickKind::Recent),
+            Cmd::ReopenClosed => {
+                while let Some(p) = self.closed.pop() {
+                    if self.ws.find_path(&p).is_none() && p.is_file() {
+                        self.open_path(p, None);
+                        break;
+                    }
+                }
+            }
+            Cmd::Save => {
+                if let Some(id) = self.ws.active_id() {
+                    self.save_doc(id, frame);
+                }
+            }
+            Cmd::SaveAs => {
+                if let Some(id) = self.ws.active_id() {
+                    self.save_as(id, frame);
+                }
+            }
+            Cmd::SaveAll => {
+                let dirty = self.ws.docs.values().filter(|d| d.is_dirty());
+                self.save_queue = dirty.map(|d| d.id).collect();
+            }
+            Cmd::Revert => self.revert(None),
+            Cmd::CloseTab => {
+                let pane = self.ws.focused;
+                self.request_close(pane, self.ws.panes[pane].active);
+            }
+            Cmd::CloseOthers => {
+                if let Some(id) = self.ws.active_id() {
+                    self.close_queue = self.ws.docs.keys().copied().filter(|d| *d != id).collect();
+                }
+            }
+            Cmd::CloseAll => self.close_queue = self.ws.docs.keys().copied().collect(),
+            Cmd::CopyPath => {
+                if let Some(p) = self.active_path() {
+                    ctx.copy_text(p.to_string_lossy().into_owned());
+                }
+            }
+            Cmd::Reveal => {
+                if let Some(p) = self.active_path()
+                    && let Err(e) = files::reveal(&p)
+                {
+                    self.toasts.error(e.to_string());
+                }
+            }
+            Cmd::Exit => ctx.send_viewport_cmd(ViewportCommand::Close),
+            Cmd::Edit(c) => self.editor_command(c, ctx),
+            Cmd::Paste => self.paste(),
+            Cmd::Op(op) => self.run_op(op, None),
+            Cmd::Find | Cmd::Replace => self.open_find(cmd == Cmd::Replace),
+            Cmd::FindNext | Cmd::FindPrev => {
+                if self.find.query.pattern.is_empty() {
+                    self.open_find(false);
+                }
+                self.jump(cmd == Cmd::FindNext);
+            }
+            Cmd::MarkAll => {
+                if self.find.query.pattern.is_empty()
+                    && let Some(s) = self.selected_line_text()
+                {
+                    self.set_pattern(&s);
+                }
+                self.find.mark_all ^= true;
+            }
+            Cmd::FindInFolder => self.open_folder_search(),
+            Cmd::GoToLine => self.goto_input = Some(String::new()),
+            Cmd::Palette => self.open_pick(PickKind::Commands),
+            Cmd::Sidebar => {
+                self.settings.sidebar ^= true;
+                if self.settings.sidebar
+                    && self.tree.root.is_none()
+                    && let Some(d) = self.active_dir()
+                {
+                    self.set_folder(d);
+                }
+            }
+            Cmd::WordWrap => self.settings.word_wrap ^= true,
+            Cmd::Whitespace => self.settings.show_whitespace ^= true,
+            Cmd::LineNumbers => self.settings.line_numbers ^= true,
+            Cmd::Minimap => self.settings.minimap ^= true,
+            Cmd::ZoomIn => self.zoom(1),
+            Cmd::ZoomOut => self.zoom(-1),
+            Cmd::ZoomReset => self.settings.zoom = 0,
+            Cmd::Split => {
+                self.ws.toggle_split();
+                self.show_active();
+            }
+            Cmd::MoveToOtherView => {
+                let pane = self.ws.focused;
+                self.ws.move_to_other(pane, self.ws.panes[pane].active);
+                self.show_active();
+            }
+            Cmd::FocusOtherView => {
+                self.ws.focused = (self.ws.focused + 1) % self.ws.panes.len();
+                self.show_active();
+            }
+            Cmd::NextTab | Cmd::PrevTab => {
+                self.ws.cycle(cmd == Cmd::NextTab);
+                self.show_active();
+            }
+            Cmd::FullScreen => {
+                let on = ctx.input(|i| i.viewport().fullscreen).unwrap_or(false);
+                ctx.send_viewport_cmd(ViewportCommand::Fullscreen(!on));
+            }
+            Cmd::PickLanguage => self.open_pick(PickKind::Language),
+            Cmd::ReopenEncoding => {
+                if self.ws.active_doc().is_some_and(|d| d.stamp.is_some()) {
+                    self.open_pick(PickKind::Reopen);
+                } else {
+                    self.toasts.info(self.t(T::NotOnDisk));
+                }
+            }
+            Cmd::ConvertEncoding => self.open_pick(PickKind::Convert),
+            Cmd::Eol(e) => self.convert_eol(e),
+            Cmd::Settings => self.settings_open = true,
+            Cmd::About => self.about_open = true,
+        }
+    }
+
+    /// Menüde onay işareti gösterilecek komutlar.
+    pub fn checked(&self, cmd: Cmd) -> bool {
+        let s = &self.settings;
+        match cmd {
+            Cmd::Sidebar => s.sidebar,
+            Cmd::WordWrap => s.word_wrap,
+            Cmd::Whitespace => s.show_whitespace,
+            Cmd::LineNumbers => s.line_numbers,
+            Cmd::Minimap => s.minimap,
+            Cmd::Split => self.ws.panes.len() > 1,
+            Cmd::MarkAll => self.find.mark_all,
+            Cmd::Eol(e) => self.ws.active_doc().is_some_and(|d| d.format.eol == e),
+            _ => false,
+        }
+    }
+
+    pub fn enabled(&self, cmd: Cmd) -> bool {
+        let Some(d) = self.ws.active_doc() else {
+            return true;
+        };
+        match cmd {
+            Cmd::Edit(Command::Undo) => d.buffer.can_undo() && !d.loading,
+            Cmd::Edit(Command::Redo) => d.buffer.can_redo() && !d.loading,
+            Cmd::Paste
+            | Cmd::Op(_)
+            | Cmd::Eol(_)
+            | Cmd::Edit(Command::Cut | Command::Indent | Command::Outdent) => !d.loading,
+            Cmd::CopyPath => d.path.is_some(),
+            Cmd::Reveal | Cmd::Revert | Cmd::ReopenEncoding => d.stamp.is_some(),
+            Cmd::FocusOtherView => self.ws.panes.len() > 1,
+            Cmd::MoveToOtherView => self.ws.panes.len() > 1 || self.ws.panes[0].tabs.len() > 1,
+            Cmd::ReopenClosed => !self.closed.is_empty(),
+            Cmd::Recent => !self.state.recent.is_empty(),
+            _ => true,
+        }
+    }
+
+    pub fn active_path(&self) -> Option<PathBuf> {
+        self.ws.active_doc()?.path.clone()
+    }
+    fn active_dir(&self) -> Option<PathBuf> {
+        parent_dir(self.active_path().as_deref())
+    }
+
+    /// Etkin sekmeyi görünür yapar ve klavyeyi editöre verir.
+    pub fn show_active(&mut self) {
+        self.scroll_to_tab = true;
+        self.focus_editor = true;
+        self.find.cancel_jump();
+    }
+
+    pub fn zoom(&mut self, delta: i32) {
+        self.settings.zoom += delta;
+        self.settings.sanitize();
+    }
+
+    pub fn dialog(&mut self, req: DialogRequest, frame: &Frame) {
+        if !self.dialog_open {
+            self.dialog_open = true;
+            self.dialogs.show(req, &self.jobs, frame);
+        }
+    }
+
+    pub fn open_pick(&mut self, kind: PickKind) {
+        self.pick = Some(Pick::new(
+            kind,
+            self.lang,
+            self.ws.active_doc(),
+            &self.state.recent,
+        ));
+    }
+
+    pub fn run_pick(&mut self, a: PickAction) {
+        self.focus_editor = true;
+        match a {
+            PickAction::Run(c) if self.enabled(c) => self.queue.push(c),
+            PickAction::Run(_) => {}
+            PickAction::Language(l) => {
+                if let Some((_, d)) = self.ws.active_mut() {
+                    d.set_language(l);
+                }
+            }
+            PickAction::Reopen(e) => self.revert(Some(e)),
+            PickAction::Convert(e, bom) => {
+                if let Some((_, d)) = self.ws.active_mut()
+                    && !d.loading
+                {
+                    d.format.encoding = e;
+                    d.format.bom = bom;
+                }
+            }
+            PickAction::Eol(e) => self.convert_eol(e),
+            PickAction::Open(p) => {
+                if p.exists() {
+                    self.open_target(p, None);
+                } else {
+                    let name = p.to_string_lossy();
+                    self.toasts.error(fill(self.lang.t(T::FileMissing), &[&name]));
+                    self.state.recent.retain(|r| *r != name);
+                }
+            }
+        }
+    }
+
+    /// Diskten yeniden okur; kaydedilmemiş değişiklik varsa önce sorar.
+    fn revert(&mut self, encoding: Option<Encoding>) {
+        let Some(d) = self.ws.active_doc() else { return };
+        if d.loading || d.saving.is_some() || d.stamp.is_none() {
+            return;
+        }
+        let id = d.id;
+        if d.is_dirty() {
+            self.prompts.push_back(Prompt::Reload { doc: id, encoding });
+        } else {
+            self.reload(id, encoding);
+        }
+    }
+
+    fn editor_command(&mut self, c: Command, ctx: &Context) {
+        let pane = self.ws.focused;
+        let options = self.ws.active_doc().map(|d| self.editor_options(d));
+        let (Some(options), Some((tab, doc))) = (options, self.ws.active_mut()) else {
+            return;
+        };
+        if doc.loading {
+            return;
+        }
+        let (key, old) = (doc.key(), doc.buffer.snapshot());
+        let changed = tab.view.exec(ctx, c, &mut doc.buffer, &mut doc.hl, &options);
+        let edits_text = matches!(c, Command::Cut | Command::Indent | Command::Outdent);
+        if !changed && edits_text && !old.index_ready() {
+            self.edit_error(&EditError::NotReady);
+        }
+        self.after_edit(pane, key, &old, None);
+        self.focus_editor = true;
+    }
+
+    fn paste(&mut self) {
+        match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
+            Ok(t) => self.paste_text(&t),
+            Err(arboard::Error::ContentNotAvailable) => {}
+            Err(e) => self.toasts.error(e.to_string()),
+        }
+    }
+
+    /// Satır sonları belgeninkine çevrilerek yapıştırılır.
+    pub fn paste_text(&mut self, text: &str) {
+        let pane = self.ws.focused;
+        let Some((tab, doc)) = self.ws.active_mut() else {
+            return;
+        };
+        if doc.loading || text.is_empty() {
+            return;
+        }
+        let mut text = text.replace("\r\n", "\n").replace('\r', "\n");
+        if doc.format.eol == Eol::CrLf {
+            text = text.replace('\n', "\r\n");
+        }
+        let (key, old) = (doc.key(), doc.buffer.snapshot());
+        match tab.view.paste(&mut doc.buffer, &mut doc.hl, &text) {
+            Ok(()) => self.after_edit(pane, key, &old, None),
+            Err(e) => self.edit_error(&e),
+        }
+        self.focus_editor = true;
+    }
+
+    pub fn convert_eol(&mut self, eol: Eol) {
+        // CR bellekte LF tutulur; dönüşüm kaydederken yapılır.
+        self.run_op(Op::ConvertEol(memory_eol(eol)), Some(eol));
+    }
+
+    /// Küçük kapsam hemen, büyük kapsam arka planda işlenir.
+    fn run_op(&mut self, op: Op, eol: Option<Eol>) {
+        let tab_width = self.settings.tab_width;
+        if self.op_running {
+            return;
+        }
+        let Some((tab, doc)) = self.ws.active_mut() else {
+            return;
+        };
+        if doc.loading {
+            return;
+        }
+        let s = doc.buffer.snapshot();
+        if !s.index_ready() {
+            self.edit_error(&EditError::NotReady);
+            return;
+        }
+        let key = doc.key();
+        let selections = tab.view.selections().to_vec();
+        let memory = memory_eol(doc.format.eol);
+        let line_comment = doc.hl.language().line_comment;
+        let selected: usize = selections.iter().map(|s| s.range().len()).sum();
+        // Bu işlemler seçim yokken yalnızca imleç satırına dokunur.
+        let local = matches!(
+            op,
+            Op::DuplicateLines
+                | Op::DeleteLines
+                | Op::MoveLinesUp
+                | Op::MoveLinesDown
+                | Op::JoinLines
+                | Op::ToggleLineComment
+                | Op::Upper
+                | Op::Lower
+                | Op::TitleCase
+                | Op::InvertCase
+        );
+        let scope = if eol.is_some() || (selected == 0 && !local) {
+            s.len()
+        } else {
+            selected
+        };
+        let work = move || {
+            let ctx = OpContext {
+                tab_width,
+                eol: memory,
+                line_comment,
+            };
+            rp_ops::apply(op, &s, &selections, &ctx).map_err(Some)
+        };
+        if scope <= INLINE_OP {
+            self.on_op(key, work(), eol);
+        } else {
+            self.op_running = true;
+            self.jobs.spawn(
+                move |_| Msg::Op {
+                    key,
+                    result: work(),
+                    eol,
+                },
+                move || Msg::Op {
+                    key,
+                    result: Err(None),
+                    eol,
+                },
+            );
+        }
+    }
+
+    pub fn on_op(&mut self, key: DocKey, result: Result<Change, Option<OpError>>, eol: Option<Eol>) {
+        let change = match result {
+            Ok(c) => c,
+            Err(e) => {
+                let text = match e {
+                    Some(OpError::Json(m)) => fill(self.t(T::InvalidJson), &[&m]),
+                    Some(OpError::NoComment) => self.t(T::NoLineComment).to_owned(),
+                    None => fill(self.t(T::OperationFailed), &[crate::jobs::PANIC]),
+                };
+                self.toasts.error(text);
+                return;
+            }
+        };
+        if self.ws.active_doc().map(Document::key) != Some(key) {
+            self.toasts.error(self.lang.t(T::DocumentChanged));
+            return;
+        }
+        if !change.edits.is_empty() && !self.apply_edits(&change.edits, change.selections) {
+            return;
+        }
+        if let (Some(e), Some((_, d))) = (eol, self.ws.active_mut()) {
+            d.format.eol = e;
+        }
+        self.focus_editor = true;
+    }
+
+    /// Tek satırlık, makul uzunluktaki seçim.
+    fn selected_line_text(&self) -> Option<String> {
+        let r = self.ws.active_tab()?.view.primary().range();
+        if r.is_empty() || r.len() > 500 {
+            return None;
+        }
+        let bytes = self.ws.active_doc()?.buffer.snapshot().read(r);
+        String::from_utf8(bytes)
+            .ok()
+            .filter(|s| !s.contains(['\n', '\r']))
+    }
+
+    fn set_pattern(&mut self, s: &str) {
+        self.find.query.pattern = if self.find.query.regex {
+            escape_regex(s)
+        } else {
+            s.to_owned()
+        };
+    }
+
+    fn open_find(&mut self, replace: bool) {
+        // Çubuk açıkken eşleşme seçilidir; kullanıcının yazdığı ifadeyi ezme.
+        if !self.find.open
+            && let Some(s) = self.selected_line_text()
+        {
+            self.set_pattern(&s);
+        }
+        self.find.open = true;
+        self.find.show_replace = replace;
+        self.find.focus = true;
+        self.find.not_found = false;
+        self.focus_editor = false;
+        let start = self.ws.active_tab().map_or(0, |t| t.view.primary().range().start);
+        self.find.origin = start;
+    }
+
+    pub fn close_find(&mut self) {
+        self.find.open = false;
+        self.find.bounds = None;
+        self.focus_editor = true;
+    }
+
+    /// Seçim içinde aramayı açar/kapatır.
+    pub fn toggle_find_in_selection(&mut self) {
+        if self.find.bounds.take().is_some() {
+            return;
+        }
+        if let Some(t) = self.ws.active_tab() {
+            let r = t.view.primary().range();
+            if !r.is_empty() {
+                self.find.origin = r.start;
+                self.find.bounds = Some(r);
+                self.find.bounds_doc = Some(t.doc);
+            }
+        }
+    }
+
+    pub fn jump(&mut self, forward: bool) {
+        let Some(t) = self.ws.active_tab() else { return };
+        let from = t.view.primary().range();
+        self.find.origin = from.start;
+        self.jump_from(from, forward);
+    }
+
+    /// Yazarken arama: hep aynı başlangıçtan ilk eşleşme.
+    pub fn jump_incremental(&mut self) {
+        let o = self.find.origin;
+        self.jump_from(o..o, true);
+    }
+
+    fn jump_from(&mut self, from: std::ops::Range<usize>, forward: bool) {
+        if let Some(d) = self.ws.active_doc()
+            && !d.loading
+        {
+            let (key, s) = (d.key(), d.buffer.snapshot());
+            let from = from.start.min(s.len())..from.end.min(s.len());
+            self.find.start_jump(&self.jobs, key, s, from, forward);
+        }
+    }
+
+    pub fn replace_one(&mut self) {
+        if let (Some(d), Some(t)) = (self.ws.active_doc(), self.ws.active_tab())
+            && !d.loading
+        {
+            let sel = t.view.primary().range();
+            self.find
+                .start_replace_one(&self.jobs, d.key(), d.buffer.snapshot(), sel);
+        }
+    }
+
+    pub fn replace_all(&mut self) {
+        if let Some(d) = self.ws.active_doc()
+            && !d.loading
+        {
+            self.find
+                .start_replace_all(&self.jobs, d.key(), d.buffer.snapshot());
+        }
+    }
+
+    fn open_folder_search(&mut self) {
+        if let Some(s) = self.selected_line_text() {
+            self.folder.query.pattern = s;
+        }
+        if self.folder.root.is_empty()
+            && let Some(d) = self.tree.root.clone().or_else(|| self.active_dir())
+        {
+            self.folder.root = d.to_string_lossy().into_owned();
+        }
+        self.folder.open = true;
+        self.folder.focus = true;
+        self.focus_editor = false;
+    }
+
+    /// Klasör araması sonucuna gider.
+    pub fn open_hit(&mut self, group: usize, hit: usize) {
+        let Some(g) = self.folder.groups.get(group) else {
+            return;
+        };
+        let h = &g.hits[hit];
+        let (path, line, range) = (g.path.clone(), h.line, h.range.clone());
+        // Kaydedilmemiş değişiklik varsa diskteki ofsetler tutmaz.
+        let edited = self
+            .ws
+            .find_path(&path)
+            .is_some_and(|id| self.ws.docs[&id].is_dirty());
+        let goto = if edited {
+            Goto::Line(line, 0)
+        } else {
+            Goto::Range(range, line)
+        };
+        self.open_path(path, Some(goto));
+    }
+
+    /// "Satıra git" girdisi: `satır` veya `satır:sütun`.
+    pub fn go_to_line(&mut self, input: &str) -> bool {
+        let mut parts = input.split([':', ',']).map(|p| p.trim().parse::<usize>());
+        let Some(Ok(line)) = parts.next() else {
+            return false;
+        };
+        let col = parts.next().and_then(Result::ok).unwrap_or(1);
+        if let Some((tab, _)) = self.ws.active_mut() {
+            tab.goto = Some(Goto::Line(line.saturating_sub(1), col.saturating_sub(1)));
+        }
+        self.focus_editor = true;
+        true
+    }
+
+    /// Uyarı şeridindeki "bendekini koru".
+    pub fn keep_mine(&mut self, id: DocId) {
+        if let Some(d) = self.ws.docs.get_mut(&id) {
+            d.stamp = match d.alert.take() {
+                Some(DiskAlert::Changed(s)) => Some(s),
+                _ => None,
+            };
+            d.force_dirty();
+        }
+    }
+}
+
+fn escape_regex(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if r"\.+*?()|[]{}^$#&-~".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
