@@ -2,6 +2,8 @@
 
 A lightweight text editor for Windows. It keeps the habits you know from Notepad++ and opens very large files without making you wait. Written in Rust with egui.
 
+Rustpad++ is an independent project. It is not affiliated with or endorsed by Notepad++.
+
 ## Features
 
 - Tabs, split view, folder tree, command palette, dark/light theme, Turkish and English interface
