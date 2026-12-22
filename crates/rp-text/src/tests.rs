@@ -1,6 +1,6 @@
 //! Crate içi testler: model karşılaştırması, indeks ilerlemesi, geri alma, dosya.
 
-use crate::file::open_with;
+use crate::file::{open_with, save_with};
 use crate::source::{BLOCK, Data, SourceHandle};
 use crate::*;
 use encoding_rs::{ISO_2022_JP, UTF_8, UTF_16BE, UTF_16LE, WINDOWS_1254};
@@ -132,8 +132,31 @@ fn bulk_edit_and_undo() {
     let edits: Vec<_> = (0..200_000).map(|i| ed(i * 8..i * 8 + 3, b"x\ny")).collect();
     b.edit(&edits, &[], &[], false).unwrap();
     check(&b.snapshot(), &splice(&data, &edits), &[1, 77_777, 1_599_998]);
-    b.undo().unwrap();
+    let after = all(&b);
+    let u = b.undo().unwrap();
     assert_eq!(all(&b), data);
+    assert!(splice(&after, &u.edits) == data);
+    let r = b.redo().unwrap();
+    assert!(r.edits == edits && all(&b) == after);
+    // Parçalı ağaç üzerinde, farklı boylarda ve aralıklarda ikinci toplu düzenleme.
+    let more: Vec<_> = (0..150_000)
+        .map(|i| {
+            let p = i * 10 + i % 7;
+            ed(p..p + i % 4, &b"\nuzun metin"[..i % 11])
+        })
+        .collect();
+    b.edit(&more, &[], &[], false).unwrap();
+    let want = splice(&after, &more);
+    check(&b.snapshot(), &want, &[5, 700_001, 1_400_000]);
+    let u = b.undo().unwrap();
+    assert!(splice(&want, &u.edits) == after && all(&b) == after);
+    assert!(b.redo().unwrap().edits == more);
+    // Aynı noktaya yığılmış eklemeler (yaprak bölünemez).
+    let stacked: Vec<_> = (0..100_000).map(|i| ed(3..3, &[b'a' + (i % 26) as u8])).collect();
+    b.edit(&stacked, &[], &[], false).unwrap();
+    assert!(all(&b) == splice(&want, &stacked));
+    let u = b.undo().unwrap();
+    assert!(u.edits.len() == 100_000 && all(&b) == want);
 }
 
 #[test]
@@ -504,6 +527,7 @@ fn round_trip(raw: &[u8], memory: &[u8], format: FileFormat) {
         let p = d.file(raw);
         let f = open_with(&p, None, limit).unwrap();
         assert_eq!(f.format, format, "sınır {limit}");
+        assert!(!f.lossy);
         assert_eq!(all(&f.buffer), memory);
         let stamp = save(&f.buffer.snapshot(), &p, &f.format).unwrap();
         assert_eq!(fs::read(&p).unwrap(), raw);
@@ -739,5 +763,326 @@ fn windows_metadata_and_links() {
         assert_eq!(fs::read(&p).unwrap(), b"bag");
     } else {
         eprintln!("sembolik bağ kurulamadı, denetlenmedi");
+    }
+}
+
+/// Sorguların içerik dizinle uyuşmasa da sınırlar içinde ve kendi içinde tutarlı olduğunu denetler.
+fn check_sane(s: &Snapshot, len: usize) {
+    assert_eq!(s.len(), len);
+    let lines = s.line_count();
+    let mut prev = 0;
+    for l in (0..lines).step_by(lines / 500 + 1) {
+        let start = s.line_start(l).unwrap();
+        let r = s.line_range(l).unwrap();
+        assert!(prev <= start && r.start == start && r.start <= r.end && r.end <= len);
+        prev = start;
+    }
+    for p in (0..=len).step_by(len / 700 + 1) {
+        let l = s.line_of(p);
+        assert!(l < lines && s.line_start(l).unwrap() <= p);
+        assert!(s.line_start(l + 1).is_none_or(|n| n > p));
+        assert_eq!(s.byte_at(p).is_some(), p < len);
+        assert_eq!(s.read(p..p + 100).len(), 100.min(len - p));
+    }
+    assert_eq!(s.line_start(lines), None);
+}
+
+#[test]
+fn mapped_file_rewritten_in_place() {
+    use std::io::{Seek, Write};
+    let len = BLOCK * 5 + 123;
+    let make = |every: usize| -> Vec<u8> {
+        (0..len)
+            .map(|i| if i % every == every - 1 { b'\n' } else { b'a' })
+            .collect()
+    };
+    let rewrite = |p: &PathBuf, data: &[u8]| {
+        let mut f = fs::OpenOptions::new().write(true).open(p).unwrap();
+        f.rewind().unwrap();
+        f.write_all(data).unwrap();
+    };
+    for (first, then) in [
+        (10, len + 1),
+        (len + 1, 1),
+        (10, 7),
+        (7, 10),
+        (1, len + 1),
+        (300, 40_000),
+    ] {
+        let d = Dir::new();
+        let p = d.file(&make(first));
+        let mut f = open_with(&p, None, 0).unwrap();
+        ready(&f.buffer);
+        let whole = f.buffer.snapshot();
+        let mut size = len;
+        for i in 0..40 {
+            let at = i * 2003;
+            f.buffer
+                .edit(&[ed(at..at + 3, b"q\nrs")], &[], &[], false)
+                .unwrap();
+            size += 1;
+        }
+        let edited = f.buffer.snapshot();
+        rewrite(&p, &make(then));
+        check_sane(&whole, len);
+        check_sane(&edited, size);
+        // Değişen içerik üzerinde parçalar yeniden bölünür.
+        for i in 0..40 {
+            let at = i * 1999 + 500;
+            f.buffer.edit(&[ed(at..at + 90, b"\n")], &[], &[], false).unwrap();
+            size -= 89;
+        }
+        check_sane(&f.buffer.snapshot(), size);
+        rewrite(&p, &make(first));
+        check_sane(&f.buffer.snapshot(), size);
+        while f.buffer.undo().is_some() {}
+        while f.buffer.redo().is_some() {}
+        assert_eq!(f.buffer.snapshot().len(), size);
+    }
+}
+
+#[test]
+fn mapped_file_rewritten_during_queries() {
+    use std::io::{Seek, Write};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let len = BLOCK * 4;
+    let d = Dir::new();
+    let p = d.file(&b"abc\n".repeat(len / 4));
+    let mut f = open_with(&p, None, 0).unwrap();
+    ready(&f.buffer);
+    let stop = AtomicBool::new(false);
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let mut w = fs::OpenOptions::new().write(true).open(&p).unwrap();
+            let sets = [vec![b'\n'; len], vec![b'x'; len], b"ab\r\n".repeat(len / 4)];
+            for data in sets.iter().cycle() {
+                w.rewind().unwrap();
+                w.write_all(data).unwrap();
+                if stop.load(Ordering::Relaxed) {
+                    break;
+                }
+            }
+        });
+        let _stop = StopOnDrop(&stop);
+        for i in 0..3000 {
+            let at = i * 7919 % (len - 100);
+            if i % 3 == 0 {
+                f.buffer
+                    .edit(&[ed(at..at + 40, &[b'z'; 40])], &[], &[], false)
+                    .unwrap();
+            }
+            let s = f.buffer.snapshot();
+            assert!(s.line_of(at) < s.line_count());
+            let r = s.line_range(at % s.line_count()).unwrap();
+            assert!(r.start <= r.end && r.end <= s.len());
+        }
+    });
+}
+
+struct StopOnDrop<'a>(&'a std::sync::atomic::AtomicBool);
+impl Drop for StopOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+#[test]
+fn error_messages() {
+    let d = Dir::new();
+    let missing = open(&d.0.path().join("yok"), None).err().unwrap();
+    assert_eq!(missing.message(true), "dosya veya klasör bulunamadı");
+    assert_eq!(missing.message(false), "the file or folder was not found");
+    let io = |c| FileError::Io(std::io::Error::from_raw_os_error(c));
+    #[cfg(windows)]
+    for (code, tr, en) in [
+        (5, "erişim engellendi", "access denied"),
+        (32, "başka bir program", "in use by another program"),
+        (112, "yeterli yer yok", "not enough disk space"),
+    ] {
+        assert!(io(code).message(true).contains(tr), "{code}");
+        assert!(io(code).message(false).contains(en), "{code}");
+    }
+    let un = FileError::Unencodable {
+        encoding: "windows-1254",
+        offset: 7,
+    };
+    for e in [missing, io(1), un, FileError::Changed] {
+        assert_eq!(e.message(true), e.to_string());
+        assert_ne!(e.message(true), e.message(false));
+    }
+}
+
+#[test]
+fn save_checked_detects_external_change() {
+    let d = Dir::new();
+    let f = FileFormat::default();
+    let s = Buffer::from_bytes(b"yeni".to_vec()).snapshot();
+    let p = d.file(b"asil");
+    let stamp = FileStamp::of(&p).unwrap();
+
+    // Kaydetme sürerken değişti.
+    let e = save_with(&s, &p, &f, Some(stamp), || fs::write(&p, b"baskasi").unwrap());
+    assert!(matches!(e, Err(FileError::Changed)));
+    assert_eq!(fs::read(&p).unwrap(), b"baskasi");
+    // Başlamadan önce değişmişti.
+    let e = save_checked(&s, &p, &f, Some(stamp));
+    assert!(matches!(e, Err(FileError::Changed)));
+    assert_eq!(fs::read(&p).unwrap(), b"baskasi");
+    assert_eq!(d.names(), 1);
+
+    // Güncel damga ve denetimsiz kayıt geçer; dönen damga sonraki kayda uyar.
+    let stamp = save_checked(&s, &p, &f, FileStamp::of(&p).ok()).unwrap();
+    let stamp = save_checked(&s, &p, &f, Some(stamp)).unwrap();
+    fs::write(&p, b"baskasi").unwrap();
+    save_checked(&s, &p, &f, None).unwrap();
+    assert_eq!(fs::read(&p).unwrap(), b"yeni");
+    // Silinmiş hedef yeniden oluşturulur.
+    fs::remove_file(&p).unwrap();
+    save_checked(&s, &p, &f, Some(stamp)).unwrap();
+    let e = save_with(&s, &p, &f, FileStamp::of(&p).ok(), || {
+        fs::remove_file(&p).unwrap()
+    });
+    assert!(e.is_ok());
+    assert_eq!(fs::read(&p).unwrap(), b"yeni");
+    assert_eq!(d.names(), 1);
+}
+
+/// `lossy`, düzenlemeden kaydetmenin gerçek sonucuyla aynı şeyi söylemeli.
+fn check_lossy(raw: &[u8], enc: Encoding) -> bool {
+    let d = Dir::new();
+    let p = d.file(raw);
+    let mut result = None;
+    for limit in [u64::MAX, 0] {
+        let f = open_with(&p, Some(enc), limit).unwrap();
+        let out = d.0.path().join("cikti");
+        let same = save(&f.buffer.snapshot(), &out, &f.format).is_ok() && fs::read(&out).unwrap() == raw;
+        assert_eq!(
+            f.lossy,
+            !same,
+            "{} {:02X?}",
+            enc.name(),
+            &raw[..raw.len().min(40)]
+        );
+        assert!(result.is_none_or(|r| r == f.lossy));
+        result = Some(f.lossy);
+    }
+    result.unwrap()
+}
+
+#[test]
+fn lossy_known_cases() {
+    use encoding_rs::*;
+    for (enc, text) in [
+        (SHIFT_JIS, "日本語テキスト ｶﾅ abc\r\n"),
+        (EUC_JP, "日本語テキスト abc\n"),
+        (GBK, "简体中文 abc\n"),
+        (GB18030, "简体中文 😀 abc\r"),
+        (BIG5, "繁體中文 abc\n"),
+        (EUC_KR, "한국어 abc\n"),
+        (ISO_2022_JP, "日本 abc 語\n"),
+    ] {
+        // Çözücünün 1 MB'lık tamponunu aşan metin.
+        let text = text.repeat(50_000);
+        let (raw, _, bad) = enc.encode(&text);
+        assert!(!bad && !check_lossy(&raw, enc), "{}", enc.name());
+        let mut broken = raw.into_owned();
+        broken.push(0xFF);
+        assert!(check_lossy(&broken, enc), "{}", enc.name());
+    }
+    // NEC ve IBM ek alanlarında aynı karakterin iki kodu: ≒ (81E0, 8790).
+    assert!(!check_lossy(b"a\x81\xE0b", SHIFT_JIS));
+    assert!(check_lossy(b"a\x87\x90b", SHIFT_JIS));
+    // Tek kalan UTF-16 baytı, yanlış elle seçilen kodlama.
+    assert!(check_lossy(b"a\0b", UTF_16LE));
+    assert!(check_lossy(b"kap\xFD ta\xFE", GBK));
+    assert!(!check_lossy(b"a\xFFb", UTF_8));
+    let d = Dir::new();
+    assert!(open_with(&d.file(b"\xFF\xFEa\0b"), None, 0).unwrap().lossy);
+    // Tek baytlı kodlamaların birebir olduğu varsayımı: 256 baytın hepsi.
+    for enc in [
+        IBM866,
+        ISO_8859_2,
+        ISO_8859_3,
+        ISO_8859_4,
+        ISO_8859_5,
+        ISO_8859_6,
+        ISO_8859_7,
+        ISO_8859_8,
+        ISO_8859_8_I,
+        ISO_8859_10,
+        ISO_8859_13,
+        ISO_8859_14,
+        ISO_8859_15,
+        ISO_8859_16,
+        KOI8_R,
+        KOI8_U,
+        MACINTOSH,
+        WINDOWS_874,
+        WINDOWS_1250,
+        WINDOWS_1251,
+        WINDOWS_1252,
+        WINDOWS_1253,
+        WINDOWS_1254,
+        WINDOWS_1255,
+        WINDOWS_1256,
+        WINDOWS_1257,
+        WINDOWS_1258,
+        X_MAC_CYRILLIC,
+        X_USER_DEFINED,
+    ] {
+        assert!(enc.is_single_byte());
+        for b in 0..=255u8 {
+            let raw = [b];
+            let (text, bad) = enc.decode_without_bom_handling(&raw);
+            assert!(bad || enc.encode(&text).0[..] == raw, "{} {b:02X}", enc.name());
+        }
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(200))]
+    #[test]
+    fn lossy_matches_real_save(
+        raw in prop::collection::vec(prop_oneof![3 => 0x81u8..=0xFE, 2 => 0x20u8..0x7F, 1 => any::<u8>()], 0..12),
+        enc in prop::sample::select(vec![
+            encoding_rs::SHIFT_JIS, encoding_rs::EUC_JP, encoding_rs::GBK, encoding_rs::GB18030,
+            encoding_rs::BIG5, encoding_rs::EUC_KR, ISO_2022_JP, UTF_16LE, UTF_16BE,
+            WINDOWS_1254, encoding_rs::WINDOWS_1253, UTF_8,
+        ]),
+    ) {
+        check_lossy(&raw, enc);
+    }
+}
+
+/// Tüm iki baytlı diziler: denetleyicinin kararı gerçek kodlayıcıyla aynı mı?
+#[test]
+fn verifier_matches_encoder_for_all_pairs() {
+    use crate::encoding::Verifier;
+    for enc in [
+        encoding_rs::SHIFT_JIS,
+        encoding_rs::EUC_JP,
+        encoding_rs::GBK,
+        encoding_rs::GB18030,
+        encoding_rs::BIG5,
+        encoding_rs::EUC_KR,
+    ] {
+        for lead in 0x81..=0xFEu8 {
+            for trail in 0x40..=0xFEu8 {
+                let raw = [lead, trail];
+                let (text, bad) = enc.decode_without_bom_handling(&raw);
+                if bad {
+                    continue;
+                }
+                let (back, _, unmapped) = enc.encode(&text);
+                let mut v = Verifier::new(&raw, enc);
+                v.feed(text.as_bytes());
+                assert_eq!(
+                    v.finish(),
+                    !unmapped && back[..] == raw,
+                    "{} {raw:02X?}",
+                    enc.name()
+                );
+            }
+        }
     }
 }

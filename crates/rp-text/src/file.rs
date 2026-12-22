@@ -1,4 +1,4 @@
-use crate::encoding::{self, EolScan, Writer};
+use crate::encoding::{self, EolScan, Verifier, Writer};
 use crate::source::{Data, SourceHandle};
 use crate::{Buffer, Snapshot, replace};
 use encoding_rs::UTF_8;
@@ -59,15 +59,61 @@ pub struct LoadedFile {
     pub buffer: Buffer,
     pub format: FileFormat,
     pub stamp: FileStamp,
+    /// Hiç düzenlemeden, algılanan (veya seçilen) kodlamayla kaydetmek dosyanın baytlarını
+    /// aynen üretmez: bozuk baytlar, tek kalan UTF-16 baytı ya da aynı karakterin birden
+    /// çok karşılığı olan kodlamalar (Shift_JIS, Big5, GBK...).
+    pub lossy: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum FileError {
-    #[error("{0}")]
+    #[error("{}", io_message(.0, true))]
     Io(#[from] std::io::Error),
     /// İçerik hedef kodlamada gösterilemiyor; dosyaya dokunulmadı.
     #[error("içerik {encoding} kodlamasında gösterilemiyor (bayt {offset})")]
     Unencodable { encoding: &'static str, offset: usize },
+    /// Hedef, beklenen halinden farklı; dosyaya dokunulmadı.
+    #[error("dosya başka bir program tarafından değiştirildi")]
+    Changed,
+}
+
+impl FileError {
+    /// Kullanıcıya gösterilecek ileti. Türkçesi `Display` ile aynıdır.
+    pub fn message(&self, turkish: bool) -> String {
+        if turkish {
+            return self.to_string();
+        }
+        match self {
+            Self::Io(e) => io_message(e, false),
+            Self::Unencodable { encoding, offset } => {
+                format!("the content cannot be represented in {encoding} (byte {offset})")
+            }
+            Self::Changed => "the file was changed by another program".into(),
+        }
+    }
+}
+
+fn io_message(e: &io::Error, turkish: bool) -> String {
+    use io::ErrorKind as K;
+    // Windows'ta paylaşım ve kilit ihlalinin ayrı bir türü yoktur.
+    let in_use = cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33 | 1224));
+    let (tr, en) = match e.kind() {
+        _ if in_use => (
+            "dosya başka bir program tarafından kullanılıyor",
+            "the file is in use by another program",
+        ),
+        K::NotFound => ("dosya veya klasör bulunamadı", "the file or folder was not found"),
+        K::PermissionDenied => (
+            "erişim engellendi; dosya salt okunur olabilir veya izniniz yok",
+            "access denied; the file may be read-only or you lack permission",
+        ),
+        K::StorageFull | K::QuotaExceeded => ("diskte yeterli yer yok", "there is not enough disk space"),
+        K::ReadOnlyFilesystem => ("disk yazmaya karşı korumalı", "the disk is write-protected"),
+        // Kalanlarda işletim sisteminin kendi metni en açıklayıcı olandır.
+        _ if turkish => return format!("dosya işlemi başarısız: {e}"),
+        _ => return format!("the file operation failed: {e}"),
+    };
+    if turkish { tr } else { en }.into()
 }
 
 /// Bu boyuttan itibaren dosya belleğe okunmaz, eşlenir.
@@ -108,7 +154,7 @@ pub(crate) fn open_with(
         (Some(w), _) => (w, 0),
         (None, None) => (encoding::detect(bytes, big), 0),
     };
-    let done = |data: Data, encoding: Encoding, eol: Option<Eol>| LoadedFile {
+    let done = |data: Data, encoding: Encoding, eol: Option<Eol>, lossy: bool| LoadedFile {
         buffer: Buffer::from_source(match data {
             Data::Mem(_) => SourceHandle::indexed(data),
             Data::Map { .. } => SourceHandle::background(data),
@@ -119,13 +165,14 @@ pub(crate) fn open_with(
             eol: eol.unwrap_or(FileFormat::default().eol),
         },
         stamp,
+        lossy,
     };
 
     if encoding != UTF_8 {
-        let (text, eol, lossy) = transcode(&bytes[bom_len..], encoding, big)?;
+        let t = transcode(&bytes[bom_len..], encoding, big)?;
         // Tahmin tutmadıysa baytları bozmak yerine ham içerik gösterilir.
-        if !(lossy && wanted.is_none() && bom_len == 0) {
-            return Ok(done(text, encoding, eol));
+        if !(t.errors && wanted.is_none() && bom_len == 0) {
+            return Ok(done(t.data, encoding, t.eol, !t.exact));
         }
         encoding = UTF_8;
     }
@@ -133,8 +180,8 @@ pub(crate) fn open_with(
     let body = &bytes[bom_len..];
     let eol = raw_eol(body);
     if eol == Some(Eol::Cr) && big {
-        let (text, ..) = transcode(body, UTF_8, true)?;
-        return Ok(done(text, encoding, eol));
+        let t = transcode(body, UTF_8, true)?;
+        return Ok(done(t.data, encoding, t.eol, false));
     }
     match &mut data {
         Data::Map { skip, .. } => *skip = bom_len,
@@ -145,7 +192,7 @@ pub(crate) fn open_with(
             }
         }
     }
-    Ok(done(data, encoding, eol))
+    Ok(done(data, encoding, eol, false))
 }
 
 fn map(file: &File, skip: usize) -> io::Result<Data> {
@@ -175,14 +222,24 @@ fn raw_eol(body: &[u8]) -> Option<Eol> {
     scan.eol()
 }
 
+struct Transcoded {
+    data: Data,
+    eol: Option<Eol>,
+    /// Karşılığı olmayan bayt var.
+    errors: bool,
+    /// Geri çevrilince aynı baytlar çıkıyor.
+    exact: bool,
+}
+
 /// UTF-8'e çevirir ve CR-only metni LF yapar: küçükse belleğe, büyükse geçici dosyaya.
-/// Üçüncü değer, karşılığı olmayan bayt bulunup bulunmadığıdır.
-fn transcode(src: &[u8], encoding: Encoding, big: bool) -> Result<(Data, Option<Eol>, bool), FileError> {
+fn transcode(src: &[u8], encoding: Encoding, big: bool) -> Result<Transcoded, FileError> {
     let mut scan = EolScan::default();
+    let mut verify = Verifier::new(src, encoding);
     // Çevrilecek bir şey yoksa akış aynen kopyalanır (büyük CR-only UTF-8).
     let mut run = |sink: &mut dyn FnMut(&[u8]) -> io::Result<()>| {
         let mut tee = |c: &[u8]| {
             scan.feed(c);
+            verify.feed(c);
             sink(c)
         };
         if encoding == UTF_8 {
@@ -191,30 +248,36 @@ fn transcode(src: &[u8], encoding: Encoding, big: bool) -> Result<(Data, Option<
             encoding::decode(src, encoding, &mut tee)
         }
     };
-    if !big {
+    let (data, errors) = if big {
+        // Windows'ta tutamaç kapanınca (süreç çökse de) silinir.
+        let mut tmp = tempfile::tempfile()?;
+        let errors = run(&mut |c| tmp.write_all(c))?;
+        if tmp.metadata()?.len() == 0 {
+            (Data::Mem(Vec::new()), errors)
+        } else {
+            if scan.eol() == Some(Eol::Cr) {
+                // GÜVENLİK: geçici dosyayı yalnızca bu süreç kullanır.
+                cr_to_lf(&mut unsafe { memmap2::MmapMut::map_mut(&tmp)? });
+            }
+            (map(&tmp, 0)?, errors)
+        }
+    } else {
         let mut out = Vec::with_capacity(src.len());
-        let lossy = run(&mut |c| {
+        let errors = run(&mut |c| {
             out.extend_from_slice(c);
             Ok(())
         })?;
-        let eol = scan.eol();
-        if eol == Some(Eol::Cr) {
+        if scan.eol() == Some(Eol::Cr) {
             cr_to_lf(&mut out);
         }
-        return Ok((Data::Mem(out), eol, lossy));
-    }
-    // Windows'ta tutamaç kapanınca (süreç çökse de) silinir.
-    let mut tmp = tempfile::tempfile()?;
-    let lossy = run(&mut |c| tmp.write_all(c))?;
-    let eol = scan.eol();
-    if tmp.metadata()?.len() == 0 {
-        return Ok((Data::Mem(Vec::new()), eol, lossy));
-    }
-    if eol == Some(Eol::Cr) {
-        // GÜVENLİK: geçici dosyayı yalnızca bu süreç kullanır.
-        cr_to_lf(&mut unsafe { memmap2::MmapMut::map_mut(&tmp)? });
-    }
-    Ok((map(&tmp, 0)?, eol, lossy))
+        (Data::Mem(out), errors)
+    };
+    Ok(Transcoded {
+        data,
+        eol: scan.eol(),
+        errors,
+        exact: !errors && verify.finish(),
+    })
 }
 
 /// Görüntüyü güvenli biçimde (geçici dosya + yer değiştirme) kaydeder. Arka plan iş parçacığından çağrılabilir.
@@ -222,6 +285,31 @@ fn transcode(src: &[u8], encoding: Encoding, big: bool) -> Result<(Data, Option<
 /// Sembolik bağ izlenir. Yeni içerik diske işlenmeden hedefe dokunulmaz; hata halinde hedef
 /// olduğu gibi kalır. Kaydedilen görüntü hedefin kendisine eşli olabilir.
 pub fn save(snapshot: &Snapshot, path: &Path, format: &FileFormat) -> Result<FileStamp, FileError> {
+    save_checked(snapshot, path, format, None)
+}
+
+/// `save` gibidir; ayrıca hedef `expected` halinde değilse `FileError::Changed` döner ve hedefe
+/// dokunmaz. Denetim yazmadan önce ve yer değiştirmeden hemen önce yapılır. `None`: denetim yok.
+///
+/// Hedef artık yoksa (silinmiş, taşınmış) ezilecek bir şey olmadığından dosya yeniden
+/// oluşturulur; bu `Changed` sayılmaz.
+pub fn save_checked(
+    snapshot: &Snapshot,
+    path: &Path,
+    format: &FileFormat,
+    expected: Option<FileStamp>,
+) -> Result<FileStamp, FileError> {
+    save_with(snapshot, path, format, expected, || {})
+}
+
+/// `written`: içerik yazıldıktan sonra, son denetimden önce çağrılır (testler için).
+pub(crate) fn save_with(
+    snapshot: &Snapshot,
+    path: &Path,
+    format: &FileFormat,
+    expected: Option<FileStamp>,
+    written: impl FnOnce(),
+) -> Result<FileStamp, FileError> {
     let target = follow_links(path)?;
     // Yer değiştirme salt okunur hedefi de ezebilirdi; yazma izni önceden denetlenir.
     match OpenOptions::new().write(true).open(&target) {
@@ -229,10 +317,19 @@ pub fn save(snapshot: &Snapshot, path: &Path, format: &FileFormat) -> Result<Fil
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return Err(e.into()),
     }
+    let check = || match (expected, FileStamp::of(&target)) {
+        (None, _) => Ok(()),
+        (Some(want), Ok(now)) if want == now => Ok(()),
+        (Some(_), Ok(_)) => Err(FileError::Changed),
+        (Some(_), Err(e)) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        (Some(_), Err(e)) => Err(e.into()),
+    };
+    check()?;
     let tmp = replace::temp_for(&target)?;
     write_to(snapshot, tmp.as_file(), format)?;
     tmp.as_file().sync_all()?;
-    replace::commit(tmp, &target)?;
+    written();
+    replace::commit(tmp, &target, check)?;
     Ok(FileStamp::of(&target)?)
 }
 

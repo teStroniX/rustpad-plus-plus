@@ -2,7 +2,7 @@
 
 use crate::file::{Encoding, Eol, FileError};
 use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
-use encoding_rs::{CoderResult, EncoderResult, UTF_8, UTF_16BE, UTF_16LE};
+use encoding_rs::{CoderResult, EncoderResult, ISO_2022_JP, UTF_8, UTF_16BE, UTF_16LE};
 use std::io::{self, Write};
 
 const MB: usize = 1 << 20;
@@ -360,4 +360,137 @@ impl<W: Write> Writer<W> {
             }
         }
     }
+}
+
+/// Çevrilen metnin kaynağın baytlarını aynen geri verip vermediğini akış halinde denetler.
+///
+/// UTF-8 ve UTF-16 (çözme hatası yoksa) ile tek baytlı kodlamalar birebirdir, denetlenmez.
+pub(crate) enum Verifier<'a> {
+    Exact,
+    /// Durumsuz çok baytlı kodlama. Her karakterin karşılığı bir kez hesaplanır, çünkü
+    /// `encoding_rs` Çince/Japonca kodlamada tabloyu doğrusal arar.
+    Table {
+        encoding: Encoding,
+        rest: &'a [u8],
+        ok: bool,
+        /// BMP karakteri -> kodlanmış baytlar (0: hesaplanmadı).
+        cache: Vec<u32>,
+    },
+    /// Durumlu kodlama (ISO-2022-JP): gerçek yazıcıyla.
+    Stream(Box<Writer<Matches<'a>>>, bool),
+}
+
+/// Yazılanı beklenen baytlarla karşılaştırır.
+pub(crate) struct Matches<'a> {
+    rest: &'a [u8],
+    ok: bool,
+}
+
+impl Write for Matches<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        match self.rest.strip_prefix(buf) {
+            Some(rest) => self.rest = rest,
+            None => self.ok = false,
+        }
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Kodlanamayan karakter. Gerçek bir dizi değildir.
+const UNMAPPED: u32 = u32::MAX;
+
+/// Karakterin baytları, ilk bayt en altta. Çok baytlı dizide 0 bulunmadığından uzunluk
+/// değerden anlaşılır.
+fn encode_char(encoding: Encoding, c: char) -> u32 {
+    let mut out = [0; 16];
+    let mut enc = encoding.new_encoder();
+    match enc.encode_from_utf8_without_replacement(c.encode_utf8(&mut [0; 4]), &mut out, true) {
+        (EncoderResult::InputEmpty, _, 1..=4) => u32::from_le_bytes([out[0], out[1], out[2], out[3]]),
+        _ => UNMAPPED,
+    }
+}
+
+impl<'a> Verifier<'a> {
+    pub fn new(src: &'a [u8], encoding: Encoding) -> Self {
+        let utf = [UTF_8, UTF_16LE, UTF_16BE].contains(&encoding);
+        if utf || encoding.is_single_byte() {
+            return Self::Exact;
+        }
+        if encoding == ISO_2022_JP {
+            let m = Matches { rest: src, ok: true };
+            if let Ok(w) = Writer::new(m, encoding, false, false) {
+                return Self::Stream(Box::new(w), true);
+            }
+        }
+        Self::Table {
+            encoding,
+            rest: src,
+            ok: true,
+            cache: vec![0; 0x1_0000],
+        }
+    }
+    /// `text`: çözücünün verdiği, karakter sınırında biten parça.
+    pub fn feed(&mut self, text: &[u8]) {
+        match self {
+            Self::Exact => {}
+            Self::Stream(w, ok) => *ok = *ok && w.window(text, 0, true).is_ok(),
+            Self::Table {
+                encoding,
+                rest,
+                ok,
+                cache,
+            } => {
+                if *ok {
+                    match match_table(encoding, rest, cache, text) {
+                        Some(r) => *rest = r,
+                        None => *ok = false,
+                    }
+                }
+            }
+        }
+    }
+    /// Tüm kaynak aynen üretildi mi?
+    pub fn finish(self) -> bool {
+        match self {
+            Self::Exact => true,
+            Self::Stream(w, ok) => ok && w.finish().is_ok_and(|m| m.ok && m.rest.is_empty()),
+            Self::Table { rest, ok, .. } => ok && rest.is_empty(),
+        }
+    }
+}
+
+/// `text`in karşılığı `rest`in başındaysa kalanı verir.
+fn match_table<'a>(
+    encoding: Encoding,
+    mut rest: &'a [u8],
+    cache: &mut [u32],
+    text: &[u8],
+) -> Option<&'a [u8]> {
+    let mut text = std::str::from_utf8(text).ok()?;
+    while !text.is_empty() {
+        let n = encoding_rs::Encoding::ascii_valid_up_to(text.as_bytes());
+        rest = rest.strip_prefix(&text.as_bytes()[..n])?;
+        text = &text[n..];
+        for c in text.chars().take_while(|c| !c.is_ascii()) {
+            let code = match cache.get_mut(c as usize) {
+                Some(slot) => {
+                    if *slot == 0 {
+                        *slot = encode_char(encoding, c);
+                    }
+                    *slot
+                }
+                None => encode_char(encoding, c),
+            };
+            if code == UNMAPPED {
+                return None;
+            }
+            let len = 4 - code.leading_zeros() as usize / 8;
+            rest = rest.strip_prefix(&code.to_le_bytes()[..len])?;
+            text = &text[c.len_utf8()..];
+        }
+    }
+    Some(rest)
 }
