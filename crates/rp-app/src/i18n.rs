@@ -180,8 +180,9 @@ strings! {
     EolCrLf: "Windows (CRLF)", "Windows (CR LF)";
     EolLf: "Unix (LF)", "Unix (LF)";
     EolCr: "Eski Mac (CR)", "Classic Mac (CR)";
-    JsonFormat: "JSON biçimlendir", "Format JSON";
-    JsonMinify: "JSON sıkıştır", "Minify JSON";
+    Format: "Belgeyi biçimlendir", "Format document";
+    Minify: "Belgeyi küçült", "Minify document";
+    NoFormat: "{0} için biçimlendirme desteklenmiyor. Desteklenenler: JSON, SQL, XML, HTML, CSS, SCSS, Less, JavaScript, TypeScript", "Formatting is not supported for {0}. Supported: JSON, SQL, XML, HTML, CSS, SCSS, Less, JavaScript, TypeScript";
     PlainText: "Düz metin", "Plain text";
     Encoding: "Kodlama", "Encoding";
     PickCommandHint: "Komut ara", "Search commands";

@@ -414,8 +414,8 @@ pub static COMMANDS: &[Def] = &[
     def(M, Cmd::Eol(Eol::CrLf), T::EolCrLf, &[]).sep().sub(T::SubEol),
     def(M, Cmd::Eol(Eol::Lf), T::EolLf, &[]).sub(T::SubEol),
     def(M, Cmd::Eol(Eol::Cr), T::EolCr, &[]).sub(T::SubEol),
-    def(M, Cmd::Op(Op::JsonFormat), T::JsonFormat, &[]).ed().sep(),
-    def(M, Cmd::Op(Op::JsonMinify), T::JsonMinify, &[]).ed(),
+    def(M, Cmd::Op(Op::Format), T::Format, &[]).ed().sep(),
+    def(M, Cmd::Op(Op::Minify), T::Minify, &[]).ed(),
     //
     def(X, Cmd::Compare, T::Compare, &[ctrl(Key::F7)]),
     def(X, Cmd::NextDiff, T::NextDiff, &[key(Key::F7)]),

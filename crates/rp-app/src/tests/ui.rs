@@ -314,7 +314,7 @@ fn u9_errors_follow_the_language() {
     assert_ne!(Fault::Panic.text(Lang::Tr), Fault::Panic.text(Lang::En));
     let d = dir("{");
     let mut env = start(&d.data, &[&d.file]);
-    env.app().queue.push(Cmd::Op(Op::JsonFormat));
+    env.app().queue.push(Cmd::Op(Op::Format));
     env.until("hata", |a| !a.toasts.0.is_empty());
     let t = env.app().toasts.0[0].text.clone();
     assert!(t.to_lowercase().starts_with("invalid json"), "{t}");
@@ -578,4 +578,37 @@ fn theme_list_previews_and_escape_restores() {
     assert!(!e.h.ctx.global_style().visuals.dark_mode);
     let saved = std::fs::read_to_string(data.join("settings.toml")).unwrap();
     assert!(saved.contains("theme = \"solarized-light\""), "{saved}");
+}
+
+#[test]
+fn format_follows_the_document_language() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |name: &str, text: &str| {
+        let p = dir.path().join(name);
+        std::fs::write(&p, text).unwrap();
+        p
+    };
+    let sql = write("a.sql", "select a,b from t\n");
+    let css = write("a.css", "a{b:c}\n");
+    let py = write("a.py", "x  =  1");
+    let mut e = start(&dir.path().join("data"), &[&sql]);
+    let mut run = |file: Option<&std::path::Path>, op| {
+        if let Some(f) = file {
+            e.app()
+                .open_with(f.to_path_buf(), None, crate::documents::IfMissing::Forget);
+            e.until("açma", |a| {
+                a.ws.active_doc()
+                    .is_some_and(|d| !d.loading && d.path.as_deref() == Some(f))
+            });
+        }
+        e.app().queue.push(Cmd::Op(op));
+        e.h.run_steps(4);
+        (e.text(), e.app().toasts.0.last().map(|t| t.text.clone()))
+    };
+    assert_eq!(run(None, Op::Format).0, "select\n    a,\n    b\nfrom t\n");
+    assert_eq!(run(None, Op::Minify).0, "select a,b from t\n");
+    assert_eq!(run(Some(&css), Op::Format).0, "a {\n    b: c\n}\n");
+    let (text, toast) = run(Some(&py), Op::Format);
+    assert_eq!(text, "x  =  1");
+    assert!(toast.unwrap().contains("not supported for Python"));
 }

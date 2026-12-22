@@ -56,6 +56,7 @@ fn ctx() -> OpContext<'static> {
         eol: Eol::Lf,
         line_comment: Some("//"),
         insert_spaces: true,
+        syntax: None,
     }
 }
 
@@ -411,7 +412,7 @@ fn eol() {
 #[test]
 fn json() {
     check(
-        JsonFormat,
+        Format,
         &[
             (
                 " {\"b\":1.0,\"a\":[1E5,{}, [ ]],\"b\":\"\\u00e7\"}\n",
@@ -425,31 +426,25 @@ fn json() {
         eol: Eol::CrLf,
         ..ctx()
     };
-    check_with(&two, JsonFormat, &[("[1,2]", "[\r\n  1,\r\n  2\r\n]")]);
-    check(
-        JsonMinify,
-        &[("{ \"a b\" : [ 1 , -0 ] }\n", "{\"a b\":[1,-0]}\n"), ("1", "1")],
-    );
-    let err = |d: &str| {
-        run(JsonFormat, d.as_bytes(), &[], &ctx())
-            .unwrap_err()
-            .to_string()
-    };
+    check_with(&two, Format, &[("[1,2]", "[\r\n  1,\r\n  2\r\n]")]);
+    check(Minify, &[("{ \"a b\" : [ 1 , -0 ] }\n", "{\"a b\":[1,-0]}\n")]);
+    let err = |d: &str| run(Format, d.as_bytes(), &[], &ctx()).unwrap_err().to_string();
     assert_eq!(
         err("{\n \"ş\": x}"),
         "geçersiz JSON: satır 2, sütun 7: değer bekleniyordu"
     );
-    let e = run(JsonMinify, "{\n \"ş\": x}".as_bytes(), &[], &ctx()).unwrap_err();
+    let e = run(Minify, "{\n \"ş\": x}".as_bytes(), &[], &ctx()).unwrap_err();
     assert_eq!(
         e.message(false),
         "invalid JSON: line 2, column 7: expected a value"
     );
-    assert!(matches!(e, OpError::Json(j) if (j.line, j.column) == (2, 7)));
+    assert!(matches!(e, OpError::Syntax(j) if (j.line, j.column) == (2, 7)));
     assert!(err("[1,]").contains("sütun 4"));
-    assert!(err("").contains("bitiyor"));
+    assert!(err("[").contains("bitiyor"));
+    assert_eq!(run(Format, b"abc", &[], &ctx()).unwrap_err(), OpError::NoFormat);
     // Derin iç içelik yığını taşırmaz.
     let deep = [b"[".repeat(100_000), b"]".repeat(100_000)].concat();
-    assert_eq!(run(JsonMinify, &deep, &[], &ctx()).unwrap().0, deep);
+    assert_eq!(run(Minify, &deep, &[], &ctx()).unwrap().0, deep);
 }
 
 #[test]
@@ -774,10 +769,10 @@ proptest! {
             .filter_map(|c| match c { '[' => Some(']'), '{' => Some('}'), _ => None }).collect();
         for text in [parts.concat(), format!("{nested}{}{close}", parts[0]), format!("{nested}[1, \"x\"]{close}")] {
             let want = serde_json::from_str::<serde_json::Value>(&text).ok();
-            let pretty = json::reformat(text.as_bytes(), Some(&json::Style { indent: 2, eol: b"\n" })).ok();
+            let pretty = format::json::reformat(text.as_bytes(), Some(&format::Style { unit: b"  ".to_vec(), eol: b"\n", base: vec![] })).ok();
             prop_assert_eq!(want.is_some(), pretty.is_some(), "{}", text);
             if let (Some(v), Some(p)) = (want, pretty) {
-                let min = json::reformat(&p, None).unwrap();
+                let min = format::json::reformat(&p, None).unwrap();
                 prop_assert_eq!(serde_json::to_string_pretty(&v).unwrap(), String::from_utf8(p).unwrap());
                 prop_assert_eq!(serde_json::to_string(&v).unwrap(), String::from_utf8(min).unwrap());
             }

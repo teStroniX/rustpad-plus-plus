@@ -3,7 +3,7 @@
 //!
 //! **Kapsam.** Sıralama, ters çevirme, yinelenen/boş satır silme, kırpma ve sekme dönüşümü:
 //! boş olmayan seçimlerin satırları; hiç seçim yoksa tüm belge. Çoğalt/sil/taşı/birleştir/yorum:
-//! imleç veya seçim satırları. Harf dönüşümü: yalnızca seçili metin. JSON: seçili metin, yoksa
+//! imleç veya seçim satırları. Harf dönüşümü: yalnızca seçili metin. Biçimlendirme ve küçültme: seçili metin, yoksa
 //! tüm belge. `ConvertEol`: her zaman tüm belge.
 //!
 //! **Son satır.** Belge `\n` ile bitiyorsa sondaki boş satır gerçek satır sayılmaz: sıralanmaz,
@@ -17,7 +17,7 @@
 //! Tek fark, `İ` küçültülünce birleşik noktalı `i̇` yerine düz `i` olur.
 mod case;
 mod collate;
-mod json;
+mod format;
 mod lines;
 mod map;
 mod merge;
@@ -26,6 +26,7 @@ mod text;
 #[cfg(test)]
 mod tests;
 
+pub use format::{Syntax, SyntaxError};
 use rp_text::{Edit, Eol, Selection, Snapshot};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,8 +55,10 @@ pub enum Op {
     TitleCase,
     InvertCase,
     ToggleLineComment,
-    JsonFormat,
-    JsonMinify,
+    /// Belge türüne göre biçimlendirir.
+    Format,
+    /// Gereksiz boşlukları ve yorumları siler.
+    Minify,
     /// CR-only belgeler bellekte LF tutulduğu için `Cr`, `Lf` ile aynı düzenlemeyi üretir.
     ConvertEol(Eol),
     /// Seçili satırları bir düzey girintiler; birden çok satırda boş olanlar atlanır.
@@ -72,6 +75,8 @@ pub struct OpContext<'a> {
     pub line_comment: Option<&'a str>,
     /// `Indent` sekme yerine `tab_width` boşluk ekler.
     pub insert_spaces: bool,
+    /// Belgenin türü; `None` ise içerikten anlaşılmaya çalışılır.
+    pub syntax: Option<Syntax>,
 }
 
 #[derive(Clone, Debug)]
@@ -82,16 +87,19 @@ pub struct Change {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OpError {
-    Json(JsonError),
+    Syntax(SyntaxError),
     NoComment,
+    /// Bu tür için biçimlendirici yok.
+    NoFormat,
 }
 
 impl OpError {
     /// Kullanıcıya gösterilecek metin, Türkçe veya İngilizce. `Display` Türkçedir.
     pub fn message(&self, turkish: bool) -> String {
-        let prefix = if turkish { "geçersiz JSON" } else { "invalid JSON" };
         match self {
-            Self::Json(e) => format!("{prefix}: {}", e.message(turkish)),
+            Self::Syntax(e) => e.message(turkish),
+            Self::NoFormat if turkish => "bu belge türü için biçimlendirme desteklenmiyor".into(),
+            Self::NoFormat => "formatting is not supported for this document type".into(),
             Self::NoComment if turkish => "bu dil için satır yorumu tanımlı değil".into(),
             Self::NoComment => "no line comment is defined for this language".into(),
         }
@@ -105,34 +113,6 @@ impl std::fmt::Display for OpError {
 }
 
 impl std::error::Error for OpError {}
-
-/// JSON hatasının belgedeki yeri ve nedeni.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct JsonError {
-    /// 1 tabanlı.
-    pub line: usize,
-    /// 1 tabanlı, karakter sayısı.
-    pub column: usize,
-    cause: json::Cause,
-}
-
-impl JsonError {
-    /// Yer ve neden; "geçersiz JSON" öneki içermez.
-    pub fn message(&self, turkish: bool) -> String {
-        let (line, column, (tr, en)) = (self.line, self.column, self.cause);
-        if turkish {
-            format!("satır {line}, sütun {column}: {tr}")
-        } else {
-            format!("line {line}, column {column}: {en}")
-        }
-    }
-}
-
-impl std::fmt::Display for JsonError {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        f.write_str(&self.message(true))
-    }
-}
 
 /// Seçim boşsa sıralama gibi blok işlemleri tüm belgeye, satır işlemleri imleç satırına uygulanır.
 /// Yapılacak bir şey yoksa `edits` boştur ve seçimler aynen döner.
@@ -177,8 +157,8 @@ pub fn apply(op: Op, s: &Snapshot, selections: &[Selection], ctx: &OpContext) ->
                 .ok_or(OpError::NoComment)?;
             text::toggle_comment(s, &sels, marker.as_bytes())
         }
-        Op::JsonFormat => json::convert(s, &sels, Some(ctx)).map_err(OpError::Json)?,
-        Op::JsonMinify => json::convert(s, &sels, None).map_err(OpError::Json)?,
+        Op::Format => format::convert(s, &sels, true, ctx)?,
+        Op::Minify => format::convert(s, &sels, false, ctx)?,
         Op::ConvertEol(eol) => text::convert_eol(s, &sels, eol),
         Op::Indent => text::indent(s, &sels, ctx.tab_width.max(1), ctx.insert_spaces),
         Op::Outdent => text::outdent(s, &sels, ctx.tab_width.max(1)),

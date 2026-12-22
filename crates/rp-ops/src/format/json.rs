@@ -1,56 +1,6 @@
 //! JSON biçimlendirme. Değerler ayrıştırılıp yeniden yazılmaz, yalnızca aradaki boşluk değişir:
 //! anahtar sırası, yinelenen anahtarlar, sayı yazımı ve kaçış dizileri aynen kalır.
-use crate::case::selected;
-use crate::lines::{Outcome, eol_bytes};
-use crate::map::Mapper;
-use crate::{JsonError, OpContext};
-use rp_text::{Edit, Selection, Snapshot};
-
-/// `pretty` yoksa sıkıştırır. Baştaki ve sondaki boşluklara dokunulmaz.
-pub(crate) fn convert(
-    s: &Snapshot,
-    sels: &[Selection],
-    pretty: Option<&OpContext>,
-) -> Result<Outcome, JsonError> {
-    let mut scopes = selected(sels);
-    if scopes.is_empty() {
-        scopes.push(0..s.len());
-    }
-    let style = pretty.map(|c| Style {
-        indent: c.tab_width,
-        eol: eol_bytes(c.eol),
-    });
-    let mut edits = vec![];
-    for scope in scopes {
-        let data = s.read(scope.clone());
-        let from = data.iter().position(|&b| !is_ws(b)).unwrap_or(data.len());
-        let to = data.iter().rposition(|&b| !is_ws(b)).map_or(from, |i| i + 1);
-        let new = reformat(&data[from..to], style.as_ref()).map_err(|(at, cause)| {
-            let pos = scope.start + from + at;
-            let line = s.line_of(pos);
-            let before = s.read(s.line_start(line).unwrap_or(0)..pos);
-            let column = String::from_utf8_lossy(&before).chars().count() + 1;
-            JsonError {
-                line: line + 1,
-                column,
-                cause,
-            }
-        })?;
-        if new != data[from..to] {
-            edits.push(Edit {
-                range: scope.start + from..scope.start + to,
-                insert: new,
-            });
-        }
-    }
-    let sels = Mapper::new(&edits).selections(sels, false);
-    Ok((edits, sels))
-}
-
-pub(crate) struct Style {
-    pub indent: usize,
-    pub eol: &'static [u8],
-}
+use super::{Error, Style};
 
 fn is_ws(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n' | b'\r')
@@ -66,18 +16,12 @@ enum Expect {
     CommaOrEnd,
 }
 
-/// Hata nedeni: Türkçe, İngilizce.
-pub(crate) type Cause = (&'static str, &'static str);
-
-type Error = (usize, Cause);
-
 /// Özyinelemesizdir; iç içe derinlik sınırı yoktur. Hata, girdideki konumla döner.
 pub(crate) fn reformat(b: &[u8], style: Option<&Style>) -> Result<Vec<u8>, Error> {
     let mut out = Vec::with_capacity(b.len());
     let newline = |out: &mut Vec<u8>, depth: usize| {
         if let Some(st) = style {
-            out.extend_from_slice(st.eol);
-            out.resize(out.len() + depth * st.indent, b' ');
+            st.newline(out, depth);
         }
     };
     // `true`: nesne, `false`: dizi.

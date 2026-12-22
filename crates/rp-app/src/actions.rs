@@ -12,7 +12,7 @@ use crate::theme;
 use eframe::Frame;
 use egui::{Context, ViewportCommand};
 use rp_editor::Command;
-use rp_ops::{Change, Op, OpContext, OpError};
+use rp_ops::{Change, Op, OpContext, OpError, Syntax};
 use rp_text::{EditError, Encoding, Eol, Selection, Snapshot};
 use std::path::PathBuf;
 
@@ -401,7 +401,8 @@ impl App {
         let key = doc.key();
         let selections = tab.view.selections().to_vec();
         let memory = memory_eol(doc.format.eol);
-        let line_comment = doc.hl.language().line_comment;
+        let language = doc.hl.language();
+        let line_comment = language.line_comment;
         let selected = selections.iter().any(|s| !s.is_empty());
         // Bu işlemler seçim yokken yalnızca imleç satırına dokunur.
         let local = matches!(
@@ -430,6 +431,7 @@ impl App {
                 eol: memory,
                 line_comment,
                 insert_spaces,
+                syntax: Syntax::of_language(language.name),
             };
             rp_ops::apply(op, &s, &selections, &ctx).map_err(Some)
         };
@@ -457,6 +459,11 @@ impl App {
             Ok(c) => c,
             Err(e) => {
                 let text = match e {
+                    Some(OpError::NoFormat) => {
+                        let name = self.ws.active_doc().map(|d| d.hl.language().name);
+                        let name = name.filter(|n| *n != rp_syntax::PLAIN_TEXT.name);
+                        fill(self.t(T::NoFormat), &[name.unwrap_or(self.t(T::PlainText))])
+                    }
                     Some(e) => sentence(&e.message(self.lang.is_turkish()), self.lang),
                     None => fill(self.t(T::OperationFailed), &[self.t(T::InternalError)]),
                 };

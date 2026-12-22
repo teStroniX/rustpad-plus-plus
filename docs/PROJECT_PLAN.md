@@ -51,7 +51,7 @@ The content is written to a temporary file in the same folder, flushed to disk, 
 - **Search:** find/replace, regex, mark all, find in folder, go to line
 - **View:** dark/light theme, line numbers, word wrap, show whitespace, zoom, minimap, split view
 - **Format:** encoding detection/conversion, CRLF/LF/CR
-- **Extras:** command palette (Ctrl+Shift+P), bookmarks, folder tree, JSON formatting
+- **Extras:** command palette (Ctrl+Shift+P), bookmarks, folder tree, formatting by document type
 
 Shortcuts are the same as in Notepad++ wherever possible. The interface languages are Turkish and English.
 
@@ -63,7 +63,7 @@ Rustpad++/
     rp-text/     piece tree, line index, undo, encodings, file reading/writing
     rp-search/   buffer and folder search, replacing
     rp-diff/     differences between two documents (patience anchors + Myers)
-    rp-ops/      line and selection operations, JSON formatting
+    rp-ops/      line and selection operations, format/minify by document type
     rp-syntax/   language detection, incremental highlighting
     rp-editor/   egui editor widget: drawing, cursor, selection, keyboard/mouse
     rp-app/      window, tabs, panels, settings, session
