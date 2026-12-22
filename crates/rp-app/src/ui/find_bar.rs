@@ -96,9 +96,7 @@ impl App {
     fn find_status(&self, p: &theme::Palette) -> (String, egui::Color32) {
         let f = &self.find;
         if let Some(e) = &f.error {
-            // Çok satırlı regex hatasının özü son satırdadır.
-            let line = e.lines().last().unwrap_or_default().trim();
-            return (fill(self.t(T::BadPattern), &[line]), p.error);
+            return (e.message(self.lang.is_turkish()), p.error);
         }
         let Some(r) = &f.results else {
             return (String::new(), p.weak);

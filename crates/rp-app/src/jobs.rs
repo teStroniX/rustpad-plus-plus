@@ -85,15 +85,19 @@ pub enum Fault {
     /// İş çöktü.
     Panic,
     File(FileError),
-    Io(std::io::Error),
+}
+
+impl From<std::io::Error> for Fault {
+    fn from(e: std::io::Error) -> Self {
+        Self::File(e.into())
+    }
 }
 
 impl Fault {
     pub fn text(&self, lang: Lang) -> String {
         match self {
             Self::Panic => lang.t(T::InternalError).to_owned(),
-            Self::File(e) => e.to_string(),
-            Self::Io(e) => e.to_string(),
+            Self::File(e) => e.message(lang.is_turkish()),
         }
     }
 }

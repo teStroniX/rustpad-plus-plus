@@ -2,7 +2,7 @@
 use crate::diff;
 use crate::documents::{DocId, DocKey};
 use crate::jobs::{Jobs, Msg};
-use rp_search::{Cancel, Matcher, Query};
+use rp_search::{Cancel, Matcher, Query, SearchError};
 use rp_text::{Edit, Snapshot};
 use std::ops::Range;
 use std::time::{Duration, Instant};
@@ -68,7 +68,7 @@ pub struct Find {
     /// Çubuk kapalıyken de vurgular kalsın.
     pub mark_all: bool,
     pub focus: bool,
-    pub error: Option<String>,
+    pub error: Option<SearchError>,
     pub not_found: bool,
     pub wrapped: bool,
     pub results: Option<Results>,
@@ -109,7 +109,7 @@ impl Find {
                 self.error = None;
                 Some(m)
             }
-            Err(rp_search::SearchError::BadPattern(e)) => {
+            Err(e) => {
                 self.error = Some(e);
                 None
             }
@@ -434,6 +434,39 @@ mod tests {
         std::thread::sleep(EDIT_DEBOUNCE);
         assert!(f.refresh(&jobs, key(1), &s).is_none());
         assert_eq!(f.results.as_ref().unwrap().key, key(1));
+    }
+
+    #[test]
+    fn typing_during_a_scan_keeps_matches_and_debounce() {
+        let (mut f, jobs, _rx) = find();
+        let s = rp_text::Buffer::from_bytes(b"a a a".to_vec()).snapshot();
+        let insert = || Edit {
+            range: 0..0,
+            insert: b"x".to_vec(),
+        };
+        f.refresh(&jobs, key(0), &s);
+        // Tarama sürüyor; şimdiye dek iki eşleşme geldi.
+        f.on_found(f.scan.id, vec![0..1, 2..3], 2, false);
+        f.on_edit(key(0), &[insert()]);
+        assert_eq!(f.results.as_ref().unwrap().matches, [1..2, 3..4]);
+        let old = f.scan.id;
+        assert!(f.refresh(&jobs, key(1), &s).is_some());
+        // Her düzenleme beklemeyi yeniden başlatır.
+        std::thread::sleep(EDIT_DEBOUNCE * 2 / 3);
+        f.on_edit(key(1), &[insert()]);
+        std::thread::sleep(EDIT_DEBOUNCE * 2 / 3);
+        assert!(f.refresh(&jobs, key(2), &s).is_some());
+        assert_eq!(f.scan.id, old);
+        std::thread::sleep(EDIT_DEBOUNCE);
+        assert!(f.refresh(&jobs, key(2), &s).is_none());
+        // Yeni tarama ilk sonucunu verene dek eskiler görünür ve kaymayı sürdürür.
+        f.on_edit(key(2), &[insert()]);
+        assert_eq!(f.results.as_ref().unwrap().matches, [3..4, 5..6]);
+        std::thread::sleep(EDIT_DEBOUNCE);
+        f.refresh(&jobs, key(3), &s);
+        f.on_found(f.scan.id, vec![4..5, 6..7, 8..9], 3, true);
+        let r = f.results.as_ref().unwrap();
+        assert_eq!((r.matches.len(), r.total, r.done), (3, 3, true));
     }
 
     #[test]

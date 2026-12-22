@@ -81,8 +81,7 @@ impl App {
     fn folder_status(&self, p: &theme::Palette) -> (String, egui::Color32) {
         let f = &self.folder;
         if let Some(e) = &f.error {
-            let e = e.text(self.lang);
-            return (e.lines().last().unwrap_or_default().trim().to_owned(), p.error);
+            return (e.text(self.lang), p.error);
         }
         if !f.searched {
             return (String::new(), p.weak);

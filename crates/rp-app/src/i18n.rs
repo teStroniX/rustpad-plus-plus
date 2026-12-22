@@ -113,7 +113,6 @@ strings! {
     NoMatches: "Eşleşme yok", "No matches";
     MatchCount: "{0} eşleşme", "{0} matches";
     Wrapped: "Başa dönüldü", "Wrapped";
-    BadPattern: "Geçersiz ifade: {0}", "Invalid pattern: {0}";
     ReplacedCount: "{0} yer değiştirildi", "{0} replaced";
     Folder: "Klasör", "Folder";
     ChooseFolder: "Klasör seç", "Choose folder";
@@ -217,8 +216,6 @@ strings! {
     BackupUnread: "Kaydedilmemiş bir içerik geri yüklenemedi; sonraki açılışta yeniden denenecek: {0}", "Some unsaved content could not be restored; it will be tried again next time: {0}";
     OperationFailed: "İşlem yapılamadı: {0}", "The operation failed: {0}";
     DocumentChanged: "Belge bu sırada değişti; işlem uygulanmadı.", "The document changed meanwhile; nothing was applied.";
-    InvalidJson: "Geçersiz JSON: {0}", "Invalid JSON: {0}";
-    NoLineComment: "Bu dil için satır yorumu tanımlı değil.", "This language has no line comment.";
     SettingsCorrupt: "Ayar dosyası bozuktu; {0} olarak saklandı ve varsayılanlar kullanıldı.", "The settings file was corrupt; it was kept as {0} and defaults are used.";
     SettingsUnreadable: "Ayarlar okunamadı veya yazılamadı: {0}", "Settings could not be read or written: {0}";
     SessionFailed: "Oturum klasörü kullanılamıyor; kaydedilmemiş içerik yedeklenmeyecek: {0}", "The session folder is unavailable; unsaved content will not be backed up: {0}";
@@ -226,6 +223,9 @@ strings! {
 }
 
 impl Lang {
+    pub fn is_turkish(self) -> bool {
+        self == Self::Tr
+    }
     pub fn other(self) -> Self {
         match self {
             Self::Tr => Self::En,

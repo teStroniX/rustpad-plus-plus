@@ -227,6 +227,26 @@ mod tests {
     }
 
     #[test]
+    fn zoom_steps_are_never_dead() {
+        for font_size in [8.0, 14.0, 40.0] {
+            let mut s = Settings {
+                font_size,
+                ..Default::default()
+            };
+            for delta in [-1, 1] {
+                for _ in 0..200 {
+                    s.zoom += delta;
+                    s.sanitize();
+                }
+                let end = s.editor_font_size();
+                s.zoom -= delta;
+                s.sanitize();
+                assert_eq!((end - s.editor_font_size()).abs(), 1.0);
+            }
+        }
+    }
+
+    #[test]
     fn sanitize_limits() {
         let mut s = Settings {
             font_size: f32::NAN,

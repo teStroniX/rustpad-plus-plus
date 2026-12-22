@@ -49,7 +49,7 @@ pub fn restore(jobs: &Jobs, doc: DocId, path: PathBuf) {
     jobs.spawn(
         move |_| Msg::Restored {
             doc,
-            result: std::fs::read(path).map_err(Fault::Io),
+            result: std::fs::read(path).map_err(Fault::from),
         },
         move || Msg::Restored {
             doc,
@@ -82,7 +82,7 @@ pub fn save_blocking(s: &Snapshot, path: &Path, format: &FileFormat, expect: Exp
         (Expect::Stamp(old), Ok(now)) if old != now => return SaveOutcome::Conflict,
         // Silinmiş dosya yeniden oluşturulur. Durumu bilinemiyorsa üzerine yazma.
         (Expect::Missing | Expect::Stamp(_), Err(e)) if e.kind() != ErrorKind::NotFound => {
-            return SaveOutcome::Failed(Fault::Io(e));
+            return SaveOutcome::Failed(e.into());
         }
         _ => {}
     }

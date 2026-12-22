@@ -63,7 +63,7 @@ impl Tree {
         jobs.spawn(
             move |_| {
                 Msg::Dir(DirMsg {
-                    result: read_dir(&d).map_err(Fault::Io),
+                    result: read_dir(&d).map_err(Fault::from),
                     dir: d,
                 })
             },

@@ -610,7 +610,7 @@ impl App {
         self.jobs.spawn(
             move |_| {
                 let mut s = session.lock().unwrap_or_else(|e| e.into_inner());
-                Msg::Backup(s.write(&job).map_err(Fault::Io))
+                Msg::Backup(s.write(&job).map_err(Fault::from))
             },
             || Msg::Backup(Err(Fault::Panic)),
         );

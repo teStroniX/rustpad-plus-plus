@@ -3,7 +3,7 @@ use crate::app::{App, memory_eol, parent_dir};
 use crate::commands::Cmd;
 use crate::documents::{DiskAlert, DocId, DocKey, Document, Goto, IfMissing};
 use crate::files::{self, DialogRequest};
-use crate::i18n::{T, fill};
+use crate::i18n::{Lang, T, fill};
 use crate::jobs::Msg;
 use crate::pick::{Pick, PickAction, PickKind};
 use crate::prompts::Prompt;
@@ -311,7 +311,7 @@ impl App {
 
     /// Küçük kapsam hemen, büyük kapsam arka planda işlenir.
     fn run_op(&mut self, op: Op, eol: Option<Eol>) {
-        let tab_width = self.settings.tab_width;
+        let (tab_width, insert_spaces) = (self.settings.tab_width, self.settings.insert_spaces);
         if self.op_running {
             return;
         }
@@ -355,6 +355,7 @@ impl App {
                 tab_width,
                 eol: memory,
                 line_comment,
+                insert_spaces,
             };
             rp_ops::apply(op, &s, &selections, &ctx).map_err(Some)
         };
@@ -382,8 +383,7 @@ impl App {
             Ok(c) => c,
             Err(e) => {
                 let text = match e {
-                    Some(OpError::Json(m)) => fill(self.t(T::InvalidJson), &[&m]),
-                    Some(OpError::NoComment) => self.t(T::NoLineComment).to_owned(),
+                    Some(e) => sentence(&e.message(self.lang.is_turkish()), self.lang),
                     None => fill(self.t(T::OperationFailed), &[self.t(T::InternalError)]),
                 };
                 self.toasts.error(text);
@@ -559,6 +559,16 @@ impl App {
             };
             d.force_dirty();
         }
+    }
+}
+
+/// İlk harfi arayüz dilinin kuralıyla büyütür.
+fn sentence(s: &str, lang: Lang) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        Some('i') if lang.is_turkish() => format!("İ{}", c.as_str()),
+        Some(f) => f.to_uppercase().chain(c).collect(),
+        None => String::new(),
     }
 }
 

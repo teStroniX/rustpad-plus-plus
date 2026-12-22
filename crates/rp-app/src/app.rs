@@ -146,8 +146,7 @@ impl App {
         }
         app.restore_session(manifest);
         for t in cfg.targets {
-            let goto = t.line.map(|l| Goto::Line(l - 1, t.column.map_or(0, |c| c - 1)));
-            app.open_target(t.path, goto);
+            app.open_target(t.path, target_goto(t.line, t.column));
         }
         app
     }
@@ -436,6 +435,11 @@ impl App {
         self.settings.sidebar = true;
         self.backup.touch();
     }
+}
+
+/// Komut satırındaki 1 tabanlı konum.
+pub fn target_goto(line: Option<usize>, column: Option<usize>) -> Option<Goto> {
+    line.map(|l| Goto::Line(l - 1, column.map_or(0, |c| c - 1)))
 }
 
 /// CR-only belgeler bellekte LF tutulur.

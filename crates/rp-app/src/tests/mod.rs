@@ -2,6 +2,7 @@
 mod files;
 mod regress;
 mod shell;
+mod ui;
 
 use crate::app::{App, Config};
 use crate::cli::OpenTarget;

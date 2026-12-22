@@ -19,14 +19,14 @@ pub struct FolderMsg {
 
 pub enum FolderError {
     Search(rp_search::SearchError),
-    Fault(Fault),
+    Panic,
 }
 
 impl FolderError {
     pub fn text(&self, lang: Lang) -> String {
         match self {
-            Self::Search(e) => e.to_string(),
-            Self::Fault(f) => f.text(lang),
+            Self::Search(e) => e.message(lang.is_turkish()),
+            Self::Panic => Fault::Panic.text(lang),
         }
     }
 }
@@ -109,13 +109,9 @@ impl FolderSearch {
                         }));
                     }
                 };
-                // Klasör okunamıyorsa sistemin kendi hata metni gösterilir.
-                let error = match std::fs::read_dir(&q.root) {
-                    Ok(_) => rp_search::search_folder(&q, &cancel, &sink)
-                        .err()
-                        .map(FolderError::Search),
-                    Err(e) => Some(FolderError::Fault(Fault::Io(e))),
-                };
+                let error = rp_search::search_folder(&q, &cancel, &sink)
+                    .err()
+                    .map(FolderError::Search);
                 Msg::Folder(FolderMsg {
                     id,
                     hits: batch.into_inner().map(|b| b.0).unwrap_or_default(),
@@ -126,7 +122,7 @@ impl FolderSearch {
                 Msg::Folder(FolderMsg {
                     id,
                     hits: vec![],
-                    done: Some(Some(FolderError::Fault(Fault::Panic))),
+                    done: Some(Some(FolderError::Panic)),
                 })
             },
         );
