@@ -10,9 +10,13 @@
 //! taşınmaz, silinmez. Belgenin satır sonuyla bitip bitmediği hiçbir işlemde değişmez
 //! (tüm satırların silinmesi ve satır sonsuz belgede boş satırın sona gelmesi dışında).
 //!
+//! **Sıralama.** Türk alfabesine göredir ve önce harf büyüklüğünü yok sayar; eşitlikte bayt sırası
+//! belirler. Diğer karakterler kod noktası sırasındadır. Yinelenen satır silme bayt bayt karşılaştırır.
+//!
 //! **Türkçe i.** Harf dönüşümü dilden bağımsız Unicode kuralıdır: `i`→`I`, `I`→`i`, `ı`→`I`.
 //! Tek fark, `İ` küçültülünce birleşik noktalı `i̇` yerine düz `i` olur.
 mod case;
+mod collate;
 mod json;
 mod lines;
 mod map;

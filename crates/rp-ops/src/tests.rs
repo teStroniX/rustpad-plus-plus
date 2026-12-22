@@ -234,6 +234,79 @@ fn sort() {
 }
 
 #[test]
+fn turkish_order() {
+    let words = "9 _ A a â ab Ankara cam Cem çam Çan dam gaz ğ hız ılık Isı iğne İnce izmir jale kum \
+                 oya öz pas quiz rus sus şal tuz ucuz ûd uz üzüm vazo wok xi yaz zor é я 😀";
+    let want: Vec<&str> = words.split_whitespace().collect();
+    // Karışık başlangıç sırası.
+    let n = want.len();
+    let mixed: Vec<&str> = (0..n).map(|i| want[(i * 11 + 3) % n]).collect();
+    assert!(!n.is_multiple_of(11));
+    let go = |op, d: &str| String::from_utf8(run(op, d.as_bytes(), &[], &ctx()).unwrap().0).unwrap();
+    assert_eq!(go(SortAscending, &mixed.join("\n")), want.join("\n"));
+    assert_eq!(go(SortNatural, &mixed.join("\n")), want.join("\n"));
+    let reversed: Vec<&str> = want.iter().rev().copied().collect();
+    assert_eq!(go(SortDescending, &mixed.join("\n")), reversed.join("\n"));
+
+    let alphabet = "a b c ç d e f g ğ h ı i j k l m n o ö p q r s ş t u ü v w x y z";
+    let upper = "A B C Ç D E F G Ğ H I İ J K L M N O Ö P Q R S Ş T U Ü V W X Y Z";
+    for a in [alphabet, upper] {
+        let lines = a.replace(' ', "\n");
+        let back = go(ReverseLines, &lines);
+        assert_eq!(go(SortAscending, &back), lines);
+    }
+    check(
+        SortAscending,
+        &[("ali\nAli\nALİ\nalı\nALI", "ALI\nalı\nALİ\nAli\nali")],
+    );
+    check(
+        SortNatural,
+        &[
+            (
+                "şube 10\nŞube 9\nsube 11\nşube 09\nçay2\nçay10\nd1",
+                "çay2\nçay10\nd1\nsube 11\nŞube 9\nşube 09\nşube 10",
+            ),
+            ("x1y2\nx1y10\nx01y3\nx", "x\nx1y2\nx01y3\nx1y10"),
+        ],
+    );
+    // 255 basamağı aşan sayılar da uzunluğa göre sıralanır.
+    let (long, longer) = ("9".repeat(300), format!("1{}", "0".repeat(300)));
+    assert_eq!(
+        go(SortNatural, &format!("{longer}\n{long}\n{}", "9".repeat(255))),
+        format!("{}\n{long}\n{longer}", "9".repeat(255))
+    );
+    // Yinelenen silme harf büyüklüğüne ve alfabeye bakmaz.
+    check(RemoveDuplicateLines, &[("I\nı\ni\nI", "I\nı\ni")]);
+}
+
+/// Elle çalıştırılır: `cargo test --release -p rp-ops -- --ignored --nocapture`
+#[test]
+#[ignore = "başarım ölçümü"]
+fn sort_throughput() {
+    let names = [
+        "şeker", "Çınar", "ılgaz", "İzmir", "ağaç", "Ankara", "öğle", "zeytin",
+    ];
+    let mut x = 1u32;
+    let doc: String = (0..1_000_000)
+        .map(|_| {
+            x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            format!(
+                "{} {} kayıt {}\n",
+                names[(x >> 29) as usize],
+                names[(x >> 26 & 7) as usize],
+                x >> 8
+            )
+        })
+        .collect();
+    let s = Buffer::from_bytes(doc.into_bytes()).snapshot();
+    for op in [SortAscending, SortNatural] {
+        let t = std::time::Instant::now();
+        apply(op, &s, &[], &ctx()).unwrap();
+        println!("{op:?} {} MB: {:?}", s.len() >> 20, t.elapsed());
+    }
+}
+
+#[test]
 fn remove_lines() {
     check(
         RemoveDuplicateLines,
@@ -421,6 +494,29 @@ const OPS: &[Op] = &[
     ConvertEol(Eol::CrLf),
 ];
 
+/// Sıralama testinin satır parçaları; tek başına geçersiz baytlar da var.
+const PIECES: &[&[u8]] = &[
+    b"a",
+    b"A",
+    b"0",
+    b"1",
+    b"12",
+    b" ",
+    b"i",
+    b"I",
+    "ı".as_bytes(),
+    "İ".as_bytes(),
+    "ş".as_bytes(),
+    "Ş".as_bytes(),
+    "â".as_bytes(),
+    "é".as_bytes(),
+    "😀".as_bytes(),
+    b"\xFF",
+    b"\xC5",
+    b"\x9F",
+    b"\0",
+];
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(4000))]
 
@@ -475,6 +571,42 @@ proptest! {
         {
             let s = Buffer::from_bytes(out.into_bytes()).snapshot();
             prop_assert!(apply(op, &s, &[], &ctx()).unwrap().edits.is_empty());
+        }
+    }
+
+    #[test]
+    fn collation_is_total_and_sort_permutes(
+        lines in proptest::collection::vec(proptest::collection::vec(proptest::sample::select(
+            PIECES), 0..5).prop_map(|v| v.concat()), 3..12),
+        natural: bool,
+    ) {
+        use std::cmp::Ordering;
+        let cmp = |a: &[u8], b: &[u8]| collate::compare(a, b, natural);
+        for a in &lines {
+            for b in &lines {
+                prop_assert_eq!(cmp(a, b), cmp(b, a).reverse());
+                prop_assert_eq!(cmp(a, b) == Ordering::Equal, a == b);
+                for c in &lines {
+                    if cmp(a, b).is_le() && cmp(b, c).is_le() {
+                        prop_assert!(cmp(a, c).is_le());
+                    }
+                }
+            }
+        }
+        let doc = lines.join(&b'\n');
+        for op in [if natural { SortNatural } else { SortAscending }, SortDescending] {
+            let out = run(op, &doc, &[], &ctx()).unwrap().0;
+            let got: Vec<Vec<u8>> = out.split(|&b| b == b'\n').map(<[u8]>::to_vec).collect();
+            let mut want = lines.clone();
+            // Sondaki boş satır gerçek satır sayılmaz, yerinde kalır.
+            let tail = want.pop_if(|l| l.is_empty());
+            if op == SortDescending {
+                want.sort_by(|a, b| collate::compare(b, a, false));
+            } else {
+                want.sort_by(|a, b| cmp(a, b));
+            }
+            want.extend(tail);
+            prop_assert_eq!(got, want);
         }
     }
 
