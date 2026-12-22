@@ -92,6 +92,8 @@ fn style(dark: bool) -> Style {
     set(&mut v.widgets.hovered, p.hover, p.border, p.text);
     set(&mut v.widgets.active, p.pressed, p.accent, p.text);
     set(&mut v.widgets.open, p.hover, p.border, p.text);
+    // Kaydırıcı rayı ve onay kutusu pencere zemininde kaybolmasın.
+    v.widgets.inactive.bg_fill = p.pressed;
     v.selection.bg_fill = p.selection;
     v.selection.stroke = Stroke::new(1.0, p.text);
     v.weak_text_color = Some(p.weak);

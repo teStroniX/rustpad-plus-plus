@@ -27,7 +27,8 @@ fn open_edit_save_and_focus_existing() {
     let mut e = start(&data, &[&file]);
     assert_eq!(e.app().ws.docs.len(), 1, "boş sekme yerini bırakmalı");
     e.type_text("x");
-    e.app().open_path(PathBuf::from(file.to_string_lossy().to_uppercase()), None);
+    e.app()
+        .open_path(PathBuf::from(file.to_string_lossy().to_uppercase()), None);
     assert_eq!(e.app().ws.docs.len(), 1);
     e.keys(CTRL, Key::S);
     wait_saved(&mut e);
@@ -112,7 +113,9 @@ fn external_change_prompts_and_never_overwrites() {
     assert!(e.app().ws.active_doc().unwrap().alert.is_none());
     // Silinen dosyanın içeriği korunur ve kirli sayılır.
     fs::remove_file(&file).unwrap();
-    e.until("silinme", |a| a.ws.active_doc().unwrap().alert == Some(DiskAlert::Deleted));
+    e.until("silinme", |a| {
+        a.ws.active_doc().unwrap().alert == Some(DiskAlert::Deleted)
+    });
     assert!(e.dirty());
     e.click("Keep mine");
     e.keys(CTRL, Key::S);
@@ -128,7 +131,9 @@ fn unencodable_offers_utf8() {
     let a = e.app();
     a.ws.active_mut().unwrap().1.format.encoding = encoding_rs::WINDOWS_1254;
     e.keys(CTRL, Key::S);
-    e.until("soru", |a| matches!(a.prompts.front(), Some(Prompt::Unencodable { .. })));
+    e.until("soru", |a| {
+        matches!(a.prompts.front(), Some(Prompt::Unencodable { .. }))
+    });
     assert_eq!(fs::read_to_string(&file).unwrap(), "a");
     e.click("Save as UTF-8");
     wait_saved(&mut e);

@@ -15,7 +15,9 @@ const CTRL_SHIFT: Modifiers = Modifiers {
 fn renders_and_typing_reaches_editor() {
     let dir = tempfile::tempdir().unwrap();
     let mut e = start(dir.path(), &[]);
-    for label in ["File", "Edit", "Search", "View", "Format", "Tools", "New 1", "CRLF", "UTF-8"] {
+    for label in [
+        "File", "Edit", "Search", "View", "Format", "Tools", "New 1", "CRLF", "UTF-8",
+    ] {
         assert!(e.h.query_by_label(label).is_some(), "{label}");
     }
     e.type_text("şğıİ");
@@ -90,7 +92,9 @@ fn find_next_wraps_and_replace_all() {
     e.until("geri", |a| sel(a) == (0..3));
     e.app().find.replacement = "é".into();
     e.app().replace_all();
-    e.until("değiştirme", |a| a.ws.active_doc().unwrap().buffer.can_undo() && !a.toasts.0.is_empty());
+    e.until("değiştirme", |a| {
+        a.ws.active_doc().unwrap().buffer.can_undo() && !a.toasts.0.is_empty()
+    });
     assert_eq!(e.text(), "é bar é");
 }
 
@@ -111,7 +115,9 @@ fn empty_match_steps_forward() {
         for _ in 0..starts.len() {
             let before = e.app().ws.active_tab().unwrap().view.primary();
             e.app().jump(forward);
-            e.until("satır başı", |a| a.ws.active_tab().unwrap().view.primary() != before);
+            e.until("satır başı", |a| {
+                a.ws.active_tab().unwrap().view.primary() != before
+            });
             seen.push(e.app().ws.active_tab().unwrap().view.primary().head);
         }
         seen.sort();
@@ -204,10 +210,15 @@ fn tab_mouse_actions() {
     e.h.run_steps(3);
     let names = |e: &mut super::Env| -> Vec<u32> {
         let ws = &e.app().ws;
-        ws.panes[0].tabs.iter().map(|t| ws.docs[&t.doc].untitled).collect()
+        ws.panes[0]
+            .tabs
+            .iter()
+            .map(|t| ws.docs[&t.doc].untitled)
+            .collect()
     };
     assert_eq!(names(&mut e), [3, 1, 2]);
-    e.h.get_by_label("New 1").click_button(egui::PointerButton::Middle);
+    e.h.get_by_label("New 1")
+        .click_button(egui::PointerButton::Middle);
     e.h.run_steps(3);
     assert_eq!(names(&mut e), [3, 2]);
 }
