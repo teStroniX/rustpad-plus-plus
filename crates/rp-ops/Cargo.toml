@@ -8,11 +8,11 @@ publish.workspace = true
 [dependencies]
 rp-text.workspace = true
 memchr.workspace = true
-serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+serde_json.workspace = true
 
 [lib]
 doctest = false
