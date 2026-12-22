@@ -693,3 +693,44 @@ fn run_saves_first_and_explains_refusals() {
         .unwrap();
     assert_eq!(std::fs::read_to_string(temp.path()).unwrap(), "echo 2");
 }
+
+#[test]
+fn run_commands_window_edits_the_rules() {
+    use egui_kittest::kittest::Queryable;
+    use std::sync::{Arc, Mutex};
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("a.sql");
+    std::fs::write(&file, "select 1").unwrap();
+    let data = dir.path().join("data");
+    let mut e = start(&data, &[&file]);
+    let runs = Arc::new(Mutex::new(vec![]));
+    let log = runs.clone();
+    e.app().launcher = Box::new(move |p, _, _| {
+        log.lock().unwrap().push(format!("{p:?}"));
+        Ok(())
+    });
+    // Etkin dosyanın satırı hazır ve odaktadır.
+    e.app().queue.push(Cmd::RunCommands);
+    e.h.run_steps(4);
+    e.type_text("sqlcmd -E -i {file}");
+    e.h.run_steps(4);
+    assert_eq!(e.app().settings.run["sql"], "sqlcmd -E -i {file}");
+    assert_eq!(e.text(), "select 1");
+    assert!(e.h.get_by_label("Command .py").rect().width() > 400.0);
+    e.click("Add extension");
+    e.type_text("*.FOO");
+    e.h.get_by_label("Command .*.FOO").focus();
+    e.h.run_steps(2);
+    e.type_text("bar");
+    e.h.run_steps(4);
+    assert_eq!(e.app().settings.run["foo"], "bar");
+    e.keys(Modifiers::NONE, Key::Escape);
+    assert!(e.app().run_rows.is_none());
+    let saved = std::fs::read_to_string(data.join("settings.toml")).unwrap();
+    assert!(
+        saved.contains("[run]") && saved.contains("foo = \"bar\""),
+        "{saved}"
+    );
+    e.keys(Modifiers::NONE, Key::F5);
+    assert!(runs.lock().unwrap()[0].contains("sqlcmd -E -i"));
+}

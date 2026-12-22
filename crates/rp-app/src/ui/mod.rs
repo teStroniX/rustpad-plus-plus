@@ -5,6 +5,7 @@ mod find_bar;
 mod folder_panel;
 mod menu;
 pub(crate) mod overlays;
+pub(crate) mod run_window;
 mod settings_window;
 mod sidebar_panel;
 mod status;
@@ -66,6 +67,7 @@ impl App {
         egui::CentralPanel::no_frame().show(ui, |ui| self.editor_area(ui));
         let ctx = ui.ctx().clone();
         self.settings_window(&ctx);
+        self.run_window(&ctx);
         self.overlays(&ctx, p);
         self.drop_hint(&ctx, p);
     }

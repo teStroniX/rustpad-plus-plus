@@ -51,6 +51,7 @@ pub enum Cmd {
     PickLanguage,
     /// Açık dosyayı diline göre çalıştırır.
     Run,
+    RunCommands,
     Compare,
     NextDiff,
     PrevDiff,
@@ -420,6 +421,7 @@ pub static COMMANDS: &[Def] = &[
     def(M, Cmd::Op(Op::Minify), T::Minify, &[]).ed(),
     //
     def(X, Cmd::Run, T::Run, &[key(Key::F5)]),
+    def(X, Cmd::RunCommands, T::RunCommands, &[]),
     def(X, Cmd::Compare, T::Compare, &[ctrl(Key::F7)]).sep(),
     def(X, Cmd::NextDiff, T::NextDiff, &[key(Key::F7)]),
     def(X, Cmd::PrevDiff, T::PrevDiff, &[shift(key(Key::F7))]),

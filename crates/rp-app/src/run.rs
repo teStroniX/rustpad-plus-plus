@@ -1,4 +1,5 @@
 //! Açık dosyayı kendi diline göre ayrı bir konsol penceresinde çalıştırır.
+use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -89,6 +90,98 @@ pub struct Plan {
 /// Kaydedilmemiş belgenin geçici dosyası için uzantı.
 pub fn extension(language: &str) -> Option<&'static str> {
     LANGUAGES.iter().find(|l| l.0 == language).map(|l| l.1)
+}
+
+/// Kullanıcının uzantıya göre yazdığı komutlar.
+pub type Rules = BTreeMap<String, String>;
+
+/// `*.PY`, `.py` ve `py` aynı uzantıdır.
+pub fn clean_extension(text: &str) -> String {
+    text.trim().trim_start_matches(['*', '.']).to_lowercase()
+}
+
+/// Belgeye uyan kuralın uzantısı ve komutu. Dosyanın kendi uzantısı önceliklidir; yoksa dilinin
+/// bilinen uzantısına bakılır (`.mjs`, `js` kuralını kullanır).
+pub fn rule<'a>(rules: &'a Rules, file: Option<&Path>, language: &str) -> Option<(&'a str, &'a str)> {
+    let get = |ext: &str| rules.get_key_value(ext).filter(|(_, c)| !c.trim().is_empty());
+    let own = file
+        .and_then(|f| f.extension())
+        .map(|e| e.to_string_lossy().to_lowercase());
+    let found = own.and_then(|e| get(&e)).or_else(|| get(extension(language)?));
+    // Kaydedilmemiş belgenin uzantısı yoktur; dili aynı olan kural kullanılır.
+    let same = |e: &str| {
+        let name = rp_syntax::detect(Some(Path::new(&format!("x.{e}"))), "").name;
+        name == language && name != rp_syntax::PLAIN_TEXT.name
+    };
+    let found = found.or_else(|| {
+        let mut all = rules.iter().filter(|(e, c)| !c.trim().is_empty() && same(e));
+        file.is_none().then(|| all.next())?
+    });
+    found.map(|(e, c)| (e.as_str(), c.as_str()))
+}
+
+/// Kullanıcının komutu. `{file}`, `{dir}` ve `{name}` yerine tırnaklı yollar geçer; dosya hiç
+/// anılmamışsa sona eklenir.
+pub fn custom(command: &str, file: &Path) -> Plan {
+    let mut line = command
+        .trim()
+        .replace(['\r', '\n'], " ")
+        .replace('!', "!RP_BANG!");
+    if !["{file}", "{dir}", "{name}"].iter().any(|p| line.contains(p)) {
+        line.push_str(" {file}");
+    }
+    for (mark, var) in [
+        ("{file}", "\"!RP_FILE!\""),
+        ("{dir}", "\"!RP_DIR!\""),
+        ("{name}", "\"!RP_NAME!\""),
+    ] {
+        line = line.replace(&format!("\"{mark}\""), mark).replace(mark, var);
+    }
+    // Açık kalan tırnak, sonuç satırını da yutup pencereyi hemen kapatırdı.
+    if line.matches('"').count() % 2 == 1 {
+        line.push('"');
+    }
+    Plan {
+        line,
+        program: PathBuf::new(),
+        file: file.to_path_buf(),
+        out: PathBuf::new(),
+        dir: file.parent().unwrap_or(file).to_path_buf(),
+        browser: false,
+    }
+}
+
+/// Kural yokken ne yapılacağı; düzenleme penceresinde gösterilir.
+pub enum Automatic {
+    Command(String),
+    Browser,
+    Missing(String),
+}
+
+/// Bilinen uzantılar ve kuralsız davranışları.
+pub fn automatic(path: &OsStr) -> Vec<(&'static str, Automatic)> {
+    let first = |names: Vec<&str>| {
+        let found = names
+            .iter()
+            .find(|n| find(n, path).is_some())
+            .map(|n| (*n).to_owned());
+        found.ok_or_else(|| names.join(", "))
+    };
+    LANGUAGES
+        .iter()
+        .map(|(_, ext, how)| {
+            let found = match how {
+                How::Browser => return (*ext, Automatic::Browser),
+                How::Batch => Ok("{file}".to_owned()),
+                How::Compile(names) => first(names.to_vec()).map(|n| format!("{n} {{file}}")),
+                How::Script(tools) => first(tools.iter().map(|t| t.0).collect()).map(|n| {
+                    let args = tools.iter().find(|t| t.0 == n).map_or(&[][..], |t| t.1);
+                    [&[n.as_str()], args, &["{file}"]].concat().join(" ")
+                }),
+            };
+            (*ext, found.map_or_else(Automatic::Missing, Automatic::Command))
+        })
+        .collect()
 }
 
 /// `temp`: derlenen programın konacağı klasör; `path`: `PATH` değişkeni.
@@ -216,7 +309,12 @@ fn shell(p: &Plan, line: &str) -> std::process::Command {
         .current_dir(&p.dir)
         .env("RP_PROGRAM", &p.program)
         .env("RP_FILE", &p.file)
-        .env("RP_OUT", &p.out);
+        .env("RP_OUT", &p.out)
+        .env("RP_DIR", &p.dir)
+        .env("RP_NAME", p.file.file_stem().unwrap_or_default())
+        .env("RP_BANG", "!")
+        // Belgenin klasöründeki aynı adlı bir program, asıl programın yerine çalışmasın.
+        .env("NoDefaultCurrentDirectoryInExePath", "1");
     c
 }
 
@@ -379,6 +477,52 @@ mod tests {
                 Err(e) => println!("{lang}: {e:?}"),
             }
         }
+    }
+
+    #[test]
+    fn rules_match_extension_then_language() {
+        let rules: Rules = [("js", "a"), ("sql", "b"), ("py", " ")]
+            .map(|(k, v)| (k.to_owned(), v.to_owned()))
+            .into();
+        let of = |file: Option<&str>, lang| rule(&rules, file.map(Path::new), lang);
+        assert_eq!(of(Some("x.JS"), "JavaScript"), Some(("js", "a")));
+        assert_eq!(of(Some("x.mjs"), "JavaScript"), Some(("js", "a")));
+        assert_eq!(of(Some("x.sql"), "Plain Text"), Some(("sql", "b")));
+        assert_eq!(of(None, "SQL"), Some(("sql", "b")));
+        // Boş komut kural sayılmaz.
+        assert_eq!(of(Some("x.py"), "Python"), None);
+        assert_eq!(of(None, "Plain Text"), None);
+        assert_eq!(clean_extension(" *.PY "), "py");
+    }
+
+    #[test]
+    fn custom_commands_are_quoted_once() {
+        let line = |c: &str| custom(c, Path::new("C:\\x\\a.py")).line;
+        assert_eq!(line("py -3"), "py -3 \"!RP_FILE!\"");
+        assert_eq!(line("x \"{file}\" {file}"), "x \"!RP_FILE!\" \"!RP_FILE!\"");
+        assert_eq!(line("echo hi! {name}"), "echo hi!RP_BANG! \"!RP_NAME!\"");
+        assert_eq!(line("x \"a {dir}"), "x \"a \"!RP_DIR!\"\"");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn custom_commands_really_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path().join("ş & calc %PATH% !x! ^(1)");
+        std::fs::create_dir(&dir).unwrap();
+        let file = dir.join("a & b.txt");
+        std::fs::write(&file, "satir").unwrap();
+        std::fs::copy(system("where.exe"), dir.join("a & b.exe")).unwrap();
+        std::fs::write(dir.join("findstr.bat"), "@echo sahte").unwrap();
+        let run = |command: &str| {
+            let p = custom(command, &file);
+            let out = shell(&p, &p.line).output().unwrap();
+            String::from_utf8_lossy(&out.stdout).trim().to_owned()
+        };
+        // Klasördeki sahte `findstr.bat` değil, sistemdeki çalışır.
+        assert_eq!(run("findstr satir"), "satir");
+        assert_eq!(run("type {file} & echo !tamam!"), "satir!tamam!");
+        assert!(run("{dir}\\{name}.exe cmd").to_lowercase().ends_with("cmd.exe"));
     }
 
     #[test]

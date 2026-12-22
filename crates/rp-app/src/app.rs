@@ -84,6 +84,8 @@ pub struct App {
     pub goto_input: Option<String>,
     pub settings_open: bool,
     pub about_open: bool,
+    /// Açıksa çalıştırma komutları penceresinin satırları.
+    pub run_rows: Option<Vec<crate::ui::run_window::Row>>,
     pub toasts: Toasts,
     pub backup: Backup,
     pub quit: Quit,
@@ -159,6 +161,7 @@ impl App {
             goto_input: None,
             settings_open: false,
             about_open: false,
+            run_rows: None,
             toasts: Toasts::default(),
             backup: Backup::new(session),
             quit: Quit::No,

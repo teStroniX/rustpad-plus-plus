@@ -136,6 +136,7 @@ impl App {
                 ctx.send_viewport_cmd(ViewportCommand::Fullscreen(!on));
             }
             Cmd::Run => self.run_file(frame),
+            Cmd::RunCommands => self.open_run_commands(),
             Cmd::Compare => self.toggle_compare(frame),
             Cmd::NextDiff | Cmd::PrevDiff => self.go_to_diff(cmd == Cmd::NextDiff),
             Cmd::CopyDiff { right, all } => self.copy_diff(right, all),
@@ -161,7 +162,8 @@ impl App {
             return;
         };
         let (id, language) = (d.id, d.hl.language().name);
-        let Some(ext) = run::extension(language) else {
+        let own = run::rule(&self.settings.run, d.path.as_deref(), language).map(|r| r.0);
+        let Some(ext) = own.or_else(|| run::extension(language)) else {
             let plain = language == rp_syntax::PLAIN_TEXT.name;
             let name = if plain { self.t(T::PlainText) } else { language };
             self.toasts.error(fill(self.t(T::RunLanguage), &[name]));
@@ -201,7 +203,8 @@ impl App {
     fn launch(&mut self, language: &str, file: &std::path::Path) {
         let path = std::env::var_os("PATH").unwrap_or_default();
         let temp = self.data_dir.join("run");
-        let result = match run::plan(language, file, &temp, &path) {
+        let custom = run::rule(&self.settings.run, Some(file), language).map(|r| run::custom(r.1, file));
+        let result = match custom.map_or_else(|| run::plan(language, file, &temp, &path), Ok) {
             Ok(p) => std::fs::create_dir_all(&temp)
                 .and_then(|()| (self.launcher)(&p, self.lang.t(T::RunDone), self.lang.t(T::RunClose)))
                 .map_err(|e| e.to_string()),

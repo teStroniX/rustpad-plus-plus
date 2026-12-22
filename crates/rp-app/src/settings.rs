@@ -66,6 +66,8 @@ pub struct Settings {
     pub sidebar: bool,
     pub restore_session: bool,
     pub search_respects_gitignore: bool,
+    /// Uzantıya göre çalıştırma komutları. TOML'da tablo olduğu için sonda durur.
+    pub run: crate::run::Rules,
 }
 
 impl Default for Settings {
@@ -85,6 +87,7 @@ impl Default for Settings {
             sidebar: false,
             restore_session: true,
             search_respects_gitignore: true,
+            run: Default::default(),
         }
     }
 }
@@ -217,6 +220,7 @@ mod tests {
             zoom: 3,
             theme: ThemePref::TokyoNight,
             language: LanguagePref::Turkish,
+            run: [("py".to_owned(), "py -3 \"{file}\"".to_owned())].into(),
             ..Default::default()
         };
         save(&p, &s).unwrap();
