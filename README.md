@@ -25,6 +25,16 @@ cargo build --release -p rp-app
 cargo test --workspace
 ```
 
+## Kurulum
+
+Uygulamayı `%USERPROFILE%\Apps\Rustpad++` altına kopyalar ve dosyaların sağ tık menüsüne "Rustpad++ ile aç" ekler. Yönetici izni gerekmez. Güncellemek için Rustpad++'ı kapatıp yeniden çalıştırın.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1
+```
+
+Kaldırmak için sonuna `-Uninstall` ekleyin; ayarlar ve yedekler kalır.
+
 ## Kullanım
 
 `rustpad.exe [dosya[:satır[:sütun]]] [-n<satır>] [-multiInst]`
