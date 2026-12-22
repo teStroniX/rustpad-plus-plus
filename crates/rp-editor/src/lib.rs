@@ -1,5 +1,28 @@
 //! Büyük dosyalar için sanallaştırılmış egui editör bileşeni.
 //! ORTAK SÖZLEŞME: public imzaları yalnızca proje lideri değiştirir.
+mod brackets;
+mod caches;
+mod columns;
+mod commands;
+mod geo;
+mod input;
+mod layout;
+mod mapping;
+mod metrics;
+mod minimap;
+mod mouse;
+mod nav;
+mod paint;
+mod scroll;
+mod scrollbar;
+mod selection;
+mod state;
+mod unit;
+mod widget;
+
+#[cfg(test)]
+mod ui_tests;
+
 use egui::Color32;
 use rp_syntax::{Highlighter, TokenKind};
 use rp_text::{Buffer, Edit, EditError, Eol, Selection};
@@ -63,23 +86,34 @@ pub struct EditorResponse {
     pub focused: bool,
     /// Ctrl+tekerlek; +1 / -1 adım.
     pub zoom_steps: i32,
+    /// Metin alanının egui yanıtı (ör. sağ tık menüsü için).
+    pub response: Option<egui::Response>,
 }
 
 /// Bir belgenin bir görünümü. Bölünmüş görünümde aynı buffer'ı iki görünüm paylaşır.
 #[derive(Clone, Debug)]
 pub struct EditorView {
     selections: Vec<Selection>,
+    primary: usize,
     /// Vurgulanacak arama eşleşmeleri; sıralı.
     pub matches: Vec<Range<usize>>,
     pub active_match: Option<usize>,
+    /// Sıralı bayt konumları (satır başları).
+    bookmarks: Vec<usize>,
+    state: state::State,
+    caches: caches::Caches,
 }
 
 impl Default for EditorView {
     fn default() -> Self {
         Self {
             selections: vec![Selection::default()],
+            primary: 0,
             matches: vec![],
             active_match: None,
+            bookmarks: vec![],
+            state: Default::default(),
+            caches: Default::default(),
         }
     }
 }
@@ -90,18 +124,28 @@ impl EditorView {
         &self.selections
     }
     pub fn primary(&self) -> Selection {
-        *self.selections.last().expect("en az bir seçim")
+        self.selections[self.primary]
     }
-    /// Seçimi ayarlar ve görünür yapar.
+    /// Seçimi ayarlar ve görünür yapar. Listedeki son öğe birincil olur.
     pub fn set_selections(&mut self, selections: Vec<Selection>) {
         if !selections.is_empty() {
-            self.selections = selections;
+            let last = selections.len() - 1;
+            self.place(selections, vec![], last);
+            self.state.checked = None;
+            self.state.pending_line = None;
+            self.state.reveal = Some(state::Reveal::Nearest);
         }
     }
-    /// 0 tabanlı satıra gider, ortalar.
+    /// 0 tabanlı satıra gider, ortalar. Satır henüz indekslenmediyse indekslenince gidilir.
     pub fn go_to_line(&mut self, buffer: &Buffer, line: usize) {
-        if let Some(p) = buffer.snapshot().line_start(line) {
-            self.set_selections(vec![Selection::caret(p)]);
+        let s = buffer.snapshot();
+        match s.line_start(line) {
+            Some(p) => {
+                self.set_selections(vec![Selection::caret(p)]);
+                self.state.reveal = Some(state::Reveal::Center);
+            }
+            None if s.index_ready() => self.go_to_line(buffer, s.line_count().max(1) - 1),
+            None => self.state.pending_line = Some(line),
         }
     }
     /// Tüm düzenlemelerin geçtiği tek yol: buffer, renklendirici ve seçimleri birlikte günceller.
@@ -113,63 +157,72 @@ impl EditorView {
         after: Vec<Selection>,
         coalesce: bool,
     ) -> Result<(), EditError> {
-        let before = buffer.snapshot();
-        buffer.edit(edits, &self.selections, &after, coalesce)?;
-        hl.edited(&before, edits, &buffer.snapshot());
-        self.set_selections(after);
-        Ok(())
+        self.apply_impl(buffer, hl, edits, after, coalesce)
     }
     /// Aynı buffer'ı başka görünüm değiştirdiğinde seçim, yer imi ve kaydırmayı kaydırır.
-    pub fn rebase(&mut self, _edits: &[Edit]) {}
+    pub fn rebase(&mut self, edits: &[Edit]) {
+        self.shift(edits, true);
+        self.state.rebased = true;
+    }
     /// Yapıştırma: imleç sayısı kadar satır varsa imleçlere dağıtılır.
     pub fn paste(&mut self, buffer: &mut Buffer, hl: &mut Highlighter, text: &str) -> Result<(), EditError> {
-        let r = self.primary().range();
-        let after = vec![Selection::caret(r.start + text.len())];
-        self.apply(
-            buffer,
-            hl,
-            &[Edit {
-                range: r,
-                insert: text.as_bytes().to_vec(),
-            }],
-            after,
-            false,
-        )
+        self.paste_impl(buffer, hl, text)
     }
     /// Cut/Copy panoya `ctx.copy_text` ile yazar. Buffer değiştiyse `true`.
     pub fn exec(
         &mut self,
-        _ctx: &egui::Context,
-        _cmd: Command,
-        _b: &mut Buffer,
-        _hl: &mut Highlighter,
-        _o: &EditorOptions,
+        ctx: &egui::Context,
+        cmd: Command,
+        b: &mut Buffer,
+        hl: &mut Highlighter,
+        o: &EditorOptions,
     ) -> bool {
-        false
+        self.exec_impl(ctx, cmd, b, hl, o)
     }
     /// 1 tabanlı değil, 0 tabanlı (satır, görsel sütun).
-    pub fn caret_position(&self, buffer: &Buffer, _tab_width: usize) -> (usize, usize) {
+    pub fn caret_position(&self, buffer: &Buffer, tab_width: usize) -> (usize, usize) {
         let s = buffer.snapshot();
-        let head = self.primary().head;
-        let line = s.line_of(head);
-        (line, head - s.line_start(line).unwrap_or(0))
+        let head = self.primary().head.min(s.len());
+        let (line, r) = nav::line_at(&s, head);
+        (line, self.column(&s, &r, head, tab_width) as usize)
     }
     /// Kalan tüm alanı kaplar.
     pub fn ui(
         &mut self,
         ui: &mut egui::Ui,
         buffer: &mut Buffer,
-        _hl: &mut Highlighter,
+        hl: &mut Highlighter,
         theme: &EditorTheme,
         o: &EditorOptions,
     ) -> EditorResponse {
-        let s = buffer.snapshot();
-        let text = String::from_utf8_lossy(&s.read(0..4096)).into_owned();
-        ui.label(
-            egui::RichText::new(text)
-                .font(o.font.clone())
-                .color(theme.foreground),
-        );
-        EditorResponse::default()
+        self.show(ui, buffer, hl, theme, o)
+    }
+
+    // --- Sözleşmeye eklenenler ---
+
+    /// Sonraki karede klavye odağını alır.
+    pub fn request_focus(&mut self) {
+        self.state.want_focus = true;
+    }
+    /// Yer imlerinin sıralı bayt konumları (oturum kaydı için).
+    pub fn bookmarks(&self) -> &[usize] {
+        &self.bookmarks
+    }
+    pub fn set_bookmarks(&mut self, mut marks: Vec<usize>) {
+        marks.sort_unstable();
+        marks.dedup();
+        self.bookmarks = marks;
+    }
+    /// Insert tuşuyla açılan üzerine yazma kipi.
+    pub fn overwrite(&self) -> bool {
+        self.state.overwrite
+    }
+    /// Açıkken bu görünümün yaptığı düzenlemeler biriktirilir; diğer görünümü `rebase` etmek için.
+    pub fn track_edits(&mut self, on: bool) {
+        self.state.log = on.then(|| self.state.log.take().unwrap_or_default());
+    }
+    /// Biriken düzenleme adımları, sırayla. Her biri diğer görünümde ayrı `rebase` çağrısı ister.
+    pub fn take_edits(&mut self) -> Vec<Vec<Edit>> {
+        self.state.log.as_mut().map(std::mem::take).unwrap_or_default()
     }
 }
