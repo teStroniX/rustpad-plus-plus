@@ -11,6 +11,7 @@ rp-search.workspace = true
 rp-ops.workspace = true
 rp-syntax.workspace = true
 rp-editor.workspace = true
+rp-diff.workspace = true
 eframe.workspace = true
 egui.workspace = true
 rfd.workspace = true

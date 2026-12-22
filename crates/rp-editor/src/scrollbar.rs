@@ -1,9 +1,10 @@
 //! Kaydırma çubukları ve üzerlerindeki eşleşme/yer imi işaretleri.
 use crate::metrics::Metrics;
-use crate::{EditorTheme, EditorView, nav};
+use crate::{DiffKind, DiffLayer, EditorTheme, EditorView, nav};
 use egui::{Color32, Id, Rect, Sense, pos2, vec2};
 use rp_text::Snapshot;
 use std::ops::Range;
+use std::sync::Arc;
 
 pub const SIZE: f32 = 12.0;
 const MIN_THUMB: f32 = 24.0;
@@ -40,6 +41,7 @@ struct TickKey {
     height: u32,
     /// Listelerin ucuz parmak izi.
     marks: [(usize, usize, usize, usize); 2],
+    diff: usize,
 }
 
 #[derive(Default)]
@@ -47,25 +49,30 @@ pub struct TickCache {
     key: Option<TickKey>,
     matches: Vec<f32>,
     bookmarks: Vec<f32>,
+    diff: Vec<(f32, DiffKind)>,
 }
 
 #[cfg(test)]
 impl TickCache {
+    pub fn diff_len(&self) -> usize {
+        self.diff.len()
+    }
     pub fn len(&self) -> usize {
         self.matches.len()
     }
 }
 
 /// Sıralı konumlar için piksel başına en fazla bir işaret; maliyet liste boyuna bağlı değildir.
-fn ticks(s: &Snapshot, n: usize, at: impl Fn(usize) -> usize, h: f32) -> Vec<f32> {
+fn ticks(s: &Snapshot, d: &DiffLayer, n: usize, at: impl Fn(usize) -> usize, h: f32) -> Vec<f32> {
     let lines = nav::known_lines(s);
+    let total = d.rows(lines);
     let rows = (h / 2.0).max(1.0) as usize;
     let (mut out, mut from) = (vec![], 0);
     while from < n {
-        let y = s.line_of(at(from).min(s.len())) * rows / lines;
+        let y = d.row_of(s.line_of(at(from).min(s.len()))) * rows / total;
         out.push(y as f32 * 2.0);
         // Sonraki piksel satırının ilk belge satırı.
-        let line = ((y + 1) * lines).div_ceil(rows);
+        let line = d.line_at(((y + 1) * total).div_ceil(rows));
         let Some(p) = s.line_start(line).filter(|_| line < lines) else {
             break;
         };
@@ -75,6 +82,23 @@ fn ticks(s: &Snapshot, n: usize, at: impl Fn(usize) -> usize, h: f32) -> Vec<f32
             if at(mid) < p { lo = mid + 1 } else { hi = mid }
         }
         from = lo;
+    }
+    out
+}
+
+/// Fark blokları: (y, tür), piksel başına en fazla bir işaret.
+fn diff_ticks(d: &DiffLayer, lines: usize, h: f32) -> Vec<(f32, DiffKind)> {
+    let rows = (h / 2.0).max(1.0) as usize;
+    let total = d.rows(lines);
+    let mut out: Vec<(f32, DiffKind)> = vec![];
+    let mut next = 0;
+    for (r, k) in &d.lines {
+        // Büyük silmeden sonraki karede katman henüz eski satırları gösterebilir.
+        let y = |l: usize| (d.row_of(l) * rows / total).min(rows - 1);
+        for i in y(r.start).max(next)..=y(r.end.max(r.start + 1) - 1) {
+            out.push((i as f32 * 2.0, *k));
+            next = i + 1;
+        }
     }
     out
 }
@@ -139,9 +163,10 @@ impl EditorView {
         page: f64,
         t: &EditorTheme,
     ) {
+        let lines = nav::known_lines(s);
         let bar = Bar {
             track: rect.height(),
-            total: nav::known_lines(s) as f64,
+            total: self.aligned().map_or(lines, |d| d.rows(lines)) as f64,
             page,
         };
         let id = self.state.id.egui().with("v");
@@ -150,7 +175,13 @@ impl EditorView {
         p.rect_filled(rect, 0.0, t.background);
         if bar.needed() {
             if let Some(to) = to {
-                self.scroll_to_line_pos(s, m, to);
+                match self.aligned() {
+                    Some(d) => {
+                        self.state.reveal = None;
+                        self.set_top_row(s, &d, to);
+                    }
+                    None => self.scroll_to_line_pos(s, m, to),
+                }
                 ui.ctx().request_repaint();
             }
             Self::paint_thumb(&p, rect, bar, to.unwrap_or(pos), 1, hot, t);
@@ -161,12 +192,16 @@ impl EditorView {
             p.rect_filled(Rect::from_min_size(min, vec2(x.end - x.start, 2.0)), 0.0, c);
         };
         let c = &self.caches.ticks;
+        for (y, k) in &c.diff {
+            tick(y, 0.0..SIZE, t.diff.ticks[*k as usize]);
+        }
         c.matches.iter().for_each(|y| tick(y, 5.0..SIZE, t.match_active));
         c.bookmarks.iter().for_each(|y| tick(y, 0.0..4.0, t.bookmark));
     }
 
     fn update_ticks(&mut self, s: &Snapshot, h: f32) {
         let (ms, bs) = (&self.matches, &self.bookmarks);
+        let diff = self.aligned();
         let key = TickKey {
             revision: s.revision(),
             lines: nav::known_lines(s),
@@ -175,11 +210,14 @@ impl EditorView {
                 print_of(ms.len(), |i| ms[i].start, ms.as_ptr() as usize),
                 print_of(bs.len(), |i| bs[i], bs.as_ptr() as usize),
             ],
+            diff: diff.as_ref().map_or(0, |d| Arc::as_ptr(d) as usize),
         };
         let c = &mut self.caches.ticks;
         if c.key.as_ref() != Some(&key) {
-            c.matches = ticks(s, ms.len(), |i| ms[i].start, h);
-            c.bookmarks = ticks(s, bs.len(), |i| bs[i], h);
+            let d = diff.unwrap_or_default();
+            c.matches = ticks(s, &d, ms.len(), |i| ms[i].start, h);
+            c.bookmarks = ticks(s, &d, bs.len(), |i| bs[i], h);
+            c.diff = diff_ticks(&d, key.lines, h);
             c.key = Some(key);
         }
     }
@@ -236,9 +274,9 @@ mod tests {
             calls.set(calls.get() + 1);
             i * 2
         };
-        let t = ticks(&s, 100_000, at, 400.0);
+        let t = ticks(&s, &DiffLayer::default(), 100_000, at, 400.0);
         assert!(t.len() <= 200 && t.len() >= 199, "{}", t.len());
         assert!(calls.get() < 200 * 20);
-        assert_eq!(ticks(&s, 1, |_| 100_000, 400.0), [198.0]);
+        assert_eq!(ticks(&s, &DiffLayer::default(), 1, |_| 100_000, 400.0), [198.0]);
     }
 }

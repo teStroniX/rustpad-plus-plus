@@ -1,6 +1,6 @@
 //! Komut paleti ve diğer aranabilir listelerin modeli.
 use crate::commands::{COMMANDS, Cmd};
-use crate::documents::{Document, eol_name};
+use crate::documents::{DocId, Document, eol_name};
 use crate::fuzzy;
 use crate::i18n::{Lang, T};
 use rp_syntax::Language;
@@ -15,6 +15,7 @@ pub enum PickKind {
     Convert,
     Eol,
     Recent,
+    Compare,
 }
 
 #[derive(Clone, Debug)]
@@ -25,6 +26,8 @@ pub enum PickAction {
     Convert(Encoding, bool),
     Eol(Eol),
     Open(PathBuf),
+    Compare(DocId),
+    CompareFile,
 }
 
 pub struct Item {
@@ -34,6 +37,21 @@ pub struct Item {
     alias: String,
     pub current: bool,
     pub action: PickAction,
+}
+
+impl Item {
+    pub fn new(label: String, action: PickAction) -> Self {
+        Self {
+            label,
+            detail: String::new(),
+            alias: String::new(),
+            current: false,
+            action,
+        }
+    }
+    pub fn detail(self, detail: String) -> Self {
+        Self { detail, ..self }
+    }
 }
 
 pub struct Pick {
@@ -89,11 +107,8 @@ pub fn encoding_name(e: Encoding, bom: bool) -> String {
 impl Pick {
     pub fn new(kind: PickKind, lang: Lang, doc: Option<&Document>, recent: &[String]) -> Self {
         let item = |label: String, action, current| Item {
-            label,
-            detail: String::new(),
-            alias: String::new(),
             current,
-            action,
+            ..Item::new(label, action)
         };
         let fmt = doc.map(|d| d.format);
         let items = match kind {
@@ -170,7 +185,12 @@ impl Pick {
                     i
                 })
                 .collect(),
+            // Belgeleri bilen uygulama kurar.
+            PickKind::Compare => vec![],
         };
+        Self::from_items(kind, items)
+    }
+    pub fn from_items(kind: PickKind, items: Vec<Item>) -> Self {
         let mut p = Self {
             kind,
             query: String::new(),

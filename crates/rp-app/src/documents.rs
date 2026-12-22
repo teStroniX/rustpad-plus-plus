@@ -645,6 +645,29 @@ impl Workspace {
             self.focused = 1;
         }
     }
+    /// `left` birinci, `right` ikinci bölmede etkin olur; odak soldadır.
+    pub fn show_pair(&mut self, left: DocId, right: DocId) {
+        if self.panes.len() == 1 {
+            self.panes.push(Pane::default());
+        }
+        for (pane, id) in [(0, left), (1, right)] {
+            if self.panes[pane].position(id).is_none()
+                && let Some(i) = self.panes[1 - pane].position(id)
+            {
+                let src = &mut self.panes[1 - pane];
+                let t = src.tabs.remove(i);
+                if src.active > i {
+                    src.active -= 1;
+                }
+                self.panes[pane].tabs.push(t);
+            }
+        }
+        for (pane, id) in [(0, left), (1, right)] {
+            let p = &mut self.panes[pane];
+            p.active = p.position(id).unwrap_or(0);
+        }
+        self.focused = 0;
+    }
     pub fn move_to_other(&mut self, pane: usize, index: usize) {
         if self.panes.len() == 1 {
             // Tek sekmeyi taşımak yalnızca boş bir bölme bırakırdı.

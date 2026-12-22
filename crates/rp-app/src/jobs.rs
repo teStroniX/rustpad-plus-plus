@@ -41,6 +41,12 @@ pub enum Msg {
         id: u64,
         result: Option<(usize, Vec<Option<Vec<crate::relocate::Place>>>)>,
     },
+    /// Karşılaştırma sonucu; `None` ise iş çöktü.
+    Compared {
+        id: u64,
+        options: rp_diff::Options,
+        result: Option<Box<([DocKey; 2], rp_diff::Comparison)>>,
+    },
     Search(SearchMsg),
     Folder(FolderMsg),
     Dir(DirMsg),
@@ -54,6 +60,8 @@ pub enum DialogResult {
     Folder(Option<PathBuf>),
     SearchFolder(Option<PathBuf>),
     SaveAs(DocId, Option<PathBuf>),
+    /// Belgeyle karşılaştırılacak dosya.
+    Compare(DocId, Option<PathBuf>),
 }
 
 #[derive(Clone)]

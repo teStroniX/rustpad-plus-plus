@@ -7,6 +7,7 @@ Windows için hafif bir metin editörü. Notepad++ alışkanlıklarını korur, 
 - Sekmeler, bölünmüş görünüm, klasör ağacı, komut paleti, koyu/açık tema, Türkçe/İngilizce arayüz
 - Çoklu imleç, sütun seçimi, yer imleri, satır işlemleri, JSON biçimlendirme
 - Regex destekli bul/değiştir ve klasörde arama
+- İki dosyayı yan yana, hizalı ve düzenlenebilir biçimde karşılaştırma
 - 191 dil seçeneği, minimap, sözcük kaydırma
 - Kodlama algılama ve dönüştürme (UTF-8, UTF-16, Windows-1254 ve diğerleri)
 - Oturum geri yükleme ve kaydedilmemiş metnin yedeklenmesi
@@ -53,6 +54,8 @@ Uygulama açıksa dosya mevcut pencerede sekme olarak açılır. `-multiInst` ye
 | Ctrl+Shift+D | Sonraki eşi de seç |
 | Ctrl+Alt+↑ / ↓ | Üste / alta imleç ekle |
 | Alt+sürükle | Sütun seçimi |
+| Ctrl+F7 | Karşılaştırmayı başlat / bitir |
+| F7 / Shift+F7 | Sonraki / önceki fark |
 | Ctrl+F2 / F2 | Yer imi koy / sonrakine git |
 
 Ayarlar ve yedekler `%APPDATA%\Rustpad++` altındadır. Başka bir konum için `RUSTPAD_DATA_DIR` ortam değişkenini kullanın.
@@ -64,7 +67,8 @@ Ayarlar ve yedekler `%APPDATA%\Rustpad++` altındadır. Başka bir konum için `
 - 16 KB'tan uzun satırlar renklendirilmez. 64 MB üstü dosyalarda uzun blok yorumların rengi hatalı olabilir.
 - Açık bir büyük dosyanın diski veya ağ paylaşımı koparsa uygulama çökebilir.
 - Çok büyük bir belge sıralandıktan sonra yer imleri yerlerine kısa bir gecikmeyle (100 MB için yaklaşık 1 sn) gelir.
-- Eklenti, makro, dosya karşılaştırma, yazdırma ve sağdan sola yazım yoktur.
+- Karşılaştırmada satır sonu türü (CRLF/LF) fark sayılmaz, sözcük kaydırma kapanır. 4 KB'tan uzun satırların içindeki fark işaretlenmez.
+- Eklenti, makro, yazdırma ve sağdan sola yazım yoktur.
 
 ## Yapı
 
@@ -73,6 +77,7 @@ Ayarlar ve yedekler `%APPDATA%\Rustpad++` altındadır. Başka bir konum için `
 | `rp-text` | Piece tree, satır indeksi, geri alma, kodlama, güvenli kaydetme |
 | `rp-search` | Belge ve klasör araması |
 | `rp-ops` | Satır ve seçim işlemleri |
+| `rp-diff` | İki belgenin satır ve satır içi farkı |
 | `rp-syntax` | Dil algılama, renklendirme |
 | `rp-editor` | egui editör bileşeni |
 | `rp-app` | Uygulama |

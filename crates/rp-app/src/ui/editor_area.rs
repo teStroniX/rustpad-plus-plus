@@ -10,8 +10,12 @@ use rp_ops::Op;
 
 impl App {
     pub(super) fn editor_area(&mut self, ui: &mut Ui) {
-        let full = ui.available_rect_before_wrap();
         self.refresh_search(ui);
+        self.refresh_compare(ui.ctx());
+        if self.is_comparing() {
+            self.compare_bar(ui);
+        }
+        let full = ui.available_rect_before_wrap();
         if self.ws.panes.len() < 2 {
             self.pane(ui, 0, full);
             return;
@@ -110,7 +114,10 @@ impl App {
         let rect = ui.available_rect_before_wrap();
         ui.painter().rect_filled(rect, 0.0, p.base);
         let modal = self.has_modal();
-        let options = self.editor_options(&self.ws.docs[&id]);
+        let mut options = self.editor_options(&self.ws.docs[&id]);
+        let diff = self.compare_layer(pane);
+        // Satırlar ancak kaydırılmadan karşılıklı durabilir.
+        options.word_wrap &= !self.is_comparing();
         let theme = theme::editor_theme(ui.visuals().dark_mode);
         let Some(doc) = self.ws.docs.get_mut(&id) else {
             return;
@@ -147,6 +154,7 @@ impl App {
             self.focus_editor = false;
             tab.view.request_focus();
         }
+        tab.view.set_diff(diff);
         let key = doc.key();
         if !doc.buffer.snapshot().index_ready() {
             // İndeks ilerlemesi ve yeni satırlar görünsün.
@@ -167,6 +175,7 @@ impl App {
                 .look_at(&self.jobs, pane, key, &s, tab.view.visible_ranges());
         }
         self.after_edit(pane, key);
+        self.sync_compare(ui);
         self.run_deferred(deferred);
         if resp.rejected {
             self.edit_error(&rp_text::EditError::NotReady);
@@ -182,6 +191,23 @@ impl App {
         }
         if let Some(r) = resp.response {
             r.context_menu(|ui| self.editor_menu(ui));
+        }
+    }
+
+    /// Karşılaştırılan iki görünümü birlikte kaydırır.
+    fn sync_compare(&mut self, ui: &Ui) {
+        if !self.is_comparing() {
+            return;
+        }
+        let Some(c) = &mut self.compare else { return };
+        let [a, b] = &mut self.ws.panes[..] else { return };
+        let (Some(a), Some(b)) = (a.tabs.get_mut(a.active), b.tabs.get_mut(b.active)) else {
+            return;
+        };
+        let [sa, sb] = [a.doc, b.doc].map(|d| self.ws.docs[&d].buffer.snapshot());
+        let views = [(&mut a.view, &sa), (&mut b.view, &sb)];
+        if rp_editor::sync_scroll(views, self.ws.focused, &mut c.scroll) {
+            ui.ctx().request_repaint();
         }
     }
 

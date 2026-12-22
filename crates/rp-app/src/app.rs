@@ -1,6 +1,7 @@
 //! Uygulama durumu, ileti pompası ve kare döngüsü.
 use crate::cli::OpenTarget;
 use crate::commands::{self, Cmd};
+use crate::compare::Compare;
 use crate::diff::Remap;
 use crate::documents::{DiskAlert, DocId, DocKey, Document, Goto, IfMissing, Workspace};
 use crate::files::{DialogRequest, Dialogs, Watcher};
@@ -99,6 +100,9 @@ pub struct App {
     pub editor_focused: Option<egui::Id>,
     pub op_running: bool,
     pub relocations: Relocations,
+    pub compare: Option<Compare>,
+    pub next_compare: u64,
+    pub compare_ignore_space: bool,
     /// Bundan büyük blokların satırları arka planda eşlenir.
     pub remap_inline: usize,
     /// Bu karede işlenen ya da sonraki karelere kalan tuşlar var.
@@ -163,6 +167,9 @@ impl App {
             editor_focused: None,
             op_running: false,
             relocations: Relocations::default(),
+            compare: None,
+            next_compare: 0,
+            compare_ignore_space: false,
             remap_inline: 1024 * 1024,
             input_busy: false,
             menu: MenuKeys::default(),
@@ -425,6 +432,7 @@ impl App {
                 self.on_op(key, result, eol);
             }
             Msg::Relocated { id, result } => self.on_relocated(id, result),
+            Msg::Compared { id, options, result } => self.on_compared(id, options, result),
             Msg::Search(m) => self.on_search(m),
             Msg::Folder(m) => self.folder.on_msg(m),
             Msg::Dir(m) => self.tree.on_msg(m),

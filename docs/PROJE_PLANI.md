@@ -22,7 +22,7 @@ Bunlar hedeftir; 4. aşamada ölçülüp gerçek değerlerle raporlanır.
 
 ### Kapsam dışı (v1)
 
-Notepad++ eklenti (DLL) uyumluluğu, makro kaydı, dosya karşılaştırma, LSP/otomatik tamamlama, yazdırma, FTP, macOS/Linux paketleri, sağdan sola yazım düzeni.
+Notepad++ eklenti (DLL) uyumluluğu, makro kaydı, LSP/otomatik tamamlama, yazdırma, FTP, macOS/Linux paketleri, sağdan sola yazım düzeni.
 
 ## 2. Teknik kararlar
 
@@ -62,13 +62,14 @@ Rustpad++/
   crates/
     rp-text/     piece tree, satır indeksi, geri alma, kodlama, dosya okuma/yazma
     rp-search/   buffer ve klasör araması, değiştirme
+    rp-diff/     iki belgenin farkı (patience çapaları + Myers)
     rp-ops/      satır ve seçim işlemleri, JSON biçimlendirme
     rp-syntax/   dil algılama, artımlı renklendirme
     rp-editor/   egui editör bileşeni: çizim, imleç, seçim, klavye/fare
     rp-app/      pencere, sekmeler, paneller, ayarlar, oturum
 ```
 
-Bağımlılık yönü: `rp-app` → `rp-editor`, `rp-search`, `rp-ops` → `rp-text`; `rp-editor` → `rp-syntax` → `rp-text`. `rp-text`, `rp-search`, `rp-ops` ve `rp-syntax` arayüzden habersizdir ve tek başına test edilir.
+Bağımlılık yönü: `rp-app` → `rp-editor`, `rp-search`, `rp-ops`, `rp-diff` → `rp-text`; `rp-editor` → `rp-syntax` → `rp-text`. `rp-text`, `rp-search`, `rp-ops`, `rp-diff` ve `rp-syntax` arayüzden habersizdir ve tek başına test edilir.
 
 - Buffer anlık görüntüsü (`Snapshot`) ucuz kopyalanır. Arama, indeksleme ve kaydetme arka planda bunun üzerinde çalışır, arayüz kilitlenmez.
 - Uzun işler iptal edilebilir ve ilerleme bildirir.

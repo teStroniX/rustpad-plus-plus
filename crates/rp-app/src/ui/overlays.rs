@@ -70,6 +70,7 @@ impl App {
             PickKind::Convert => T::ConvertEncoding,
             PickKind::Eol => T::PickEol,
             PickKind::Recent => T::RecentFiles,
+            PickKind::Compare => T::CompareWith,
         });
         let modal = Modal::new(id)
             .area(Modal::default_area(id).anchor(Align2::CENTER_TOP, vec2(0.0, 48.0)))

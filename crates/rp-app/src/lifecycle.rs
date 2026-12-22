@@ -238,6 +238,7 @@ impl App {
                         });
                     if let Some(twin) = twin.map(|t| t.id) {
                         let goto = self.ws.tabs_of(id).find_map(|t| t.goto.take());
+                        let compared = self.compared_docs().filter(|d| d.contains(&id));
                         self.ws.remove_doc(id);
                         self.ws.focus(twin);
                         if let Some((tab, _)) = self.ws.active_mut()
@@ -246,6 +247,9 @@ impl App {
                             tab.goto = goto;
                         }
                         self.show_active();
+                        if let Some(docs) = compared {
+                            self.compare_twin(docs, id, twin);
+                        }
                         return;
                     }
                 }
@@ -462,6 +466,11 @@ impl App {
             DialogResult::SearchFolder(p) => {
                 if let Some(p) = p {
                     self.folder.root = p.to_string_lossy().into_owned();
+                }
+            }
+            DialogResult::Compare(doc, p) => {
+                if let Some(p) = p {
+                    self.compare_with_file(doc, p);
                 }
             }
             DialogResult::SaveAs(id, None) => self.abort_pending(Some(id)),

@@ -51,8 +51,9 @@ impl EditorView {
         let y = pos.y.clamp(text.top(), text.bottom() - 1.0);
         let f = &self.caches.frame;
         let painted = (f.revision == Some(s.revision()) && !f.rows.is_empty()).then(|| {
-            let i = ((y - f.rows[0].y) / m.row_h).max(0.0) as usize;
-            &f.rows[i.min(f.rows.len() - 1)]
+            // Karşılaştırmada satırların arasında boşluk olabilir; boşluk üstteki satırındır.
+            let i = f.rows.partition_point(|r| r.y <= y).max(1) - 1;
+            &f.rows[i]
         });
         let row = match painted {
             Some(p) => {
@@ -71,9 +72,21 @@ impl EditorView {
             }
             None => {
                 let dy = ((y - text.top()) / m.row_h) as f64 + self.state.scroll.frac;
+                let line = self.aligned().map(|d| {
+                    let above = ((y - text.top()) / m.row_h) as f64;
+                    d.line_at((self.top_row(s, &d) + above) as usize)
+                });
                 let mut g = self.caches.geo(s, m, self.state.wrap);
-                let top = g.row_at(self.state.scroll.top);
-                g.step(top, dy as i64).0
+                match line {
+                    Some(l) => {
+                        let last = g.lines() - 1;
+                        g.line_row(l.min(last))
+                    }
+                    None => {
+                        let top = g.row_at(self.state.scroll.top);
+                        g.step(top, dy as i64).0
+                    }
+                }
             }
         };
         let near = self.caches.geo(s, m, self.state.wrap).pos_at(&row, x);

@@ -16,6 +16,14 @@ pub fn theme() -> EditorTheme {
         bracket: Color32::GREEN,
         whitespace: Color32::DARK_GRAY,
         bookmark: Color32::RED,
+        diff: crate::DiffColors {
+            added: Color32::from_rgb(0, 40, 0),
+            removed: Color32::from_rgb(40, 0, 0),
+            changed: Color32::from_rgb(0, 0, 40),
+            inner: Color32::from_rgb(0, 0, 90),
+            gap: Color32::from_gray(30),
+            ticks: [Color32::GREEN, Color32::RED, Color32::BLUE],
+        },
         token: |k| Color32::from_rgb(90, 150, 40 + 7 * k as u8),
     }
 }
@@ -868,5 +876,160 @@ fn perf_report() {
             frame(&mut h, &mut v);
         }
         report(&format!("boşta kare ({tag})"), v);
+    }
+}
+
+mod compare {
+    use super::*;
+    use crate::{DiffKind, DiffLayer, sync_scroll};
+    use std::sync::Arc;
+
+    type Last = Option<(f64, f64)>;
+    type Pair = Harness<'static, (T, T, Last)>;
+
+    /// Sağda 10. satırdan önce `added` satır fazla.
+    fn pair(lines: usize, added: usize) -> Pair {
+        let body = |r: std::ops::Range<usize>| r.map(|i| format!("satır {i}\n")).collect::<String>();
+        let (mut a, mut b) = (
+            t(&body(0..lines)),
+            t(&format!(
+                "{}{}{}",
+                body(0..10),
+                "yeni\n".repeat(added),
+                body(10..lines)
+            )),
+        );
+        let (mut l, mut r) = (DiffLayer::default(), DiffLayer::default());
+        l.gap(10, added);
+        r.mark(10..10 + added, DiffKind::Added);
+        a.v.set_diff(Some(Arc::new(l)));
+        b.v.set_diff(Some(Arc::new(r)));
+        let mut h = Harness::builder()
+            .with_size(vec2(900.0, 400.0))
+            .with_step_dt(1.0 / 60.0)
+            .allow_missing_glyphs()
+            .build_ui_state(
+                |ui, (a, b, last): &mut (T, T, Last)| {
+                    let full = ui.available_rect_before_wrap();
+                    let (x, y) = full.split_left_right_at_fraction(0.5);
+                    for (i, rect) in [x, y].into_iter().enumerate() {
+                        let T { v, b: buf, hl, o, .. } = if i == 0 { &mut *a } else { &mut *b };
+                        ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                            v.ui(ui, buf, hl, &theme(), o)
+                        });
+                        let (sa, sb) = (a.b.snapshot(), b.b.snapshot());
+                        if sync_scroll([(&mut a.v, &sa), (&mut b.v, &sb)], 0, last) {
+                            ui.ctx().request_repaint();
+                        }
+                    }
+                },
+                (a, b, None),
+            );
+        h.run_steps(3);
+        h
+    }
+
+    /// Görünen satırların (metin, y) listesi.
+    fn rows(t: &T) -> Vec<(String, f32)> {
+        let s = t.b.snapshot();
+        let f = &t.v.caches.frame.rows;
+        f.iter()
+            .filter(|r| (0.0..400.0).contains(&r.y))
+            .map(|r| (String::from_utf8(s.read(r.row.r.clone())).unwrap(), r.y))
+            .collect()
+    }
+
+    /// Ortak satırlar iki tarafta aynı yükseklikte.
+    fn aligned(h: &Pair) -> usize {
+        let (a, b, _) = h.state();
+        let right = rows(b);
+        let mut n = 0;
+        for (text, y) in rows(a) {
+            if text.starts_with("satır")
+                && let Some(r) = right.iter().find(|r| r.0 == text)
+            {
+                assert!((r.1 - y).abs() < 1.1, "{text}: {y} {}", r.1);
+                n += 1;
+            }
+        }
+        n
+    }
+
+    fn wheel(h: &mut Pair, x: f32, dy: f32) {
+        h.event(Event::PointerMoved(pos2(x, 200.0)));
+        h.event(Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, dy),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: Modifiers::NONE,
+        });
+        h.run_steps(30);
+    }
+
+    #[test]
+    fn common_lines_stay_level_on_both_sides() {
+        let mut h = pair(200, 7);
+        assert!(aligned(&h) > 10);
+        for (x, dy) in [
+            (100.0, -130.0),
+            (700.0, -200.0),
+            (100.0, -900.0),
+            (700.0, 500.0),
+            (700.0, 9000.0),
+        ] {
+            wheel(&mut h, x, dy);
+            assert!(aligned(&h) > 10, "{x} {dy}");
+        }
+        assert_eq!(h.state().0.v.state.scroll.top, 0);
+        // Sonda da birlikte dururlar.
+        wheel(&mut h, 100.0, -9000.0);
+        assert!(aligned(&h) > 10);
+        assert_eq!(rows(&h.state().1).last().unwrap().0, "");
+    }
+
+    #[test]
+    fn long_gap_fills_the_view() {
+        let mut h = pair(60, 500);
+        wheel(&mut h, 700.0, -3000.0);
+        let (a, b, _) = h.state();
+        assert_eq!(rows(a), []);
+        assert!(rows(b).iter().all(|r| r.0 == "yeni"));
+        // Boşluğa tıklamak komşu satıra gider, çökmez.
+        h.event(Event::PointerMoved(pos2(100.0, 200.0)));
+        for pressed in [true, false] {
+            h.event(Event::PointerButton {
+                pos: pos2(100.0, 200.0),
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+        }
+        h.run_steps(3);
+        assert_eq!(h.state().0.b.snapshot().line_of(h.state().0.v.primary().head), 10);
+    }
+
+    #[test]
+    fn going_to_a_line_moves_both() {
+        let mut h = pair(400, 30);
+        let (a, _, _) = h.state_mut();
+        a.v.go_to_line(&a.b, 300);
+        h.run_steps(4);
+        assert!(aligned(&h) > 10);
+        assert!(rows(&h.state().1).iter().any(|r| r.0 == "satır 300"));
+        // Katman kalkınca tek görünüm eski sınırlarına döner.
+        let (a, b, _) = h.state_mut();
+        a.v.set_diff(None);
+        b.v.set_diff(None);
+        h.run_steps(3);
+        let sc = h.state().0.v.state.scroll;
+        assert!((0.0..1.0).contains(&sc.frac));
+    }
+
+    #[test]
+    fn diff_marks_reach_the_scroll_bar() {
+        let h = pair(200, 40);
+        assert!(h.state().1.v.caches.ticks.diff_len() > 10);
+        assert_eq!(h.state().0.v.caches.ticks.diff_len(), 0);
     }
 }

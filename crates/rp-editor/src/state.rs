@@ -11,6 +11,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub enum Reveal {
     Nearest,
     Center,
+    /// `Center` gibi, ama satırın üstündeki uzun boşluğun başı görünür.
+    Gap,
 }
 
 /// egui kimliği. Kopyalanan görünüm (bölünmüş ekran) yeni kimlik alır.
@@ -107,6 +109,9 @@ impl Step {
 pub struct State {
     pub id: ViewId,
     pub scroll: Scroll,
+    /// Görünüme sığan satır; karşılaştırılan diğer görünümünki.
+    pub page: f64,
+    pub pair_rows: Option<f64>,
     /// Dikey hareketin korunan x konumları; boşsa geçersiz.
     pub goals: Vec<f64>,
     pub reveal: Option<Reveal>,
@@ -142,6 +147,8 @@ impl Default for State {
         Self {
             id: Default::default(),
             scroll: Default::default(),
+            page: 1.0,
+            pair_rows: None,
             goals: vec![],
             reveal: None,
             pending_line: None,

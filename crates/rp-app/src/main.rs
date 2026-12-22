@@ -4,6 +4,7 @@ mod actions;
 mod app;
 mod cli;
 mod commands;
+mod compare;
 mod diff;
 mod documents;
 mod files;

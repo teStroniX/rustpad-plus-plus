@@ -3,7 +3,7 @@ use crate::geo::Row;
 use crate::layout::RowLayout;
 use crate::metrics::Metrics;
 use crate::unit::Kind;
-use crate::{EditorOptions, EditorTheme, EditorView};
+use crate::{DiffLayer, EditorOptions, EditorTheme, EditorView};
 use egui::{Align2, Color32, Painter, Rect, Stroke, StrokeKind, pos2, vec2};
 use rp_syntax::Span;
 use rp_text::{Selection, Snapshot};
@@ -70,6 +70,33 @@ impl Canvas<'_> {
         let max = pos2(b.min(self.text.right() + 8.0), r.y + self.m.row_h);
         if max.x > min.x {
             self.p.rect_filled(Rect::from_min_max(min, max), 0.0, color);
+        }
+    }
+
+    /// Karşılaştırmada satır içindeki değişen bölüm; `w` satır başına göredir.
+    pub fn inner(&self, r: &Painted, w: &Range<usize>) {
+        let at = r.row.lr.start;
+        let (from, to) = (at + w.start, (at + w.end).min(r.row.r.end));
+        if from < to && to > r.row.r.start {
+            self.fill(r, from..to, 0.0, self.t.diff.inner);
+        }
+    }
+
+    /// Karşı tarafta fazla olan satırların yeri.
+    pub fn gaps(&self, rows: &[Painted], d: &DiffLayer) {
+        let band = |top: f32, bottom: f32| {
+            let y = top.max(self.text.top())..=bottom.min(self.text.bottom());
+            if y.start() < y.end() {
+                let r = Rect::from_x_y_ranges(self.text.x_range(), y);
+                self.p.rect_filled(r, 0.0, self.t.diff.gap);
+            }
+        };
+        for r in rows {
+            band(r.y - d.gap_at(r.row.line) as f32 * self.m.row_h, r.y);
+        }
+        if let Some(r) = rows.last() {
+            let end = r.y + self.m.row_h;
+            band(end, end + d.gap_at(r.row.line + 1) as f32 * self.m.row_h);
         }
     }
 

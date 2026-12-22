@@ -224,17 +224,24 @@ impl EditorView {
         t: &EditorTheme,
     ) -> bool {
         let sc = self.state.scroll;
+        let aligned = self.aligned();
         let mut g = self.caches.geo(s, m, self.state.wrap);
         let mut row = g.row_at(sc.top);
         // Satırlar tam piksele oturur.
         let mut y = ((text.top() as f64 - sc.frac * m.row_h as f64) * m.ppp as f64).round() as f32 / m.ppp;
         let mut list = vec![];
-        while y < text.bottom() {
+        // Görünüm bütünüyle boşluktaysa bile ilk satır bulunur.
+        while y < text.bottom() || list.is_empty() {
             let slice = g.slice(&row, sc.x, text.width() as f64);
             list.push((row.clone(), y, slice));
             y += m.row_h;
             match g.next_row(&row) {
-                Some(r) => row = r,
+                Some(r) => {
+                    row = r;
+                    if let Some(d) = &aligned {
+                        y += d.gap_at(row.line) as f32 * m.row_h;
+                    }
+                }
                 None => break,
             }
         }
@@ -327,11 +334,22 @@ impl EditorView {
             scroll_x: self.state.scroll.x,
         };
         c.p.rect_filled(a.text, 0.0, t.background);
+        let diff = self.diff.clone();
         let rows = &self.caches.frame.rows;
+        if let Some(d) = self.aligned() {
+            c.gaps(rows, &d);
+        }
         for r in rows {
-            if r.row.line == active {
-                let line = Rect::from_x_y_ranges(a.text.x_range(), r.y..=r.y + m.row_h);
+            let line = Rect::from_x_y_ranges(a.text.x_range(), r.y..=r.y + m.row_h);
+            if let Some(k) = diff.as_ref().and_then(|d| d.kind_of(r.row.line)) {
+                c.p.rect_filled(line, 0.0, t.diff.line(k));
+            } else if r.row.line == active {
                 c.p.rect_filled(line, 0.0, t.current_line);
+            }
+            if let Some(d) = &diff {
+                for w in d.inner_of(r.row.line) {
+                    c.inner(r, w);
+                }
             }
             c.selections(r, &self.selections);
             c.matches(r, &self.matches, self.active_match);
@@ -382,8 +400,16 @@ impl EditorView {
         let (Some(first), Some(last)) = (rows.first(), rows.last()) else {
             return;
         };
-        let pos = line_pos(wrapped, &first.row, frac);
-        let page = if !wrapped {
+        let aligned = self.aligned();
+        let pos = match &aligned {
+            Some(_) => first.row.line as f64 + frac.clamp(0.0, 1.0),
+            None => line_pos(wrapped, &first.row, frac),
+        };
+        let page = if aligned.is_some() {
+            // Görünen belge satırları; boşluklar sayılmaz.
+            let shown = rows.iter().filter(|r| r.y < a.text.bottom()).count() as f64;
+            shown.max(1.0)
+        } else if !wrapped {
             v
         } else {
             let part = (v + frac - (rows.len() - 1) as f64).clamp(0.0, 1.0);
@@ -396,12 +422,15 @@ impl EditorView {
             };
             (end - pos).max(1e-9)
         };
-        let page = if rows.len() as f64 + 1e-6 < v {
+        let page = if aligned.is_none() && rows.len() as f64 + 1e-6 < v {
             page.max(nav::known_lines(s) as f64)
         } else {
             page
         };
-        self.vertical_bar(ui, s, m, a.vbar, pos, page, t);
+        match aligned {
+            Some(d) => self.vertical_bar(ui, s, m, a.vbar, self.top_row(s, &d), v, t),
+            None => self.vertical_bar(ui, s, m, a.vbar, pos, page, t),
+        }
         if let Some(r) = a.map {
             self.minimap(ui, s, m, r, pos, page, t);
         }

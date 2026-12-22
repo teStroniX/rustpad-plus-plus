@@ -1,5 +1,6 @@
 //! Büyük dosyalar için sanallaştırılmış egui editör bileşeni.
 //! ORTAK SÖZLEŞME: public imzaları yalnızca proje lideri değiştirir.
+mod align;
 mod brackets;
 mod caches;
 mod columns;
@@ -23,12 +24,14 @@ mod widget;
 #[cfg(test)]
 mod ui_tests;
 
+pub use align::{DiffKind, DiffLayer, sync_scroll};
 pub use mapping::EditSpan;
 
 use egui::Color32;
 use rp_syntax::{Highlighter, TokenKind};
 use rp_text::{Buffer, Edit, EditError, Eol, Selection};
 use std::ops::Range;
+use std::sync::Arc;
 
 #[derive(Clone, Debug)]
 pub struct EditorTheme {
@@ -45,7 +48,31 @@ pub struct EditorTheme {
     pub bracket: Color32,
     pub whitespace: Color32,
     pub bookmark: Color32,
+    pub diff: DiffColors,
     pub token: fn(TokenKind) -> Color32,
+}
+
+/// Karşılaştırma renkleri; satır zeminleri ve satır içi farklar.
+#[derive(Clone, Copy, Debug)]
+pub struct DiffColors {
+    pub added: Color32,
+    pub removed: Color32,
+    pub changed: Color32,
+    pub inner: Color32,
+    /// Karşı tarafta olan satırların yerindeki boşluk.
+    pub gap: Color32,
+    /// Kaydırma çubuğundaki işaretler: eklenen, silinen, değişen.
+    pub ticks: [Color32; 3],
+}
+
+impl DiffColors {
+    pub(crate) fn line(&self, k: DiffKind) -> Color32 {
+        match k {
+            DiffKind::Added => self.added,
+            DiffKind::Removed => self.removed,
+            DiffKind::Changed => self.changed,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -104,6 +131,7 @@ pub struct EditorView {
     pub active_match: Option<usize>,
     /// Sıralı bayt konumları (satır başları).
     bookmarks: Vec<usize>,
+    diff: Option<Arc<DiffLayer>>,
     state: state::State,
     caches: caches::Caches,
 }
@@ -116,6 +144,7 @@ impl Default for EditorView {
             matches: vec![],
             active_match: None,
             bookmarks: vec![],
+            diff: None,
             state: Default::default(),
             caches: Default::default(),
         }

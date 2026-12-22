@@ -131,6 +131,8 @@ impl App {
                 let on = ctx.input(|i| i.viewport().fullscreen).unwrap_or(false);
                 ctx.send_viewport_cmd(ViewportCommand::Fullscreen(!on));
             }
+            Cmd::Compare => self.toggle_compare(frame),
+            Cmd::NextDiff | Cmd::PrevDiff => self.go_to_diff(cmd == Cmd::NextDiff),
             Cmd::PickLanguage => self.open_pick(PickKind::Language),
             Cmd::ReopenEncoding => {
                 if self.ws.active_doc().is_some_and(|d| d.stamp.is_some()) {
@@ -157,6 +159,7 @@ impl App {
             Cmd::Minimap => s.minimap,
             Cmd::Split => self.ws.panes.len() > 1,
             Cmd::MarkAll => self.find.mark_all,
+            Cmd::Compare => self.is_comparing(),
             Cmd::Eol(e) => self.ws.active_doc().is_some_and(|d| d.format.eol == e),
             _ => false,
         }
@@ -175,6 +178,7 @@ impl App {
             | Cmd::Edit(Command::Cut | Command::Indent | Command::Outdent) => !d.loading,
             Cmd::CopyPath => d.path.is_some(),
             Cmd::Reveal | Cmd::Revert | Cmd::ReopenEncoding => d.stamp.is_some(),
+            Cmd::NextDiff | Cmd::PrevDiff => self.is_comparing(),
             Cmd::FocusOtherView => self.ws.panes.len() > 1,
             Cmd::MoveToOtherView => self.ws.panes.len() > 1 || self.ws.panes[0].tabs.len() > 1,
             Cmd::ReopenClosed => !self.closed.is_empty(),
@@ -238,6 +242,16 @@ impl App {
                 }
             }
             PickAction::Eol(e) => self.convert_eol(e),
+            PickAction::Compare(other) => {
+                if let Some(id) = self.ws.active_id() {
+                    self.start_compare(id, other);
+                }
+            }
+            PickAction::CompareFile => {
+                let dir = self.active_dir();
+                let doc = self.ws.active_id();
+                self.dialog_request = doc.map(|doc| DialogRequest::Compare { doc, dir });
+            }
             PickAction::Open(p) => self.open_with(p, None, IfMissing::Forget),
         }
     }

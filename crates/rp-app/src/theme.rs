@@ -1,6 +1,6 @@
 //! Kendi koyu/açık teması ve editör renkleri.
 use egui::{Color32, CornerRadius, FontId, Margin, Shadow, Stroke, Style, TextStyle, Theme, Visuals, vec2};
-use rp_editor::EditorTheme;
+use rp_editor::{DiffColors, EditorTheme};
 use rp_syntax::TokenKind;
 
 pub struct Palette {
@@ -172,6 +172,25 @@ pub fn editor_theme(dark: bool) -> EditorTheme {
         bracket: rgb(if dark { 0x4a5266 } else { 0xc9d3e6 }),
         whitespace: rgb(if dark { 0x4b515f } else { 0xb9bfca }),
         bookmark: p.accent,
+        diff: if dark {
+            DiffColors {
+                added: rgb(0x1f3a2b),
+                removed: rgb(0x47262b),
+                changed: rgb(0x24344f),
+                inner: rgb(0x3a5a8f),
+                gap: rgb(0x16181d),
+                ticks: [rgb(0x4fa872), rgb(0xd0606c), rgb(0x5b8fdc)],
+            }
+        } else {
+            DiffColors {
+                added: rgb(0xdaf3e1),
+                removed: rgb(0xfbdfe1),
+                changed: rgb(0xe1ebfb),
+                inner: rgb(0xb3cdf6),
+                gap: rgb(0xeceef2),
+                ticks: [rgb(0x3f9e63), rgb(0xd1505c), rgb(0x4a7fd0)],
+            }
+        },
         token: if dark { token_dark } else { token_light },
     }
 }

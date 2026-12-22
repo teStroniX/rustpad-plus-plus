@@ -1,4 +1,5 @@
 //! Kabuğun uçtan uca testleri: gerçek `App`, penceresiz egui.
+mod compare;
 mod files;
 mod last;
 mod regress;
@@ -33,6 +34,7 @@ impl Dialogs for FakeDialogs {
             DialogRequest::Folder { .. } => DialogResult::Folder(p),
             DialogRequest::SearchFolder { .. } => DialogResult::SearchFolder(p),
             DialogRequest::SaveAs { doc, .. } => DialogResult::SaveAs(doc, p),
+            DialogRequest::Compare { doc, .. } => DialogResult::Compare(doc, p),
         }));
     }
 }

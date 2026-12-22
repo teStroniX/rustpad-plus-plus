@@ -22,6 +22,10 @@ impl EditorView {
 
     /// Görsel satır biriminde kaydırır.
     pub(crate) fn scroll_rows(&mut self, s: &Snapshot, m: &Metrics, delta: f64) {
+        if let Some(d) = self.aligned() {
+            let row = self.top_row(s, &d) + delta;
+            return self.set_top_row(s, &d, row);
+        }
         let mut g = self.caches.geo(s, m, self.state.wrap);
         let sc = &mut self.state.scroll;
         let row = g.row_at(sc.top);
@@ -42,6 +46,13 @@ impl EditorView {
     /// Son satır görünümün altından yukarı çıkmaz.
     pub(crate) fn clamp_scroll(&mut self, s: &Snapshot, m: &Metrics) {
         let v = self.rows_in_view(m).max(1.0);
+        self.state.page = v;
+        if let Some(d) = self.aligned() {
+            let row = self.top_row(s, &d);
+            self.set_top_row(s, &d, row);
+            self.state.scroll.x = self.state.scroll.x.max(0.0);
+            return;
+        }
         let mut g = self.caches.geo(s, m, self.state.wrap);
         let sc = &mut self.state.scroll;
         let row = g.row_at(sc.top.min(s.len()));
@@ -73,6 +84,11 @@ impl EditorView {
         let pos = pos.clamp(0.0, (g.lines() - 1) as f64 + 0.999_999);
         let line = pos.floor() as usize;
         let row = g.line_row(line);
+        if let Some(d) = self.diff.as_ref().filter(|_| g.wrap.is_none()) {
+            let top = d.row_of(line) as f64 + pos.fract();
+            self.state.reveal = None;
+            return self.set_top_row(s, &d.clone(), top);
+        }
         let sc = &mut self.state.scroll;
         if g.wrap.is_none() {
             (sc.top, sc.frac) = (row.r.start, pos.fract());
@@ -90,6 +106,23 @@ impl EditorView {
         let Some(mode) = self.state.reveal else { return };
         let v = self.rows_in_view(m);
         let head = self.primary().head;
+        let aligned = self.aligned();
+        if let Some(d) = &aligned {
+            let (row, top) = (d.row_of(nav::line_at(s, head).0) as f64, self.top_row(s, d));
+            let gap = d.gap_at(nav::line_at(s, head).0) as f64;
+            let back = if mode == Reveal::Gap && gap > (v - 1.0) / 2.0 {
+                Some(gap + 2.0)
+            } else if mode != Reveal::Nearest || (row - top).abs() > 3.0 * v {
+                Some((v - 1.0) / 2.0)
+            } else if row < top {
+                Some(0.0)
+            } else {
+                (row + 1.0 > top + v).then_some(v - 1.0)
+            };
+            if let Some(b) = back {
+                self.set_top_row(s, d, row - b.max(0.0));
+            }
+        }
         let mut g = self.caches.geo(s, m, self.state.wrap);
         let sc = &mut self.state.scroll;
         let row = g.row_at(head);
@@ -115,12 +148,12 @@ impl EditorView {
             (r.r.start == to.r.start).then_some(if row.r.start < top.r.start { -n } else { n })
         };
         let back = match (mode, dist) {
-            (Reveal::Center, _) | (_, None) => Some((v - 1.0) / 2.0),
+            (Reveal::Center | Reveal::Gap, _) | (_, None) => Some((v - 1.0) / 2.0),
             (_, Some(d)) if (d as f64) < sc.frac => Some(0.0),
             (_, Some(d)) if d as f64 + 1.0 > sc.frac + v => Some(v - 1.0),
             _ => None,
         };
-        if let Some(b) = back.map(|b| b.max(0.0)) {
+        if let Some(b) = back.map(|b| b.max(0.0)).filter(|_| aligned.is_none()) {
             let (r, done) = g.step(row.clone(), -(b.ceil() as i64));
             sc.top = r.r.start;
             sc.frac = if -done < b.ceil() as i64 {

@@ -133,6 +133,10 @@ pub enum DialogRequest {
         dir: Option<PathBuf>,
         name: String,
     },
+    Compare {
+        doc: DocId,
+        dir: Option<PathBuf>,
+    },
 }
 
 /// Sistem pencereleri; testler sahtesini verir.
@@ -148,6 +152,7 @@ impl Dialogs for NativeDialogs {
         let (DialogRequest::Open { dir }
         | DialogRequest::Folder { dir }
         | DialogRequest::SearchFolder { dir }
+        | DialogRequest::Compare { dir, .. }
         | DialogRequest::SaveAs { dir, .. }) = &req;
         if let Some(dir) = dir {
             d = d.set_directory(dir);
@@ -157,6 +162,7 @@ impl Dialogs for NativeDialogs {
             DialogRequest::Folder { .. } => DialogResult::Folder(None),
             DialogRequest::SearchFolder { .. } => DialogResult::SearchFolder(None),
             DialogRequest::SaveAs { doc, .. } => DialogResult::SaveAs(*doc, None),
+            DialogRequest::Compare { doc, .. } => DialogResult::Compare(*doc, None),
         };
         jobs.spawn(
             move |_| {
@@ -164,6 +170,7 @@ impl Dialogs for NativeDialogs {
                     DialogRequest::Open { .. } => DialogResult::Open(d.pick_files().unwrap_or_default()),
                     DialogRequest::Folder { .. } => DialogResult::Folder(d.pick_folder()),
                     DialogRequest::SearchFolder { .. } => DialogResult::SearchFolder(d.pick_folder()),
+                    DialogRequest::Compare { doc, .. } => DialogResult::Compare(doc, d.pick_file()),
                     DialogRequest::SaveAs { doc, name, .. } => {
                         DialogResult::SaveAs(doc, d.set_file_name(name).save_file())
                     }

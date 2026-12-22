@@ -48,6 +48,9 @@ pub enum Cmd {
     PrevTab,
     FullScreen,
     PickLanguage,
+    Compare,
+    NextDiff,
+    PrevDiff,
     ReopenEncoding,
     ConvertEncoding,
     Eol(Eol),
@@ -405,7 +408,10 @@ pub static COMMANDS: &[Def] = &[
     def(M, Cmd::Op(Op::JsonFormat), T::JsonFormat, &[]).ed().sep(),
     def(M, Cmd::Op(Op::JsonMinify), T::JsonMinify, &[]).ed(),
     //
-    def(X, Cmd::Settings, T::Settings, &[ctrl(Key::Comma)]),
+    def(X, Cmd::Compare, T::Compare, &[ctrl(Key::F7)]),
+    def(X, Cmd::NextDiff, T::NextDiff, &[key(Key::F7)]),
+    def(X, Cmd::PrevDiff, T::PrevDiff, &[shift(key(Key::F7))]),
+    def(X, Cmd::Settings, T::Settings, &[ctrl(Key::Comma)]).sep(),
     def(X, Cmd::About, T::About, &[]).sep(),
 ];
 
