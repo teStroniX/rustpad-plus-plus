@@ -28,7 +28,7 @@ cargo test --workspace
 
 ## Installation
 
-The script copies the app to `%USERPROFILE%\Apps\Rustpad++` and adds "Rustpad++ ile aç" (Turkish for "Open with Rustpad++") to the context menu of files. It does not need administrator rights. To update, close Rustpad++ and run it again.
+The script copies the app to `%USERPROFILE%\Apps\Rustpad++` and adds "Open with Rustpad++" to the context menu of files. The menu text follows the Windows display language (Turkish or English); add `-Language tr` or `-Language en` to choose it yourself. It does not need administrator rights. To update, close Rustpad++ and run it again.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\install.ps1

@@ -1,9 +1,11 @@
 ﻿# Rustpad++'ı kullanıcı klasörüne kopyalar ve dosyaların sağ tık menüsüne ekler. Yönetici izni gerekmez.
 #   .\scripts\install.ps1               kurar veya günceller
+#   .\scripts\install.ps1 -Language tr  menü yazısının dilini seçer (tr, en); verilmezse Windows'un dili
 #   .\scripts\install.ps1 -Uninstall    menüyü ve kopyayı kaldırır; ayarlara dokunmaz
 param(
     [string]$Source,
     [string]$Target = (Join-Path $env:USERPROFILE 'Apps\Rustpad++'),
+    [ValidateSet('tr', 'en')][string]$Language,
     [switch]$Uninstall
 )
 $ErrorActionPreference = 'Stop'
@@ -32,8 +34,10 @@ New-Item -ItemType Directory -Force -Path $Target | Out-Null
 try { Copy-Item -LiteralPath $Source -Destination $exe -Force }
 catch [System.IO.IOException] { throw "Kopyalanamadı; Rustpad++ açıksa kapatıp yeniden deneyin. $_" }
 
+$lang = if ($Language) { $Language } else { [Globalization.CultureInfo]::CurrentUICulture.TwoLetterISOLanguageName }
+$label = if ($lang -eq 'tr') { 'Rustpad++ ile aç' } else { 'Open with Rustpad++' }
 $menu = $user.CreateSubKey($key)
-$menu.SetValue('', 'Rustpad++ ile aç')
+$menu.SetValue('', $label)
 $menu.SetValue('Icon', "`"$exe`",0")
 $command = $menu.CreateSubKey('command')
 $command.SetValue('', "`"$exe`" `"%1`"")
