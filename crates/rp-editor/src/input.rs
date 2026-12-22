@@ -91,7 +91,10 @@ impl EditorView {
                     range: start..end,
                     insert: vec![],
                 };
-                start < end && self.apply(b, hl, &[edit], vec![Selection::caret(start)], false).is_ok()
+                start < end
+                    && self
+                        .apply(b, hl, &[edit], vec![Selection::caret(start)], false)
+                        .is_ok()
             }
             _ => false,
         }
@@ -222,7 +225,11 @@ impl EditorView {
                 (false, false) => sel.range().end,
             };
             let row = g.row_at(from);
-            let x = if keep { self.state.goals[i] } else { g.x_of(&row, from) };
+            let x = if keep {
+                self.state.goals[i]
+            } else {
+                g.x_of(&row, from)
+            };
             let (to, done) = g.step(row, n);
             let p = if done == 0 { from } else { g.pos_at(&to, x) };
             goals.push(x);

@@ -12,7 +12,10 @@ pub fn normalize(sels: &mut Vec<Selection>, goals: &mut Vec<f64>, primary: usize
         let (a, b) = (a.range(), b.range());
         a.end < b.start || (a.end == b.start && !a.is_empty() && !b.is_empty())
     };
-    if sels.windows(2).all(|w| key(&w[0]) <= key(&w[1]) && apart(&w[0], &w[1])) {
+    if sels
+        .windows(2)
+        .all(|w| key(&w[0]) <= key(&w[1]) && apart(&w[0], &w[1]))
+    {
         return primary;
     }
     let mut idx: Vec<usize> = (0..sels.len()).collect();

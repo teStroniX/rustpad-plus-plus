@@ -73,3 +73,13 @@ impl Caches {
         }
     }
 }
+
+#[cfg(test)]
+impl Caches {
+    pub fn text_left(&self) -> f32 {
+        self.frame.text_left
+    }
+    pub fn ticks_len(&self) -> usize {
+        self.ticks.len()
+    }
+}

@@ -28,6 +28,7 @@ pub struct Painted {
 pub struct Frame {
     pub revision: Option<u64>,
     pub rows: Vec<Painted>,
+    pub text_left: f32,
 }
 
 pub struct Canvas<'a> {
@@ -86,7 +87,12 @@ impl Canvas<'_> {
 
     pub fn matches(&self, r: &Painted, ms: &[Range<usize>], active: Option<usize>) {
         let i = ms.partition_point(|m| m.end < r.start);
-        for (k, m) in ms.iter().enumerate().skip(i).take_while(|(_, m)| m.start <= r.end()) {
+        for (k, m) in ms
+            .iter()
+            .enumerate()
+            .skip(i)
+            .take_while(|(_, m)| m.start <= r.end())
+        {
             let color = if active == Some(k) {
                 self.t.match_active
             } else {
@@ -102,9 +108,13 @@ impl Canvas<'_> {
 
     pub fn bracket(&self, r: &Painted, pos: usize) {
         if r.owns(pos) && pos >= r.start && pos < r.end() {
-            let rect = Rect::from_min_max(pos2(self.x(r, pos), r.y), pos2(self.x(r, pos + 1), r.y + self.m.row_h));
+            let rect = Rect::from_min_max(
+                pos2(self.x(r, pos), r.y),
+                pos2(self.x(r, pos + 1), r.y + self.m.row_h),
+            );
             self.p.rect_filled(rect, 2.0, self.t.bracket.gamma_multiply(0.25));
-            self.p.rect_stroke(rect, 2.0, Stroke::new(1.0, self.t.bracket), StrokeKind::Inside);
+            self.p
+                .rect_stroke(rect, 2.0, Stroke::new(1.0, self.t.bracket), StrokeKind::Inside);
         }
     }
 
@@ -113,7 +123,8 @@ impl Canvas<'_> {
         for s in &r.layout.segs {
             let left = x + s.x;
             if left < self.text.right() && left + s.galley.size().x > self.text.left() {
-                self.p.galley(pos2(left, r.y), s.galley.clone(), self.t.foreground);
+                self.p
+                    .galley(pos2(left, r.y), s.galley.clone(), self.t.foreground);
             }
         }
     }
@@ -130,13 +141,15 @@ impl Canvas<'_> {
             }
             match w[0].kind {
                 Kind::Raw(_) | Kind::Control(_) => {
-                    let rect = Rect::from_min_max(pos2(a + 0.5, r.y + 1.0), pos2(b - 0.5, r.y + self.m.row_h - 1.0));
+                    let rect =
+                        Rect::from_min_max(pos2(a + 0.5, r.y + 1.0), pos2(b - 0.5, r.y + self.m.row_h - 1.0));
                     let line = Stroke::new(1.0, self.t.whitespace.gamma_multiply(0.7));
                     self.p.rect_stroke(rect, 2.0, line, StrokeKind::Inside);
                 }
                 Kind::Space if show_whitespace => {
                     let c = pos2((a + b) / 2.0, mid);
-                    self.p.rect_filled(Rect::from_center_size(c, vec2(1.6, 1.6)), 0.0, self.t.whitespace);
+                    self.p
+                        .rect_filled(Rect::from_center_size(c, vec2(1.6, 1.6)), 0.0, self.t.whitespace);
                 }
                 Kind::Tab if show_whitespace => {
                     let tip = pos2(b - 2.0, mid);
@@ -156,7 +169,8 @@ impl Canvas<'_> {
             let mut font = self.m.font.clone();
             font.size *= 0.7;
             let at = pos2(self.x(r, r.row.r.end) + 4.0, mid);
-            self.p.text(at, Align2::LEFT_CENTER, name, font, self.t.whitespace);
+            self.p
+                .text(at, Align2::LEFT_CENTER, name, font, self.t.whitespace);
         }
     }
 
@@ -171,7 +185,9 @@ impl Canvas<'_> {
         // Baş, seçimin iki ucundan birindedir; aralığa göre arama yeterlidir.
         let i = sels.partition_point(|s| s.range().end < r.start);
         for s in sels[i..].iter().take_while(|s| s.range().start <= r.end()) {
-            let Some(rect) = self.caret_rect(r, s.head) else { continue };
+            let Some(rect) = self.caret_rect(r, s.head) else {
+                continue;
+            };
             if overwrite && s.head < r.end() {
                 let end = r.layout.cells[r.layout.cell_at(r.layout.x_of(s.head - r.start) + 0.01) + 1].x;
                 let right = self.x(r, r.start) + end;
@@ -185,7 +201,9 @@ impl Canvas<'_> {
 
     /// IME bileşimi imlecin üstüne altı çizili çizilir; bileşim sonundaki imleci döner.
     pub fn preedit(&self, caret: Rect, text: &str) -> Rect {
-        let g = self.p.layout_no_wrap(text.to_owned(), self.m.font.clone(), self.t.foreground);
+        let g = self
+            .p
+            .layout_no_wrap(text.to_owned(), self.m.font.clone(), self.t.foreground);
         let min = caret.min + vec2(1.0, 0.0);
         let rect = Rect::from_min_size(min, vec2(g.size().x, self.m.row_h));
         self.p.rect_filled(rect, 0.0, self.t.background);
@@ -244,7 +262,11 @@ impl EditorView {
                 p.circle_filled(c, (m.row_h * 0.28).min(5.0), t.bookmark);
             }
             if o.line_numbers {
-                let color = if r.row.line == active { t.gutter_active } else { t.gutter_foreground };
+                let color = if r.row.line == active {
+                    t.gutter_active
+                } else {
+                    t.gutter_foreground
+                };
                 let g = p.layout_no_wrap((r.row.line + 1).to_string(), m.font.clone(), color);
                 p.galley(pos2(rect.right() - 8.0 - g.size().x, r.y), g, color);
             }

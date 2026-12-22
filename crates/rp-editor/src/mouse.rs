@@ -106,7 +106,8 @@ impl EditorView {
                     PointerButton::Primary => self.press(ui, s, m, text, pos, mods),
                     PointerButton::Secondary => {
                         let p = self.hit(s, m, text, pos).near;
-                        let inside = |x: &Selection| x.range().start <= p && p <= x.range().end && !x.is_empty();
+                        let inside =
+                            |x: &Selection| x.range().start <= p && p <= x.range().end && !x.is_empty();
                         if !self.selections.iter().any(inside) {
                             self.place(vec![Selection::caret(p)], vec![], 0);
                         }
@@ -128,7 +129,15 @@ impl EditorView {
         }
     }
 
-    fn press(&mut self, ui: &egui::Ui, s: &Snapshot, m: &Metrics, text: Rect, pos: Pos2, mods: egui::Modifiers) {
+    fn press(
+        &mut self,
+        ui: &egui::Ui,
+        s: &Snapshot,
+        m: &Metrics,
+        text: Rect,
+        pos: Pos2,
+        mods: egui::Modifiers,
+    ) {
         let now = ui.input(|i| i.time);
         let n = match self.state.mouse.last {
             Some((t, p, n)) if now - t < 0.4 && p.distance(pos) < 5.0 => n % 3 + 1,
@@ -220,7 +229,11 @@ impl EditorView {
 
     fn drag_to(&mut self, s: &Snapshot, m: &Metrics, h: &Hit) {
         match self.state.mouse.drag.clone() {
-            Some(Drag::Text { anchor, unit, mut keep }) => {
+            Some(Drag::Text {
+                anchor,
+                unit,
+                mut keep,
+            }) => {
                 let r = self.unit_range(s, h, unit);
                 keep.push(if r.start < anchor.start {
                     Selection {

@@ -72,8 +72,9 @@ fn hidden(c: char) -> bool {
 /// Yer tutucu yazısı; görünür metin için `None`.
 pub fn label(kind: Kind) -> Option<String> {
     const NAMES: [&str; 32] = [
-        "NUL", "SOH", "STX", "ETX", "EOT", "ENQ", "ACK", "BEL", "BS", "TAB", "LF", "VT", "FF", "CR", "SO", "SI",
-        "DLE", "DC1", "DC2", "DC3", "DC4", "NAK", "SYN", "ETB", "CAN", "EM", "SUB", "ESC", "FS", "GS", "RS", "US",
+        "NUL", "SOH", "STX", "ETX", "EOT", "ENQ", "ACK", "BEL", "BS", "TAB", "LF", "VT", "FF", "CR", "SO",
+        "SI", "DLE", "DC1", "DC2", "DC3", "DC4", "NAK", "SYN", "ETB", "CAN", "EM", "SUB", "ESC", "FS", "GS",
+        "RS", "US",
     ];
     match kind {
         Kind::Raw(b) => Some(format!("x{b:02X}")),
@@ -174,7 +175,8 @@ mod tests {
 
     #[test]
     fn splitting() {
-        let cases: &[(&[u8], &[(usize, usize)])] = &[
+        type Case = (&'static [u8], &'static [(usize, usize)]);
+        let cases: &[Case] = &[
             (b"ab", &[(1, 1), (1, 1)]),
             ("şı".as_bytes(), &[(2, 1), (2, 1)]),
             ("e\u{301}x".as_bytes(), &[(3, 1), (1, 1)]),
@@ -197,7 +199,12 @@ mod tests {
         for c in (0xa1..0xffff).filter_map(char::from_u32) {
             if let Some(w) = simple(c) {
                 assert_eq!(c.to_string().width(), w, "{:x}", c as u32);
-                assert_eq!(format!("a{c}b{c}{c}é漢").graphemes(true).count(), 7, "{:x}", c as u32);
+                assert_eq!(
+                    format!("a{c}b{c}{c}é漢").graphemes(true).count(),
+                    7,
+                    "{:x}",
+                    c as u32
+                );
             }
         }
     }

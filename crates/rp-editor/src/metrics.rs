@@ -1,8 +1,8 @@
 //! Yazı tipi ölçüleri. Hareket ve kaydırma hesapları tam yerleşim yapmadan bunları kullanır.
 use crate::unit::{Unit, decode, label};
 use egui::FontId;
-use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::{Mutex, PoisonError};
 
 pub struct Metrics {
     ctx: egui::Context,
@@ -14,7 +14,7 @@ pub struct Metrics {
     pub cell: f64,
     pub mono: bool,
     ascii: [f32; 128],
-    other: RefCell<HashMap<char, f32>>,
+    other: Mutex<HashMap<char, f32>>,
 }
 
 const PROBE: [char; 4] = [' ', 'i', 'W', '0'];
@@ -43,7 +43,7 @@ impl Metrics {
             cell: p[if mono { 0 } else { 2 }].max(1.0) as f64,
             mono,
             ascii,
-            other: RefCell::default(),
+            other: Mutex::default(),
         }
     }
 
@@ -60,7 +60,8 @@ impl Metrics {
         }
         *self
             .other
-            .borrow_mut()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
             .entry(c)
             .or_insert_with(|| self.ctx.fonts_mut(|f| f.glyph_width(&self.font, c)))
     }

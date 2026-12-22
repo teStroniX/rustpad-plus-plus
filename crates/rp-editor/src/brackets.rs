@@ -25,13 +25,20 @@ impl BracketCache {
 
 /// İmlecin sağındaki, yoksa solundaki parantez ve eşi.
 pub fn find(s: &Snapshot, pos: usize, limit: usize) -> Option<(usize, usize)> {
-    [Some(pos), pos.checked_sub(1)].into_iter().flatten().find_map(|p| {
-        let b = s.byte_at(p)?;
-        let i = b"([{)]}".iter().position(|x| *x == b)?;
-        let other = b")]}([{"[i];
-        let q = if i < 3 { forward(s, p, b, other, limit) } else { backward(s, p, b, other, limit) }?;
-        Some((p, q))
-    })
+    [Some(pos), pos.checked_sub(1)]
+        .into_iter()
+        .flatten()
+        .find_map(|p| {
+            let b = s.byte_at(p)?;
+            let i = b"([{)]}".iter().position(|x| *x == b)?;
+            let other = b")]}([{"[i];
+            let q = if i < 3 {
+                forward(s, p, b, other, limit)
+            } else {
+                backward(s, p, b, other, limit)
+            }?;
+            Some((p, q))
+        })
 }
 
 fn forward(s: &Snapshot, p: usize, open: u8, close: u8, limit: usize) -> Option<usize> {

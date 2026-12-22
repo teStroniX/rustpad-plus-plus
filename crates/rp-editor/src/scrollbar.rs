@@ -49,6 +49,13 @@ pub struct TickCache {
     bookmarks: Vec<f32>,
 }
 
+#[cfg(test)]
+impl TickCache {
+    pub fn len(&self) -> usize {
+        self.matches.len()
+    }
+}
+
 /// Sıralı konumlar için piksel başına en fazla bir işaret; maliyet liste boyuna bağlı değildir.
 fn ticks(s: &Snapshot, n: usize, at: impl Fn(usize) -> usize, h: f32) -> Vec<f32> {
     let lines = nav::known_lines(s);
@@ -92,13 +99,25 @@ impl EditorView {
         // Tutamacın dışına basılınca ortası işaretçiye gelir.
         let grab = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or_else(|| {
             let g = local - bar.offset(pos);
-            if (0.0..=bar.thumb()).contains(&g) { g } else { bar.thumb() / 2.0 }
+            if (0.0..=bar.thumb()).contains(&g) {
+                g
+            } else {
+                bar.thumb() / 2.0
+            }
         });
         ui.data_mut(|d| d.insert_temp(id, grab));
         (Some(bar.pos(local - grab)), true)
     }
 
-    fn paint_thumb(p: &egui::Painter, rect: Rect, bar: Bar, pos: f64, axis: usize, hot: bool, t: &EditorTheme) {
+    fn paint_thumb(
+        p: &egui::Painter,
+        rect: Rect,
+        bar: Bar,
+        pos: f64,
+        axis: usize,
+        hot: bool,
+        t: &EditorTheme,
+    ) {
         let mut min = rect.min;
         min[axis] += bar.offset(pos);
         let mut size = vec2(SIZE, SIZE);

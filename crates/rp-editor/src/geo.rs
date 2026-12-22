@@ -77,7 +77,11 @@ impl Geo<'_> {
 
     fn row_in(&mut self, line: usize, lr: Range<usize>, pos: usize) -> Row {
         if self.wrap.is_none() || lr.is_empty() {
-            return Row { line, r: lr.clone(), lr };
+            return Row {
+                line,
+                r: lr.clone(),
+                lr,
+            };
         }
         let pos = pos.clamp(lr.start, lr.end);
         let mut k = (pos - lr.start).min(lr.len() - 1) / BLOCK;
@@ -152,7 +156,11 @@ impl Geo<'_> {
         }
         let (mut row, mut done) = (row, 0);
         while done != n {
-            let nx = if n > 0 { self.next_row(&row) } else { self.prev_row(&row) };
+            let nx = if n > 0 {
+                self.next_row(&row)
+            } else {
+                self.prev_row(&row)
+            };
             let Some(nx) = nx else { break };
             row = nx;
             done += n.signum();
@@ -163,10 +171,6 @@ impl Geo<'_> {
     /// Satır, sütun indeksiyle mi (dev satır) işleniyor?
     pub fn is_long(&self, row: &Row) -> bool {
         self.wrap.is_none() && row.r.len() > if self.m.mono { SHORT_MONO } else { SHORT_FLOW }
-    }
-
-    pub fn grid(&self, row: &Row) -> bool {
-        self.m.mono || self.is_long(row)
     }
 
     pub fn x_of(&mut self, row: &Row, pos: usize) -> f64 {
@@ -195,7 +199,11 @@ impl Geo<'_> {
             if at < row.r.end {
                 let nx = nav::next(self.s, at);
                 let c2 = self.cols.col_of(self.s, &row.r, nx - row.r.start);
-                if x / self.m.cell - c as f64 > (c2 - c) as f64 / 2.0 { nx } else { at }
+                if x / self.m.cell - c as f64 > (c2 - c) as f64 / 2.0 {
+                    nx
+                } else {
+                    at
+                }
             } else {
                 at
             }
@@ -218,14 +226,6 @@ impl Geo<'_> {
             nav::floor(self.s, &row.lr, row.r.end - 1).max(row.r.start)
         } else {
             p
-        }
-    }
-
-    pub fn row_width(&mut self, row: &Row) -> f64 {
-        if self.is_long(row) {
-            self.cols.total(&row.r) as f64 * self.m.cell
-        } else {
-            self.x_of(row, row.r.end)
         }
     }
 

@@ -98,7 +98,11 @@ impl LayoutCache {
 
     pub fn get(&mut self, ctx: &egui::Context, m: &Metrics, q: Request) -> Arc<RowLayout> {
         let key = Key {
-            col: if q.grid { (q.col % m.tab as u64) as usize } else { usize::MAX },
+            col: if q.grid {
+                (q.col % m.tab as u64) as usize
+            } else {
+                usize::MAX
+            },
             bytes: q.bytes,
             colors: q.colors,
             special: q.special,
@@ -171,7 +175,11 @@ impl<'a> Builder<'a> {
 
     fn build(mut self, key: Key) -> RowLayout {
         let list: Vec<(usize, Unit)> = units(&key.bytes).collect();
-        let origin = if self.grid { key.col as f64 * self.m.cell } else { 0.0 };
+        let origin = if self.grid {
+            key.col as f64 * self.m.cell
+        } else {
+            0.0
+        };
         let mut i = 0;
         while i < list.len() {
             let g = group(&list[i].1);
@@ -265,7 +273,11 @@ impl<'a> Builder<'a> {
         let first_seg = self.segs.len();
         let x0 = self.x;
         let galley = self.shape(text.to_owned(), colors_in(key, start, end), spacing);
-        let glyphs = galley.rows.first().map(|r| r.glyphs.as_slice()).unwrap_or_default();
+        let glyphs = galley
+            .rows
+            .first()
+            .map(|r| r.glyphs.as_slice())
+            .unwrap_or_default();
         if !self.grid {
             let mut ci = 0;
             for (off, u) in list {
@@ -280,7 +292,9 @@ impl<'a> Builder<'a> {
         let (mut ci, mut col, mut off_grid) = (0, 0, false);
         for (off, u) in list {
             let want = col as f64 * cell;
-            off_grid |= glyphs.get(ci).is_some_and(|g| (g.pos.x as f64 - want).abs() > 1.0);
+            off_grid |= glyphs
+                .get(ci)
+                .is_some_and(|g| (g.pos.x as f64 - want).abs() > 1.0);
             ci += text[off - start..off - start + u.len].chars().count();
             col += u.cols;
         }
@@ -355,7 +369,11 @@ mod tests {
         let t = "a\tçb→\u{fffd}e\u{301} x".as_bytes();
         let (l, m) = lay(&ctx, egui::FontId::monospace(14.0), &[t, b"\xff\0"].concat());
         assert!(m.mono);
-        let cols: Vec<i32> = l.cells.iter().map(|c| (c.x as f64 / m.cell).round() as i32).collect();
+        let cols: Vec<i32> = l
+            .cells
+            .iter()
+            .map(|c| (c.x as f64 / m.cell).round() as i32)
+            .collect();
         assert_eq!(cols, [0, 1, 4, 5, 6, 7, 8, 9, 10, 11, 14, 17]);
         for w in l.cells.windows(2) {
             assert_eq!(l.hit((w[0].x + w[1].x) / 2.0 - 0.1), w[0].off as usize);

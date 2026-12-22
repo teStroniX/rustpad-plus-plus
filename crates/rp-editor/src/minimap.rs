@@ -35,7 +35,11 @@ fn first_line(pos: f64, page: f64, total: f64, fit: f64) -> f64 {
 
 /// `first_line`'ın tersi: görünüm kutusunun ortası `row` satırına gelecek konum.
 fn pos_for(row: f64, page: f64, total: f64, fit: f64) -> f64 {
-    let slope = if total <= fit { 1.0 } else { 1.0 - (total - fit) / (total - page).max(1.0) };
+    let slope = if total <= fit {
+        1.0
+    } else {
+        1.0 - (total - fit) / (total - page).max(1.0)
+    };
     (row - page / 2.0) / slope.max(1e-12)
 }
 
@@ -58,7 +62,11 @@ impl EditorView {
             && let Some(p) = r.interact_pointer_pos()
         {
             let row = ((p.y - rect.top()) / PITCH) as f64;
-            self.scroll_to_line_pos(s, m, pos_for(row, page, total, fit).clamp(0.0, (total - page).max(0.0)));
+            self.scroll_to_line_pos(
+                s,
+                m,
+                pos_for(row, page, total, fit).clamp(0.0, (total - page).max(0.0)),
+            );
             ui.ctx().request_repaint();
         }
         let first = first_line(pos, page, total, fit);
@@ -95,7 +103,10 @@ fn build(s: &Snapshot, tab: usize, k: &Key) -> Mesh {
         let mut flush = |start: &mut Option<usize>, col: usize| {
             if let Some(a) = start.take() {
                 let x = |c: usize| k.rect.left() + 2.0 + c.min(max) as f32 * COL;
-                mesh.add_colored_rect(Rect::from_min_max(pos2(x(a), y), pos2(x(col), y + PITCH * 0.7)), k.color);
+                mesh.add_colored_rect(
+                    Rect::from_min_max(pos2(x(a), y), pos2(x(col), y + PITCH * 0.7)),
+                    k.color,
+                );
             }
         };
         for b in buf {
@@ -127,7 +138,10 @@ mod tests {
             for f in [0.0, 0.3, 1.0] {
                 let pos = f * (total - page);
                 let row = pos - first_line(pos, page, total, fit) + page / 2.0;
-                assert!((pos_for(row, page, total, fit) - pos).abs() < total * 1e-6, "{total} {f}");
+                assert!(
+                    (pos_for(row, page, total, fit) - pos).abs() < total * 1e-6,
+                    "{total} {f}"
+                );
             }
         }
     }

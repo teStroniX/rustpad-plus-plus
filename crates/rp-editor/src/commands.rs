@@ -1,6 +1,6 @@
 //! Düzenleme işlemleri ve `Command` gerçeklemeleri. Hepsi `apply` üzerinden geçer.
 use crate::mapping::Mapper;
-use crate::state::{Action, Reveal};
+use crate::state::Reveal;
 use crate::{Command, EditorOptions, EditorView, brackets, nav};
 use rp_syntax::Highlighter;
 use rp_text::{Buffer, Edit, EditError, Eol, Selection, Snapshot};
@@ -72,7 +72,7 @@ impl EditorView {
         Ok(true)
     }
 
-    /// Klavyeden metin; ardışık yazma tek geri alma adımıdır.
+    /// Klavyeden metin; ardışık yazma tek geri alma adımıdır (birleştirmeye buffer karar verir).
     pub(crate) fn type_text(&mut self, b: &mut Buffer, hl: &mut Highlighter, text: &str) -> bool {
         let s = b.snapshot();
         let over = self.state.overwrite;
@@ -87,14 +87,7 @@ impl EditorView {
                 (r, text.as_bytes().to_vec())
             })
             .collect();
-        let plain = self.selections.iter().all(Selection::is_empty);
-        let ok = self
-            .edit_each(b, hl, items, plain && self.state.last == Action::Type)
-            .unwrap_or(false);
-        if ok {
-            self.state.last = Action::Type;
-        }
-        ok
+        self.edit_each(b, hl, items, true).unwrap_or(false)
     }
 
     pub(crate) fn newline(&mut self, b: &mut Buffer, hl: &mut Highlighter, o: &EditorOptions) -> bool {
@@ -132,13 +125,7 @@ impl EditorView {
             })
             .collect();
         let plain = self.selections.iter().all(Selection::is_empty);
-        let ok = self
-            .edit_each(b, hl, items, plain && self.state.last == Action::Erase)
-            .unwrap_or(false);
-        if ok && plain {
-            self.state.last = Action::Erase;
-        }
-        ok
+        self.edit_each(b, hl, items, plain).unwrap_or(false)
     }
 
     pub(crate) fn tab(&mut self, b: &mut Buffer, hl: &mut Highlighter, o: &EditorOptions) -> bool {
@@ -244,7 +231,12 @@ impl EditorView {
         self.edit_lines(b, hl, edits)
     }
 
-    pub(crate) fn paste_impl(&mut self, b: &mut Buffer, hl: &mut Highlighter, text: &str) -> Result<(), EditError> {
+    pub(crate) fn paste_impl(
+        &mut self,
+        b: &mut Buffer,
+        hl: &mut Highlighter,
+        text: &str,
+    ) -> Result<(), EditError> {
         if text.is_empty() {
             return Ok(());
         }
@@ -319,7 +311,10 @@ impl EditorView {
             .copy_ranges(&b.snapshot())
             .into_iter()
             .filter(|r| !r.is_empty())
-            .map(|range| Edit { range, insert: vec![] })
+            .map(|range| Edit {
+                range,
+                insert: vec![],
+            })
             .collect();
         if edits.is_empty() {
             return false;
@@ -489,7 +484,12 @@ impl EditorView {
 }
 
 /// `range` içinde, `taken` olmayan ilk eş. Pencere sınırları örtüşmeyle aşılır.
-fn find(s: &Snapshot, range: Range<usize>, needle: &[u8], taken: impl Fn(&Range<usize>) -> bool) -> Option<usize> {
+fn find(
+    s: &Snapshot,
+    range: Range<usize>,
+    needle: &[u8],
+    taken: impl Fn(&Range<usize>) -> bool,
+) -> Option<usize> {
     const WIN: usize = 1 << 20;
     if needle.is_empty() || needle.len() > WIN {
         return None;
@@ -627,7 +627,11 @@ pub(crate) mod tests {
             ("a|b|", |t| t.paste("1\r\n2\r\n"), "a1|b2|"),
             ("a|b|", |t| t.paste("xy"), "axy|bxy|"),
             ("a\nb|b\nc", |t| t.exec(Cut), "a\n|c"),
-            ("ab|\nc\nabcd", |t| t.exec(AddCaretBelow) | t.exec(AddCaretBelow), "ab|\nc|\nab|cd"),
+            (
+                "ab|\nc\nabcd",
+                |t| t.exec(AddCaretBelow) | t.exec(AddCaretBelow),
+                "ab|\nc|\nab|cd",
+            ),
             ("a\nb|", |t| t.exec(AddCaretAbove), "a|\nb|"),
             (
                 "fo|o foo xfoo",
@@ -656,9 +660,9 @@ pub(crate) mod tests {
     #[test]
     fn typing_is_one_undo_step() {
         let mut a = t("|");
-        "merhaba".chars().for_each(|c| drop(a.typed(&c.to_string())));
+        "merhaba".chars().for_each(|c| _ = a.typed(&c.to_string()));
         a.newline();
-        "xy".chars().for_each(|c| drop(a.typed(&c.to_string())));
+        "xy".chars().for_each(|c| _ = a.typed(&c.to_string()));
         a.erase(Erase::Left);
         a.erase(Erase::Left);
         let mut seen = vec![];
@@ -672,7 +676,7 @@ pub(crate) mod tests {
     fn overwrite_and_read_only() {
         let mut a = t("a|bc\n");
         a.v.state.overwrite = true;
-        (0..3).for_each(|_| drop(a.typed("x")));
+        (0..3).for_each(|_| _ = a.typed("x"));
         assert_eq!(a.show(), "axxx|\n");
         let mut a = t("a|b");
         a.o.read_only = true;
@@ -754,7 +758,8 @@ pub(crate) mod tests {
         ];
         let erase = vec![Erase::Left, Erase::Right, Erase::WordLeft, Erase::WordRight];
         prop_oneof![
-            prop::sample::select(vec!["a", " ", "é", "\u{301}", "漢", "👍", "("]).prop_map(|s| Op::Type(s.into())),
+            prop::sample::select(vec!["a", " ", "é", "\u{301}", "漢", "👍", "("])
+                .prop_map(|s| Op::Type(s.into())),
             prop::sample::select(erase).prop_map(Op::Erase),
             Just(Op::Newline),
             Just(Op::Tab),

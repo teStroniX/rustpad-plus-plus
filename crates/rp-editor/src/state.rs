@@ -13,15 +13,6 @@ pub enum Reveal {
     Center,
 }
 
-/// Ardışık yazma/silmeyi tek geri alma adımında toplamak için son eylem.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub enum Action {
-    #[default]
-    Other,
-    Type,
-    Erase,
-}
-
 /// egui kimliği. Kopyalanan görünüm (bölünmüş ekran) yeni kimlik alır.
 #[derive(Debug)]
 pub struct ViewId(u64);
@@ -39,7 +30,7 @@ impl Clone for ViewId {
 }
 impl ViewId {
     pub fn egui(&self) -> egui::Id {
-        egui::Id::new(("rp-editor", self.0))
+        egui::Id::unique(("rp-editor", self.0))
     }
 }
 
@@ -64,7 +55,6 @@ pub struct State {
     pub overwrite: bool,
     /// Süren IME bileşimi.
     pub ime: Option<String>,
-    pub last: Action,
     pub mouse: Mouse,
     /// Yanıp sönmenin başlangıcı; `None` ise bu karede yeniden başlar.
     pub blink: Option<f64>,
@@ -93,7 +83,6 @@ impl Default for State {
             eol: None,
             overwrite: false,
             ime: None,
-            last: Default::default(),
             mouse: Default::default(),
             blink: None,
             checked: None,
@@ -115,7 +104,6 @@ impl EditorView {
         self.selections = sels;
         self.state.goals = goals;
         self.state.blink = None;
-        self.state.last = Action::Other;
     }
 
     pub(crate) fn apply_impl(
@@ -132,7 +120,8 @@ impl EditorView {
             let m = Mapper::new(edits);
             after = old.iter().map(|s| map_selection(&m, *s)).collect();
         }
-        let p = selection::normalize(&mut after, &mut vec![], after.len() - 1);
+        let last = after.len() - 1;
+        let p = selection::normalize(&mut after, &mut vec![], last);
         let after = selection::primary_last(&after, p);
         buffer.edit(edits, &old, &after, coalesce)?;
         let now = buffer.snapshot();
@@ -173,9 +162,7 @@ impl EditorView {
         let m = Mapper::new(edits);
         if selections {
             let sels = self.selections.iter().map(|s| map_selection(&m, *s)).collect();
-            let last = self.state.last;
             self.place(sels, vec![], self.primary);
-            self.state.last = last;
             self.state.checked = None;
         }
         m.bookmarks(&mut self.bookmarks);

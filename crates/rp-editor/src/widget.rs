@@ -27,17 +27,26 @@ impl EditorView {
     fn areas(&self, rect: Rect, gutter: f32, o: &EditorOptions) -> Areas {
         let bar = scrollbar::SIZE;
         let vbar = Rect::from_min_max(pos2((rect.right() - bar).max(rect.left()), rect.top()), rect.max);
-        let map_w = if o.minimap && rect.width() > 4.0 * minimap::WIDTH { minimap::WIDTH } else { 0.0 };
+        let map_w = if o.minimap && rect.width() > 4.0 * minimap::WIDTH {
+            minimap::WIDTH
+        } else {
+            0.0
+        };
         let right = vbar.left() - map_w;
         let left = (rect.left() + gutter).min(right);
         let over = !o.word_wrap && self.state.content_w > (right - left) as f64 + 1.0;
-        let bottom = if over { (rect.bottom() - bar).max(rect.top()) } else { rect.bottom() };
+        let bottom = if over {
+            (rect.bottom() - bar).max(rect.top())
+        } else {
+            rect.bottom()
+        };
         Areas {
             gutter: Rect::from_min_max(rect.min, pos2(left, rect.bottom())),
             text: Rect::from_min_max(pos2(left, rect.top()), pos2(right, bottom)),
             vbar,
             hbar: over.then(|| Rect::from_min_max(pos2(left, bottom), pos2(right, rect.bottom()))),
-            map: (map_w > 0.0).then(|| Rect::from_min_max(pos2(right, rect.top()), pos2(vbar.left(), rect.bottom()))),
+            map: (map_w > 0.0)
+                .then(|| Rect::from_min_max(pos2(right, rect.top()), pos2(vbar.left(), rect.bottom()))),
         }
     }
 
@@ -74,12 +83,12 @@ impl EditorView {
         }
         let zoom_steps = self.wheel(ui, &s, &m, rect);
 
-        if let Some(line) = self.state.pending_line {
-            if s.index_ready() || line < nav::known_lines(&s) {
-                let line = line.min(nav::known_lines(&s) - 1);
-                self.set_selections(vec![Selection::caret(nav::line_range(&s, line).start)]);
-                self.state.reveal = Some(Reveal::Center);
-            }
+        if let Some(line) = self.state.pending_line
+            && (s.index_ready() || line < nav::known_lines(&s))
+        {
+            let line = line.min(nav::known_lines(&s) - 1);
+            self.set_selections(vec![Selection::caret(nav::line_range(&s, line).start)]);
+            self.state.reveal = Some(Reveal::Center);
         }
         self.reveal_now(&s, &m);
         self.clamp_scroll(&s, &m);
@@ -88,7 +97,11 @@ impl EditorView {
         self.paint(ui, &s, &m, &a, focused, t, o);
         self.bars(ui, &s, &m, &a, t);
         if over && let Some(p) = ui.input(|i| i.pointer.hover_pos()) {
-            ui.set_cursor_icon(if p.x < a.text.left() { CursorIcon::Default } else { CursorIcon::Text });
+            ui.set_cursor_icon(if p.x < a.text.left() {
+                CursorIcon::Default
+            } else {
+                CursorIcon::Text
+            });
         }
         // Bitmeyen işler sonraki karede sürer.
         if more || self.caches.columns.starved || self.state.reveal.is_some() {
@@ -127,7 +140,7 @@ impl EditorView {
         let ctx = ui.ctx();
         let id = main.id;
         let pass = ctx.cumulative_pass_nr();
-        let active_key = Id::new("rp-editor-active");
+        let active_key = Id::unique("rp-editor-active");
         let seen = |id: Id| id.with("seen");
         let active = ctx.data(|d| d.get_temp::<Id>(active_key));
         let alive = active.is_some_and(|a| {
@@ -135,10 +148,12 @@ impl EditorView {
                 .is_some_and(|p| p + 1 >= pass)
         });
         ctx.data_mut(|d| d.insert_temp(seen(id), pass));
-        let clicked = main.contains_pointer() && ui.input(|i| i.pointer.any_pressed() && !i.pointer.middle_down());
+        let clicked =
+            main.contains_pointer() && ui.input(|i| i.pointer.any_pressed() && !i.pointer.middle_down());
         let layer = ui.layer_id();
         let focused = ctx.memory_mut(|mem| {
-            let idle = mem.focused().is_none() && (!alive || active == Some(id)) && mem.allows_interaction(layer);
+            let idle =
+                mem.focused().is_none() && (!alive || active == Some(id)) && mem.allows_interaction(layer);
             if ui.is_enabled() && (clicked || idle || std::mem::take(&mut self.state.want_focus)) {
                 mem.request_focus(id);
             }
@@ -255,8 +270,16 @@ impl EditorView {
         }
         self.caches.stats.rows = rows.len();
         // Yatay genişlik görülen en uzun satırdır; içerik değişince yeniden ölçülür.
-        let kept = if self.caches.frame.revision == Some(s.revision()) { self.state.content_w } else { 0.0 };
-        let used = if sc.x > 0.0 { sc.x + text.width() as f64 } else { 0.0 };
+        let kept = if self.caches.frame.revision == Some(s.revision()) {
+            self.state.content_w
+        } else {
+            0.0
+        };
+        let used = if sc.x > 0.0 {
+            sc.x + text.width() as f64
+        } else {
+            0.0
+        };
         let w = (widest + 6.0 * m.cell).max(kept).max(used);
         let had_bar = self.state.content_w > text.width() as f64 + 1.0;
         if self.state.wrap.is_none() && had_bar != (w > text.width() as f64 + 1.0) {
@@ -265,6 +288,7 @@ impl EditorView {
         self.state.content_w = w;
         self.caches.frame.revision = Some(s.revision());
         self.caches.frame.rows = rows;
+        self.caches.frame.text_left = text.left();
         more
     }
 
@@ -286,7 +310,8 @@ impl EditorView {
             .then(|| self.caches.brackets.get(s, primary.head))
             .flatten();
         let c = Canvas {
-            p: ui.painter_at(a.text),
+            // Sıfırıncı sütundaki imleç kırpılmasın.
+            p: ui.painter_at(a.text.expand2(vec2(1.0, 0.0))),
             text: a.text,
             m,
             t,
@@ -323,7 +348,10 @@ impl EditorView {
                     .for_each(|r| c.carets(r, &self.selections, self.state.overwrite));
             }
             if let Some(cursor) = ime_rect.filter(|_| !o.read_only) {
-                let to_global = ui.ctx().layer_transform_to_global(ui.layer_id()).unwrap_or_default();
+                let to_global = ui
+                    .ctx()
+                    .layer_transform_to_global(ui.layer_id())
+                    .unwrap_or_default();
                 ui.output_mut(|out| {
                     out.mutable_text_under_cursor = true;
                     out.ime = Some(egui::output::IMEOutput {
@@ -340,22 +368,30 @@ impl EditorView {
 
     fn bars(&mut self, ui: &egui::Ui, s: &Snapshot, m: &Metrics, a: &Areas, t: &EditorTheme) {
         let (frac, v) = (self.state.scroll.frac, self.rows_in_view(m));
-        let g = self.caches.geo(s, m, self.state.wrap);
+        let wrapped = self.state.wrap.is_some();
         let rows = &self.caches.frame.rows;
         let (Some(first), Some(last)) = (rows.first(), rows.last()) else {
             return;
         };
-        let pos = line_pos(&g, &first.row, frac);
-        let page = if g.wrap.is_none() {
+        let pos = line_pos(wrapped, &first.row, frac);
+        let page = if !wrapped {
             v
         } else {
             let part = (v + frac - (rows.len() - 1) as f64).clamp(0.0, 1.0);
-            let end = line_pos(&g, &last.row, part);
+            let end = line_pos(wrapped, &last.row, part);
             // Boş son satırın yüksekliği de sayılır.
-            let end = if last.row.lr.is_empty() || part < 1.0 { end } else { end.ceil() };
+            let end = if last.row.lr.is_empty() || part < 1.0 {
+                end
+            } else {
+                end.ceil()
+            };
             (end - pos).max(1e-9)
         };
-        let page = if rows.len() as f64 + 1e-6 < v { page.max(g.lines() as f64) } else { page };
+        let page = if rows.len() as f64 + 1e-6 < v {
+            page.max(nav::known_lines(s) as f64)
+        } else {
+            page
+        };
         self.vertical_bar(ui, s, m, a.vbar, pos, page, t);
         if let Some(r) = a.map {
             self.minimap(ui, s, m, r, pos, page, t);
@@ -391,6 +427,7 @@ fn blink_on(ui: &egui::Ui, from: &mut Option<f64>) -> bool {
     let t = now - *from.get_or_insert(now);
     let (on, total) = (v.on_duration as f64, (v.on_duration + v.off_duration) as f64);
     let at = t % total;
-    ui.ctx().request_repaint_after_secs((if at < on { on - at } else { total - at }) as f32);
+    ui.ctx()
+        .request_repaint_after_secs((if at < on { on - at } else { total - at }) as f32);
     at < on
 }

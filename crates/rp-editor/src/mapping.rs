@@ -87,7 +87,11 @@ impl<'a> Mapper<'a> {
         for i in from..list.len() {
             let m = list[i].clone();
             let start = map(m.start, !m.is_empty());
-            let end = if m.is_empty() { start } else { map(m.end, false).max(start) };
+            let end = if m.is_empty() {
+                start
+            } else {
+                map(m.end, false).max(start)
+            };
             if start == end && !m.is_empty() {
                 continue;
             }

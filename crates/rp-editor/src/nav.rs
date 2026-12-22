@@ -39,7 +39,11 @@ pub fn line_at(s: &Snapshot, pos: usize) -> (usize, Range<usize>) {
 }
 
 /// `range` içindeki parçaları sırayla verir; `range.start` sınırda olmalı. Durulan konumu döner.
-pub fn scan(s: &Snapshot, range: Range<usize>, mut f: impl FnMut(usize, Unit, &[u8]) -> ControlFlow<()>) -> usize {
+pub fn scan(
+    s: &Snapshot,
+    range: Range<usize>,
+    mut f: impl FnMut(usize, Unit, &[u8]) -> ControlFlow<()>,
+) -> usize {
     let mut pos = range.start;
     while pos < range.end {
         let to = range.end.min(pos + WINDOW);
@@ -74,7 +78,11 @@ pub fn floor(s: &Snapshot, r: &Range<usize>, pos: usize) -> usize {
     let mut i = match buf[..rel].iter().rposition(|b| *b < 0x80) {
         Some(i) => i,
         None if w == r.start => 0,
-        None => buf[..rel].iter().take(3).take_while(|b| **b & 0xc0 == 0x80).count(),
+        None => buf[..rel]
+            .iter()
+            .take(3)
+            .take_while(|b| **b & 0xc0 == 0x80)
+            .count(),
     };
     while i < rel {
         let n = unit_at(&buf[i..]).len;
@@ -240,7 +248,9 @@ pub fn word_at(s: &Snapshot, pos: usize) -> Range<usize> {
 /// İmlecin değdiği sözcük; yoksa boş aralık.
 pub fn word_touching(s: &Snapshot, pos: usize) -> Range<usize> {
     let (_, r) = line_at(s, pos);
-    let is_word = |w: &Range<usize>| decode(&s.read(w.start..w.start + 4)).is_some_and(|c| c.is_alphanumeric() || c == '_');
+    let is_word = |w: &Range<usize>| {
+        decode(&s.read(w.start..w.start + 4)).is_some_and(|c| c.is_alphanumeric() || c == '_')
+    };
     let right = word_at(s, pos);
     if is_word(&right) {
         return right;

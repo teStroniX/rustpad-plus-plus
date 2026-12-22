@@ -1,14 +1,14 @@
 //! Kaydırma konumu, sınırlama ve imleci görünür yapma.
 use crate::EditorView;
-use crate::geo::{Geo, Row};
+use crate::geo::Row;
 use crate::metrics::Metrics;
 use crate::nav;
 use crate::state::Reveal;
 use rp_text::Snapshot;
 
 /// Mantıksal satır biriminde konum: satır + satır içi kesir.
-pub fn line_pos(g: &Geo, row: &Row, frac: f64) -> f64 {
-    if g.wrap.is_none() || row.lr.is_empty() {
+pub fn line_pos(wrapped: bool, row: &Row, frac: f64) -> f64 {
+    if !wrapped || row.lr.is_empty() {
         return row.line as f64 + frac;
     }
     let off = (row.r.start - row.lr.start) as f64 + frac * row.r.len() as f64;
@@ -99,7 +99,11 @@ impl EditorView {
         let dist = if g.wrap.is_none() {
             Some(row.line as i64 - top.line as i64).filter(|d| d.abs() <= 2 * near)
         } else {
-            let (from, to) = if row.r.start < top.r.start { (&row, &top) } else { (&top, &row) };
+            let (from, to) = if row.r.start < top.r.start {
+                (&row, &top)
+            } else {
+                (&top, &row)
+            };
             let (mut r, mut n) = (from.clone(), 0);
             while r.r.start < to.r.start && n <= 2 * near {
                 match g.next_row(&r) {
@@ -119,7 +123,11 @@ impl EditorView {
         if let Some(b) = back.map(|b| b.max(0.0)) {
             let (r, done) = g.step(row.clone(), -(b.ceil() as i64));
             sc.top = r.r.start;
-            sc.frac = if -done < b.ceil() as i64 { 0.0 } else { b.ceil() - b };
+            sc.frac = if -done < b.ceil() as i64 {
+                0.0
+            } else {
+                b.ceil() - b
+            };
         }
         let mut settled = true;
         if g.wrap.is_none() {
