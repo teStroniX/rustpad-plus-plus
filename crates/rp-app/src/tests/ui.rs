@@ -332,8 +332,8 @@ fn alt(e: &mut Env, k: Key, pressed: bool) {
 fn c_alt_letters_open_menus() {
     use egui_kittest::kittest::Queryable;
     for (language, letter, entry, next) in [
-        ("english", Key::F, "Open…", "Undo"),
-        ("turkish", Key::D, "Aç…", "Geri al"),
+        ("english", Key::F, "Reload from disk", "Select all"),
+        ("turkish", Key::D, "Diskten yeniden yükle", "Tümünü seç"),
     ] {
         let d = dir("");
         std::fs::create_dir_all(&d.data).unwrap();
@@ -471,4 +471,50 @@ fn u10_rejected_typing_is_reported() {
         e.app().paste_text("y");
         assert_ne!(e.dirty(), !e.app().toasts.0.is_empty());
     }
+}
+
+#[test]
+fn toolbar_runs_commands_and_keeps_the_keyboard() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("a.txt");
+    std::fs::write(&file, "bir").unwrap();
+    let mut e = start(&dir.path().join("data"), &[&file]);
+    e.type_text("x");
+    assert!(e.dirty());
+    e.click("Undo (Ctrl+Z)");
+    assert_eq!(e.text(), "bir");
+    e.click("Redo (Ctrl+Y)");
+    assert_eq!(e.text(), "xbir");
+    // Düğmeden sonra yazı yine editöre gider.
+    e.type_text("y");
+    assert_eq!(e.text(), "xybir");
+    e.click("Save (Ctrl+S)");
+    e.until("kaydet", |a| a.ws.docs.values().all(|d| !d.is_dirty()));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "xybir");
+    // Aç/kapa düğmesi ayarı değiştirir.
+    e.click("Word wrap");
+    assert!(e.app().settings.word_wrap);
+    e.click("New (Ctrl+N)");
+    assert_eq!(e.app().ws.docs.len(), 2);
+}
+
+#[test]
+fn narrow_toolbar_moves_the_rest_into_a_menu() {
+    use egui_kittest::kittest::Queryable;
+    let dir = tempfile::tempdir().unwrap();
+    let mut e = start(&dir.path().join("data"), &[]);
+    assert!(e.h.query_by_label("More tools").is_none());
+    e.h.set_size(egui::vec2(400.0, 500.0));
+    e.h.run_steps(3);
+    assert!(e.h.query_by_label("New (Ctrl+N)").is_some());
+    assert!(e.h.query_by_label("Minimap").is_none());
+    e.click("More tools");
+    let item = e.h.get_by_label_contains("Minimap");
+    item.click();
+    e.h.run_steps(4);
+    assert!(e.app().settings.minimap);
+    // Menüden kapatılabilir.
+    e.app().settings.toolbar = false;
+    e.h.run_steps(3);
+    assert!(e.h.query_by_label("New (Ctrl+N)").is_none());
 }

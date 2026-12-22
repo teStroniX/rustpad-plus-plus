@@ -55,6 +55,7 @@ impl App {
                     (&mut s.show_whitespace, T::Whitespace),
                     (&mut s.line_numbers, T::LineNumbers),
                     (&mut s.minimap, T::Minimap),
+                    (&mut s.toolbar, T::Toolbar),
                     (&mut s.search_respects_gitignore, T::RespectGitignore),
                     (&mut s.restore_session, T::RestoreSession),
                 ] {

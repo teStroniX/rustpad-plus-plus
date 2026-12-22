@@ -9,6 +9,7 @@ mod settings_window;
 mod sidebar_panel;
 mod status;
 mod tabbar;
+mod toolbar;
 mod widgets;
 
 pub use menu::MenuKeys;
@@ -25,6 +26,17 @@ impl App {
             .frame(bar.inner_margin(Margin::symmetric(6, 3)))
             .show_separator_line(false)
             .show(ui, |ui| self.menu_bar(ui));
+        if self.settings.toolbar {
+            Panel::top("toolbar")
+                .frame(bar.inner_margin(Margin {
+                    left: 8,
+                    right: 8,
+                    top: 0,
+                    bottom: 4,
+                }))
+                .show_separator_line(false)
+                .show(ui, |ui| self.toolbar(ui));
+        }
         Panel::bottom("status")
             .frame(bar.inner_margin(Margin::symmetric(8, 0)))
             .exact_size(25.0)

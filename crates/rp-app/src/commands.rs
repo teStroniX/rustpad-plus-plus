@@ -33,6 +33,7 @@ pub enum Cmd {
     FindInFolder,
     GoToLine,
     Palette,
+    Toolbar,
     Sidebar,
     WordWrap,
     Whitespace,
@@ -372,7 +373,8 @@ pub static COMMANDS: &[Def] = &[
     def(S, Cmd::Edit(C::ClearBookmarks), T::ClearBookmarks, &[]),
     //
     def(V, Cmd::Palette, T::Palette, &[shift(ctrl(Key::P))]),
-    def(V, Cmd::Sidebar, T::Sidebar, &[shift(ctrl(Key::E))]).sep(),
+    def(V, Cmd::Toolbar, T::Toolbar, &[]).sep(),
+    def(V, Cmd::Sidebar, T::Sidebar, &[shift(ctrl(Key::E))]),
     def(V, Cmd::WordWrap, T::WordWrap, &[]),
     def(V, Cmd::Whitespace, T::Whitespace, &[]),
     def(V, Cmd::LineNumbers, T::LineNumbers, &[]),

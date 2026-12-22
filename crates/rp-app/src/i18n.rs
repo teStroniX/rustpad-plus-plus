@@ -133,6 +133,8 @@ strings! {
     WordWrap: "Sözcük kaydırma", "Word wrap";
     Whitespace: "Boşlukları göster", "Show whitespace";
     LineNumbers: "Satır numaraları", "Line numbers";
+    Toolbar: "Araç çubuğu", "Toolbar";
+    MoreTools: "Diğer araçlar", "More tools";
     Minimap: "Minimap", "Minimap";
     ZoomIn: "Yakınlaştır", "Zoom in";
     ZoomOut: "Uzaklaştır", "Zoom out";
