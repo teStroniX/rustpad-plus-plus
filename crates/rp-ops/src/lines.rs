@@ -149,6 +149,14 @@ pub(crate) fn line_scopes(s: &Snapshot, sels: &[Selection]) -> Vec<Range<usize>>
     blocks(s, sels, 0).into_iter().map(|b| bytes_of(s, b)).collect()
 }
 
+/// Seçimlerin değdiği satırların bayt aralıkları ve toplam satır sayısı. İmlecin durduğu
+/// sondaki boş satır da sayılır.
+pub(crate) fn touched(s: &Snapshot, sels: &[Selection]) -> (Vec<Range<usize>>, usize) {
+    let blocks = merge(sels.iter().map(|x| block_of(s, x)).collect(), 0);
+    let lines = blocks.iter().map(|b| b.last - b.first + 1).sum();
+    (blocks.into_iter().map(|b| bytes_of(s, b)).collect(), lines)
+}
+
 /// Blok işlemlerinin kapsamı: boş olmayan seçimlerin satırları, yoksa tüm belge.
 pub(crate) fn scopes(s: &Snapshot, sels: &[Selection]) -> Vec<Range<usize>> {
     let picked: Vec<_> = sels.iter().filter(|x| !x.is_empty()).copied().collect();

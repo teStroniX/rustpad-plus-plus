@@ -1,9 +1,9 @@
 //! Komutların çalıştırılması.
 use crate::app::{App, memory_eol, parent_dir};
 use crate::commands::Cmd;
-use crate::documents::{DiskAlert, DocId, DocKey, Document, Goto};
+use crate::documents::{DiskAlert, DocId, DocKey, Document, Goto, IfMissing};
 use crate::files::{self, DialogRequest};
-use crate::i18n::{T, fill};
+use crate::i18n::{Lang, T, fill};
 use crate::jobs::Msg;
 use crate::pick::{Pick, PickAction, PickKind};
 use crate::prompts::Prompt;
@@ -11,7 +11,7 @@ use eframe::Frame;
 use egui::{Context, ViewportCommand};
 use rp_editor::Command;
 use rp_ops::{Change, Op, OpContext, OpError};
-use rp_text::{EditError, Encoding, Eol};
+use rp_text::{EditError, Encoding, Eol, Selection, Snapshot};
 use std::path::PathBuf;
 
 /// Bundan büyük kapsamdaki dönüşümler arka planda yapılır.
@@ -34,14 +34,7 @@ impl App {
                 self.dialog(DialogRequest::Folder { dir }, frame);
             }
             Cmd::Recent => self.open_pick(PickKind::Recent),
-            Cmd::ReopenClosed => {
-                while let Some(p) = self.closed.pop() {
-                    if self.ws.find_path(&p).is_none() && p.is_file() {
-                        self.open_path(p, None);
-                        break;
-                    }
-                }
-            }
+            Cmd::ReopenClosed => self.reopen_closed(),
             Cmd::Save => {
                 if let Some(id) = self.ws.active_id() {
                     self.save_doc(id, frame);
@@ -245,15 +238,7 @@ impl App {
                 }
             }
             PickAction::Eol(e) => self.convert_eol(e),
-            PickAction::Open(p) => {
-                if p.exists() {
-                    self.open_target(p, None);
-                } else {
-                    let name = p.to_string_lossy();
-                    self.toasts.error(fill(self.lang.t(T::FileMissing), &[&name]));
-                    self.state.recent.retain(|r| *r != name);
-                }
-            }
+            PickAction::Open(p) => self.open_with(p, None, IfMissing::Forget),
         }
     }
 
@@ -274,6 +259,9 @@ impl App {
     fn editor_command(&mut self, c: Command, ctx: &Context) {
         let pane = self.ws.focused;
         let options = self.ws.active_doc().map(|d| self.editor_options(d));
+        let places = matches!(c, Command::Undo | Command::Redo)
+            .then(|| self.places())
+            .flatten();
         let (Some(options), Some((tab, doc))) = (options, self.ws.active_mut()) else {
             return;
         };
@@ -282,12 +270,27 @@ impl App {
         }
         let (key, ready) = (doc.key(), doc.buffer.snapshot().index_ready());
         let changed = tab.view.exec(ctx, c, &mut doc.buffer, &mut doc.hl, &options);
+        let deferred = tab.view.take_deferred();
         let edits_text = matches!(c, Command::Cut | Command::Indent | Command::Outdent);
         if !changed && edits_text && !ready {
             self.edit_error(&EditError::NotReady);
         }
-        self.after_edit(pane, key);
+        let steps = self.after_edit(pane, key);
+        if let (Some(p), [step]) = (places, steps.as_slice()) {
+            let known = self.ws.docs.get(&key.id).map(|d| d.moves_from(key.revision));
+            self.remap(&p, step, &known.unwrap_or_default());
+        }
+        self.run_deferred(deferred);
         self.focus_editor = true;
+    }
+
+    /// Büyük seçimde editörün uygulamaya bıraktığı girintileme.
+    pub fn run_deferred(&mut self, c: Option<Command>) {
+        match c {
+            Some(Command::Indent) => self.run_op(Op::Indent, None),
+            Some(Command::Outdent) => self.run_op(Op::Outdent, None),
+            _ => {}
+        }
     }
 
     fn paste(&mut self) {
@@ -313,7 +316,9 @@ impl App {
         }
         let key = doc.key();
         match tab.view.paste(&mut doc.buffer, &mut doc.hl, &text) {
-            Ok(()) => self.after_edit(pane, key),
+            Ok(()) => {
+                self.after_edit(pane, key);
+            }
             Err(e) => self.edit_error(&e),
         }
         self.focus_editor = true;
@@ -326,7 +331,7 @@ impl App {
 
     /// Küçük kapsam hemen, büyük kapsam arka planda işlenir.
     fn run_op(&mut self, op: Op, eol: Option<Eol>) {
-        let tab_width = self.settings.tab_width;
+        let (tab_width, insert_spaces) = (self.settings.tab_width, self.settings.insert_spaces);
         if self.op_running {
             return;
         }
@@ -345,7 +350,7 @@ impl App {
         let selections = tab.view.selections().to_vec();
         let memory = memory_eol(doc.format.eol);
         let line_comment = doc.hl.language().line_comment;
-        let selected: usize = selections.iter().map(|s| s.range().len()).sum();
+        let selected = selections.iter().any(|s| !s.is_empty());
         // Bu işlemler seçim yokken yalnızca imleç satırına dokunur.
         let local = matches!(
             op,
@@ -359,17 +364,20 @@ impl App {
                 | Op::Lower
                 | Op::TitleCase
                 | Op::InvertCase
+                | Op::Indent
+                | Op::Outdent
         );
-        let scope = if eol.is_some() || (selected == 0 && !local) {
+        let scope = if eol.is_some() || (!selected && !local) {
             s.len()
         } else {
-            selected
+            touched(&s, &selections)
         };
         let work = move || {
             let ctx = OpContext {
                 tab_width,
                 eol: memory,
                 line_comment,
+                insert_spaces,
             };
             rp_ops::apply(op, &s, &selections, &ctx).map_err(Some)
         };
@@ -397,9 +405,8 @@ impl App {
             Ok(c) => c,
             Err(e) => {
                 let text = match e {
-                    Some(OpError::Json(m)) => fill(self.t(T::InvalidJson), &[&m]),
-                    Some(OpError::NoComment) => self.t(T::NoLineComment).to_owned(),
-                    None => fill(self.t(T::OperationFailed), &[crate::jobs::PANIC]),
+                    Some(e) => sentence(&e.message(self.lang.is_turkish()), self.lang),
+                    None => fill(self.t(T::OperationFailed), &[self.t(T::InternalError)]),
                 };
                 self.toasts.error(text);
                 return;
@@ -413,7 +420,7 @@ impl App {
             return;
         }
         if let (Some(e), Some((_, d))) = (eol, self.ws.active_mut()) {
-            d.format.eol = e;
+            d.set_eol(e, key.revision);
         }
         self.focus_editor = true;
     }
@@ -452,6 +459,12 @@ impl App {
         self.focus_editor = false;
         let start = self.ws.active_tab().map_or(0, |t| t.view.primary().range().start);
         self.find.origin = start;
+        self.find.seen = self.selected_range();
+    }
+
+    fn selected_range(&self) -> Option<(DocId, std::ops::Range<usize>)> {
+        let t = self.ws.active_tab()?;
+        Some((t.doc, t.view.primary().range()))
     }
 
     pub fn close_find(&mut self) {
@@ -462,13 +475,19 @@ impl App {
 
     /// Seçim içinde aramayı açar/kapatır.
     pub fn toggle_find_in_selection(&mut self) {
-        if self.find.bounds.take().is_some() {
+        let on = self
+            .ws
+            .active_doc()
+            .is_some_and(|d| self.find.bounds_for(d.key()).is_some());
+        self.find.bounds = None;
+        if on {
             return;
         }
         if let Some(t) = self.ws.active_tab() {
             let r = t.view.primary().range();
             if !r.is_empty() {
                 self.find.origin = r.start;
+                self.find.seen = Some((t.doc, r.clone()));
                 self.find.bounds = Some(r);
                 self.find.bounds_doc = Some(t.doc);
             }
@@ -479,11 +498,17 @@ impl App {
         let Some(t) = self.ws.active_tab() else { return };
         let from = t.view.primary().range();
         self.find.origin = from.start;
+        self.find.seen = self.selected_range();
         self.jump_from(from, forward);
     }
 
-    /// Yazarken arama: hep aynı başlangıçtan ilk eşleşme.
+    /// Yazarken arama: imleç taşınmadıkça hep aynı başlangıçtan ilk eşleşme.
     pub fn jump_incremental(&mut self) {
+        let now = self.selected_range();
+        if now != self.find.seen {
+            self.find.origin = now.as_ref().map_or(0, |n| n.1.start);
+            self.find.seen = now;
+        }
         let o = self.find.origin;
         self.jump_from(o..o, true);
     }
@@ -509,11 +534,12 @@ impl App {
     }
 
     pub fn replace_all(&mut self) {
-        if let Some(d) = self.ws.active_doc()
+        if let Some(places) = self.places()
+            && let Some(d) = self.ws.active_doc()
             && !d.loading
         {
             self.find
-                .start_replace_all(&self.jobs, d.key(), d.buffer.snapshot());
+                .start_replace_all(&self.jobs, d.key(), d.buffer.snapshot(), places.positions());
         }
     }
 
@@ -559,7 +585,7 @@ impl App {
         };
         let col = parts.next().and_then(Result::ok).unwrap_or(1);
         if let Some((tab, _)) = self.ws.active_mut() {
-            tab.goto = Some(Goto::Line(line.saturating_sub(1), col.saturating_sub(1)));
+            tab.goto = Some(Goto::Column(line.saturating_sub(1), col.saturating_sub(1)));
         }
         self.focus_editor = true;
         true
@@ -574,6 +600,27 @@ impl App {
             };
             d.force_dirty();
         }
+    }
+}
+
+/// Seçimlerin değdiği satırların uzunluğu. Satır taşıma ve birleştirme komşu satırları da okur.
+fn touched(s: &Snapshot, selections: &[Selection]) -> usize {
+    let size = |x: &Selection| {
+        let first = s.line_of(x.range().start).saturating_sub(1);
+        let last = s.line_of(x.range().end) + 1;
+        let end = s.line_range(last).map_or(s.len(), |r| r.end);
+        end - s.line_start(first).unwrap_or(0)
+    };
+    selections.iter().map(size).sum()
+}
+
+/// İlk harfi arayüz dilinin kuralıyla büyütür.
+fn sentence(s: &str, lang: Lang) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        Some('i') if lang.is_turkish() => format!("İ{}", c.as_str()),
+        Some(f) => f.to_uppercase().chain(c).collect(),
+        None => String::new(),
     }
 }
 

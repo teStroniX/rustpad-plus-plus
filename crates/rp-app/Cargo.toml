@@ -20,6 +20,20 @@ serde_json.workspace = true
 toml.workspace = true
 encoding_rs.workspace = true
 
+[target.'cfg(windows)'.dependencies.windows-sys]
+workspace = true
+features = [
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+    "Win32_System_RemoteDesktop",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[build-dependencies]
+winresource = "0.1"
+
 [dev-dependencies]
 egui_kittest = { workspace = true, features = ["eframe"] }
 tempfile.workspace = true

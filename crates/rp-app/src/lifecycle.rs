@@ -1,15 +1,15 @@
 //! Belgelerin yaşam döngüsü: açma, kaydetme, kapatma, oturum yedeği ve çıkış.
 use crate::app::{App, parent_dir};
-use crate::documents::{BackupRef, DocId, Document, Goto, Marks, Pane, Tab};
-use crate::files::{self, DialogRequest, Expect, SaveOutcome};
+use crate::documents::{BackupRef, DocId, Document, Goto, IfMissing, Marks, Pane, Tab, path_key};
+use crate::files::{self, DialogRequest, Expect, Opened, SaveOutcome};
 use crate::i18n::{T, fill};
-use crate::jobs::{DialogResult, Msg, PANIC};
+use crate::jobs::{DialogResult, Fault, Msg};
 use crate::prompts::{Answer, Prompt};
 use crate::session::{BackupJob, DocEntry, MAX_BACKUP, Manifest, PaneEntry, Session, TabEntry};
 use eframe::Frame;
 use egui::{Context, ViewportCommand};
 use rp_syntax::Highlighter;
-use rp_text::{Buffer, Encoding, LoadedFile, Selection, Snapshot};
+use rp_text::{Buffer, Encoding, Selection, Snapshot};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -37,6 +37,13 @@ pub struct Backup {
     /// Diske son yazılan ve yazılmakta olan bildirimler.
     last: Manifest,
     pending: Option<(Manifest, Vec<(DocId, BackupRef)>)>,
+    /// Slotta duran, son bildirimde (ya da geri yüklenen oturumda) geçen dosyalar. Yalnızca bunlara
+    /// yeniden başvurulabilir; diğerleri silinmiştir.
+    kept: HashSet<String>,
+    /// Okunamayan yedekler; dosyaları silinmesin diye bildirimde kalır.
+    unread: Vec<DocEntry>,
+    /// Bu açılışta yedeği okunan belgeler.
+    restored: Vec<DocEntry>,
     /// Kullanıcının çıkarken atmayı seçtiği belgeler.
     discard: HashSet<DocId>,
     seq: u64,
@@ -54,6 +61,9 @@ impl Backup {
             running: false,
             last: Manifest::default(),
             pending: None,
+            kept: HashSet::new(),
+            unread: vec![],
+            restored: vec![],
             discard: HashSet::new(),
             // Çöküp yeniden açılan örnekler aynı dosya adını üretmesin.
             seq: SystemTime::now()
@@ -84,6 +94,10 @@ impl App {
                 self.quit = Quit::Pending;
                 self.backup.discard.clear();
             }
+            // Aynı karede gelen son tuşlar henüz belgeye işlenmedi; bir kare beklenir.
+            ctx.request_repaint();
+            self.pump_queues(frame);
+            return;
         }
         self.pump_queues(frame);
         if self.quit == Quit::Pending && self.is_settled() {
@@ -98,10 +112,16 @@ impl App {
 
     fn is_settled(&self) -> bool {
         self.prompts.is_empty()
+            && self.deferred.is_empty()
             && !self.dialog_open
             && self.save_queue.is_empty()
             && !self.op_running
-            && self.ws.docs.values().all(|d| d.saving.is_none())
+            // Okunmakta olan yedek henüz kirli sayılmaz; beklenmezse silinebilir.
+            && self
+                .ws
+                .docs
+                .values()
+                .all(|d| d.saving.is_none() && !(d.loading && d.backup.is_some()))
     }
 
     fn pump_queues(&mut self, frame: &Frame) {
@@ -134,6 +154,19 @@ impl App {
     // --- Açma ---
 
     pub fn open_path(&mut self, path: PathBuf, goto: Option<Goto>) {
+        self.open_with(path, goto, IfMissing::Error);
+    }
+
+    pub fn reopen_closed(&mut self) {
+        while let Some(p) = self.closed.pop() {
+            if self.ws.find_path(&p).is_none() {
+                self.open_with(p, None, IfMissing::Skip);
+                break;
+            }
+        }
+    }
+
+    pub fn open_with(&mut self, path: PathBuf, goto: Option<Goto>, if_missing: IfMissing) {
         if let Some(id) = self.ws.find_path(&path) {
             self.ws.focus(id);
             if let Some((tab, _)) = self.ws.active_mut()
@@ -148,6 +181,7 @@ impl App {
         d.path = Some(path.clone());
         d.loading = true;
         d.opened = false;
+        d.if_missing = if_missing;
         files::load(&self.jobs, &d, path, None, None);
         self.add_replacing_pristine(d);
         if let Some((tab, _)) = self.ws.active_mut() {
@@ -166,12 +200,7 @@ impl App {
         self.show_active();
     }
 
-    pub fn on_loaded(
-        &mut self,
-        id: DocId,
-        generation: u32,
-        result: Result<(LoadedFile, Option<PathBuf>), String>,
-    ) {
+    pub fn on_loaded(&mut self, id: DocId, generation: u32, result: Result<Opened, Fault>) {
         let Some(d) = self.ws.docs.get_mut(&id) else {
             return;
         };
@@ -179,15 +208,31 @@ impl App {
             return;
         }
         match result {
-            Ok((file, canonical)) => {
+            Ok(Opened::Missing) if !d.opened && d.if_missing == IfMissing::Create => {
+                d.loading = false;
+                d.opened = true;
+                d.reset_language();
+            }
+            Ok(Opened::Missing) => self.on_missing(id),
+            Ok(Opened::Folder) => {
+                let path = d.path.clone();
+                if d.opened {
+                    d.loading = false;
+                } else {
+                    self.ws.remove_doc(id);
+                }
+                if let Some(p) = path {
+                    self.set_folder(p);
+                }
+            }
+            Ok(Opened::File(file, canonical)) => {
                 let first = !d.opened;
                 // Kısa yol/bağlantı ile aynı dosya zaten açıksa ikinci kopya kapatılır.
                 if first && let Some(c) = &canonical {
-                    let twin = self.ws.docs.values().find(|o| {
-                        o.id != id
-                            && o.canonical.as_deref().map(crate::documents::path_key)
-                                == Some(crate::documents::path_key(c))
-                    });
+                    let twin =
+                        self.ws.docs.values().find(|o| {
+                            o.id != id && o.canonical.as_deref().map(path_key) == Some(path_key(c))
+                        });
                     if let Some(twin) = twin.map(|t| t.id) {
                         let goto = self.ws.tabs_of(id).find_map(|t| t.goto.take());
                         self.ws.remove_doc(id);
@@ -208,6 +253,17 @@ impl App {
                 d.replace_content(file);
                 d.canonical = canonical;
                 d.backup = None;
+                let lossy = d
+                    .lossy
+                    .then(|| crate::pick::encoding_name(d.format.encoding, d.format.bom));
+                let name = d.file_name().unwrap_or_default();
+                if self.find.bounds_doc == Some(id) {
+                    // Eski içeriğin aralığı yenisinde anlamsızdır.
+                    self.find.bounds = None;
+                }
+                if let Some(e) = lossy {
+                    self.toasts.error(fill(self.lang.t(T::LossyOpened), &[&name, &e]));
+                }
                 if let (true, Some(p)) = (first, &d.path) {
                     self.state.add_recent(p);
                 }
@@ -232,10 +288,33 @@ impl App {
                 } else {
                     self.ws.remove_doc(id);
                 }
-                let text = fill(self.t(T::OpenFailed), &[&name.to_string_lossy(), &e]);
+                let text = fill(
+                    self.t(T::OpenFailed),
+                    &[&name.to_string_lossy(), &e.text(self.lang)],
+                );
                 self.toasts.error(text);
             }
         }
+    }
+
+    /// Açılmak istenen dosya yok.
+    fn on_missing(&mut self, id: DocId) {
+        let Some(d) = self.ws.docs.get_mut(&id) else {
+            return;
+        };
+        let name = d.path.clone().unwrap_or_default().to_string_lossy().into_owned();
+        let if_missing = d.if_missing;
+        if d.opened {
+            d.loading = false;
+        } else {
+            self.ws.remove_doc(id);
+        }
+        match if_missing {
+            IfMissing::Skip => return self.reopen_closed(),
+            IfMissing::Forget => self.state.recent.retain(|r| *r != name),
+            IfMissing::Error | IfMissing::Create => {}
+        }
+        self.toasts.error(fill(self.t(T::FileMissing), &[&name]));
     }
 
     pub fn reload(&mut self, id: DocId, encoding: Option<Encoding>) {
@@ -263,8 +342,20 @@ impl App {
             self.save_as(id, frame);
             return;
         };
+        if d.lossy {
+            self.ask_lossy(id, path);
+            return;
+        }
         let expect = d.stamp.map_or(Expect::Missing, Expect::Stamp);
         files::save(&self.jobs, d, path, expect);
+    }
+
+    /// Dosyanın üzerine yazmak dokunulmamış baytları da değiştirecekse bir kez sorulur.
+    fn ask_lossy(&mut self, id: DocId, path: PathBuf) {
+        let asked = |p: &Prompt| matches!(p, Prompt::Lossy { doc, .. } if *doc == id);
+        if !self.prompts.iter().any(asked) {
+            self.prompts.push_back(Prompt::Lossy { doc: id, path });
+        }
     }
 
     pub fn save_as(&mut self, id: DocId, frame: &Frame) {
@@ -286,6 +377,9 @@ impl App {
         self.save_queue.clear();
         self.close_queue.clear();
         self.quit = Quit::No;
+        // Çalışma sürüyor: atılması seçilen belgeler yeniden yedeklenmeli.
+        self.backup.discard.clear();
+        self.backup.touch();
     }
 
     pub fn on_saved(&mut self, id: DocId, outcome: SaveOutcome) {
@@ -294,6 +388,18 @@ impl App {
         };
         let path = d.saving.as_ref().map(|s| s.path.clone()).unwrap_or_default();
         let close = d.close_after_save;
+        if !matches!(outcome, SaveOutcome::Saved(_))
+            && let Some(p) = d.fail_save()
+        {
+            // Kullanıcı bu sırada başka yere kaydetmeyi seçti; ilk yolun hatası onu durdurmaz.
+            if let SaveOutcome::Failed(e) = outcome {
+                self.save_failed(&path, &e);
+            }
+            if let Some(d) = self.ws.docs.get_mut(&id) {
+                files::save(&self.jobs, d, p, Expect::Anything);
+            }
+            return;
+        }
         match outcome {
             SaveOutcome::Saved(stamp) => {
                 let again = d.finish_save(stamp);
@@ -313,11 +419,9 @@ impl App {
                 }
             }
             SaveOutcome::Conflict => {
-                d.fail_save();
                 self.prompts.push_back(Prompt::Conflict { doc: id, path, close });
             }
             SaveOutcome::Unencodable(encoding) => {
-                d.fail_save();
                 self.prompts.push_back(Prompt::Unencodable {
                     doc: id,
                     path,
@@ -326,12 +430,16 @@ impl App {
                 });
             }
             SaveOutcome::Failed(e) => {
-                d.fail_save();
                 self.abort_pending(Some(id));
-                self.toasts
-                    .error(fill(self.lang.t(T::SaveFailed), &[&path.to_string_lossy(), &e]));
+                self.save_failed(&path, &e);
             }
         }
+    }
+
+    fn save_failed(&mut self, path: &std::path::Path, e: &Fault) {
+        let e = e.text(self.lang);
+        let text = fill(self.t(T::SaveFailed), &[&path.to_string_lossy(), &e]);
+        self.toasts.error(text);
     }
 
     pub fn on_dialog(&mut self, r: DialogResult, frame: &Frame) {
@@ -361,7 +469,13 @@ impl App {
                     self.toasts
                         .error(fill(self.lang.t(T::AlreadyOpen), &[&path.to_string_lossy()]));
                 } else if let Some(d) = self.ws.docs.get_mut(&id) {
-                    files::save(&self.jobs, d, path, Expect::Anything);
+                    // Aynı dosyanın üzerine yazmak, kayıp konusunda uyarılmayı gerektirir.
+                    let same = d.path.as_deref().is_some_and(|p| path_key(p) == path_key(&path));
+                    if d.lossy && same {
+                        self.ask_lossy(id, path);
+                    } else {
+                        files::save(&self.jobs, d, path, Expect::Anything);
+                    }
                 }
             }
         }
@@ -424,7 +538,10 @@ impl App {
             (Prompt::Reload { doc, encoding }, Answer::Primary) => self.reload(doc, encoding),
             (Prompt::Reload { .. }, _) => {}
             (
-                Prompt::Close { doc } | Prompt::Conflict { doc, .. } | Prompt::Unencodable { doc, .. },
+                Prompt::Close { doc }
+                | Prompt::Conflict { doc, .. }
+                | Prompt::Unencodable { doc, .. }
+                | Prompt::Lossy { doc, .. },
                 Answer::Cancel,
             ) => {
                 self.abort_pending(Some(doc));
@@ -437,6 +554,13 @@ impl App {
             (Prompt::Close { doc }, Answer::Secondary) => self.remove(doc),
             (Prompt::Quit { docs }, Answer::Primary) => self.save_queue.extend(docs),
             (Prompt::Quit { docs }, Answer::Secondary) => self.backup.discard.extend(docs),
+            (Prompt::Lossy { doc, .. }, Answer::Primary) => {
+                if let Some(d) = self.ws.docs.get_mut(&doc) {
+                    d.lossy = false;
+                }
+                self.save_doc(doc, frame);
+            }
+            (Prompt::Lossy { doc, .. }, Answer::Secondary) => self.save_as(doc, frame),
             (Prompt::Conflict { doc, path, close }, Answer::Primary) => {
                 set_close(self, &doc, close);
                 if let Some(d) = self.ws.docs.get_mut(&doc) {
@@ -529,19 +653,26 @@ impl App {
         self.jobs.spawn(
             move |_| {
                 let mut s = session.lock().unwrap_or_else(|e| e.into_inner());
-                Msg::Backup(s.write(&job).map_err(|e| e.to_string()))
+                Msg::Backup(s.write(&job).map_err(Fault::from))
             },
-            || Msg::Backup(Err(PANIC.into())),
+            || Msg::Backup(Err(Fault::Panic)),
         );
         true
     }
 
-    pub fn on_backup(&mut self, r: Result<(), String>) {
+    pub fn on_backup(&mut self, r: Result<(), Fault>) {
         self.backup.running = false;
         let pending = self.backup.pending.take();
         match (r, pending) {
             (Ok(()), Some((manifest, refs))) => {
+                let docs = manifest.docs.iter();
+                self.backup.kept = docs.filter_map(|d| d.backup.clone()).collect();
                 self.backup.last = manifest;
+                // Bildirimde yedeği geçmeyen belgenin dosyası az önce silindi. Belge aynı sürümde
+                // yeniden kirlenebilir (geri alma, dosyanın silinmesi); ölü dosyaya başvurmasın.
+                for d in self.ws.docs.values_mut() {
+                    d.backup = d.backup.take().filter(|b| self.backup.kept.contains(&b.file));
+                }
                 for (id, b) in refs {
                     if let Some(d) = self.ws.docs.get_mut(&id) {
                         d.backup = Some(b);
@@ -558,6 +689,7 @@ impl App {
                 }
             }
             (Err(e), _) => {
+                let e = e.text(self.lang);
                 if self.quit == Quit::Finishing {
                     self.quit = Quit::Pending;
                     self.prompts.push_back(Prompt::BackupFailed { error: e });
@@ -588,6 +720,7 @@ impl App {
                 .backup
                 .as_ref()
                 .filter(|b| (b.generation, b.revision) == (d.generation, s.revision()))
+                .filter(|b| self.backup.kept.contains(&b.file) && self.backup.dir.join(&b.file).is_file())
             {
                 Some(b.file.clone())
             } else {
@@ -615,9 +748,11 @@ impl App {
                 format: d.format.into(),
                 saved_format: d.saved_format.into(),
                 stamp: d.stamp.map(Into::into),
+                lossy: d.lossy,
                 language: d.language_manual.then(|| d.hl.language().name.to_owned()),
             });
         }
+        docs.extend(self.backup.unread.iter().cloned());
         let ids: HashSet<u64> = docs.iter().map(|d| d.uid).collect();
         let panes = self
             .ws
@@ -680,6 +815,7 @@ impl App {
             d.format = e.format.to_format();
             d.saved_format = e.saved_format.to_format();
             d.stamp = e.stamp.map(|s| s.to_stamp());
+            d.lossy = e.lossy;
             d.loading = true;
             d.opened = false;
             if let Some(l) = e
@@ -691,6 +827,8 @@ impl App {
                 d.hl = Highlighter::new(*l);
             }
             if let Some(b) = &e.backup {
+                self.backup.kept.insert(b.clone());
+                self.backup.restored.push(e.clone());
                 d.backup = Some(BackupRef {
                     file: b.clone(),
                     generation: u32::MAX,
@@ -746,7 +884,7 @@ impl App {
         self.backup.due = Some(Instant::now());
     }
 
-    pub fn on_restored(&mut self, id: DocId, result: Result<Vec<u8>, String>) {
+    pub fn on_restored(&mut self, id: DocId, result: Result<Vec<u8>, Fault>) {
         let Some(d) = self.ws.docs.get_mut(&id) else {
             return;
         };
@@ -772,11 +910,18 @@ impl App {
                 let shown = if std::fs::rename(&file, &kept).is_ok() {
                     kept
                 } else {
+                    // Kilitli olabilir: bildirimde kalır, sonraki açılışta yeniden denenir.
+                    let mut entries = self.backup.restored.iter();
+                    if let Some(e) = entries.find(|e| e.uid == id.0).filter(|_| file.exists()) {
+                        self.backup.unread.push(e.clone());
+                    }
                     file
                 };
                 self.ws.remove_doc(id);
-                self.toasts
-                    .error(fill(self.lang.t(T::OpenFailed), &[&shown.to_string_lossy(), &e]));
+                self.toasts.error(fill(
+                    self.lang.t(T::OpenFailed),
+                    &[&shown.to_string_lossy(), &e.text(self.lang)],
+                ));
             }
         }
     }

@@ -32,6 +32,13 @@ strings! {
     MenuView: "Görünüm", "View";
     MenuFormat: "Biçim", "Format";
     MenuTools: "Araçlar", "Tools";
+    // Alt ile açan harfler; başlıkta geçmelidir.
+    KeyFile: "D", "F";
+    KeyEdit: "Z", "E";
+    KeySearch: "A", "S";
+    KeyView: "G", "V";
+    KeyFormat: "B", "O";
+    KeyTools: "R", "T";
     SubLines: "Satır işlemleri", "Line operations";
     SubCase: "Büyük/küçük harf", "Convert case";
     SubBlank: "Boşluk işlemleri", "Blank operations";
@@ -113,7 +120,6 @@ strings! {
     NoMatches: "Eşleşme yok", "No matches";
     MatchCount: "{0} eşleşme", "{0} matches";
     Wrapped: "Başa dönüldü", "Wrapped";
-    BadPattern: "Geçersiz ifade: {0}", "Invalid pattern: {0}";
     ReplacedCount: "{0} yer değiştirildi", "{0} replaced";
     Folder: "Klasör", "Folder";
     ChooseFolder: "Klasör seç", "Choose folder";
@@ -196,6 +202,9 @@ strings! {
     AskUtf8: "Bu kodlamayla kaydedilemiyor", "Cannot save in this encoding";
     AskUtf8Body: "Belgede {0} kodlamasında bulunmayan karakterler var. Dosyaya dokunulmadı.", "The document has characters that {0} cannot represent. The file was not touched.";
     SaveUtf8: "UTF-8 olarak kaydet", "Save as UTF-8";
+    AskLossy: "Dosya kayıpsız yazılamıyor", "The file cannot be written back unchanged";
+    AskLossyBody: "{0} bu kodlamayla açılırken bazı baytlar korunamadı. Üzerine kaydederseniz, değiştirmediğiniz yerler de değişebilir.", "Some bytes of {0} could not be preserved when it was opened with this encoding. Overwriting it may also change parts you did not edit.";
+    LossyOpened: "{0}: bazı baytlar {1} kodlamasında korunamıyor; kaydetmek dosyayı değiştirir.", "{0}: some bytes cannot be preserved in {1}; saving will change the file.";
     AskReload: "{0} yeniden yüklensin mi?", "Reload {0}?";
     AskReloadBody: "Kaydedilmemiş değişiklikler kaybolur.", "Unsaved changes will be lost.";
     ReloadDiscard: "Yeniden yükle, değişiklikleri at", "Reload and discard changes";
@@ -213,10 +222,10 @@ strings! {
     AlreadyOpen: "{0} başka bir sekmede açık; üzerine kaydedilmedi.", "{0} is open in another tab; it was not overwritten.";
     NotOnDisk: "Belge henüz diske kaydedilmedi.", "The document has not been saved to disk yet.";
     StillIndexing: "Dosya hâlâ indeksleniyor; bitince düzenlenebilir.", "The file is still being indexed; it can be edited when that finishes.";
+    InternalError: "iç hata", "internal error";
+    BackupUnread: "Kaydedilmemiş bir içerik geri yüklenemedi; sonraki açılışta yeniden denenecek: {0}", "Some unsaved content could not be restored; it will be tried again next time: {0}";
     OperationFailed: "İşlem yapılamadı: {0}", "The operation failed: {0}";
     DocumentChanged: "Belge bu sırada değişti; işlem uygulanmadı.", "The document changed meanwhile; nothing was applied.";
-    InvalidJson: "Geçersiz JSON: {0}", "Invalid JSON: {0}";
-    NoLineComment: "Bu dil için satır yorumu tanımlı değil.", "This language has no line comment.";
     SettingsCorrupt: "Ayar dosyası bozuktu; {0} olarak saklandı ve varsayılanlar kullanıldı.", "The settings file was corrupt; it was kept as {0} and defaults are used.";
     SettingsUnreadable: "Ayarlar okunamadı veya yazılamadı: {0}", "Settings could not be read or written: {0}";
     SessionFailed: "Oturum klasörü kullanılamıyor; kaydedilmemiş içerik yedeklenmeyecek: {0}", "The session folder is unavailable; unsaved content will not be backed up: {0}";
@@ -224,6 +233,9 @@ strings! {
 }
 
 impl Lang {
+    pub fn is_turkish(self) -> bool {
+        self == Self::Tr
+    }
     pub fn other(self) -> Self {
         match self {
             Self::Tr => Self::En,

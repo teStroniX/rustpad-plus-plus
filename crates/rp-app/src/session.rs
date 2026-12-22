@@ -38,6 +38,8 @@ pub struct DocEntry {
     pub stamp: Option<StampEntry>,
     /// Yalnızca elle seçilmişse.
     pub language: Option<String>,
+    /// Dosya birebir geri yazılamıyor; kaydetmeden önce sorulmalı.
+    pub lossy: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -187,11 +189,19 @@ impl Slot {
         }
         Ok(m)
     }
-    fn clear(&self) {
+    /// Slotta yalnızca `rest` kalır.
+    fn clear(&self, rest: &Manifest) {
         // Önce bildirim: yarıda kalırsa yedekler sahipsiz kalıp yeniden kurtarılmasın diye
-        // boş bir bildirim bırakılır.
-        if write_manifest(&self.manifest_path(), &Manifest::default()).is_ok() {
-            for f in self.backups() {
+        // boş da olsa bir bildirim bırakılır.
+        if write_manifest(&self.manifest_path(), rest).is_ok() {
+            self.sweep(rest);
+        }
+    }
+    /// Bildirimde geçmeyen yedekleri siler.
+    fn sweep(&self, m: &Manifest) {
+        let used: HashSet<&str> = m.docs.iter().filter_map(|d| d.backup.as_deref()).collect();
+        for f in self.backups() {
+            if !used.contains(f.as_str()) {
                 let _ = fs::remove_file(self.dir.join(f));
             }
         }
@@ -203,10 +213,16 @@ fn write_manifest(path: &Path, m: &Manifest) -> io::Result<()> {
     write_atomic(path, |w| w.write_all(&json))
 }
 
+struct Adopted {
+    slot: Slot,
+    /// Yedeği okunamayan belgeler; slotta kalır, sonraki açılışta yeniden denenir.
+    rest: Manifest,
+}
+
 pub struct Session {
     slot: Slot,
     /// İçeriği bize kopyalanmış, ilk başarılı yazmadan sonra boşaltılacak slotlar.
-    adopted: Vec<Slot>,
+    adopted: Vec<Adopted>,
 }
 
 /// Arka planda yazılacak iş.
@@ -235,12 +251,21 @@ impl Session {
             };
             if let Ok(m) = other.read()
                 && !m.docs.is_empty()
-                && merge(&mut manifest, m, &other, &slot).is_ok()
             {
-                adopted.push(other);
+                let rest = merge(&mut manifest, m, &other, &slot);
+                adopted.push(Adopted { slot: other, rest });
             }
         }
         Ok((Self { slot, adopted }, manifest))
+    }
+    /// Devralınamayan yedek dosyaları.
+    pub fn unread(&self) -> Vec<PathBuf> {
+        let docs = self
+            .adopted
+            .iter()
+            .flat_map(|a| a.rest.docs.iter().map(|d| (&a.slot, d)));
+        docs.filter_map(|(s, d)| Some(s.dir.join(d.backup.as_ref()?)))
+            .collect()
     }
     pub fn dir(&self) -> &Path {
         &self.slot.dir
@@ -255,26 +280,17 @@ impl Session {
             })?;
         }
         write_manifest(&self.slot.manifest_path(), &job.manifest)?;
-        for s in self.adopted.drain(..) {
-            s.clear();
+        for a in self.adopted.drain(..) {
+            a.slot.clear(&a.rest);
         }
-        let used: HashSet<&str> = job
-            .manifest
-            .docs
-            .iter()
-            .filter_map(|d| d.backup.as_deref())
-            .collect();
-        for f in self.slot.backups() {
-            if !used.contains(f.as_str()) {
-                let _ = fs::remove_file(self.slot.dir.join(f));
-            }
-        }
+        self.slot.sweep(&job.manifest);
         Ok(())
     }
 }
 
 /// `from` slotundaki oturumu `into` içine ekler. Yedekler önce kopyalanır, kaynak silinmez.
-fn merge(into: &mut Manifest, from: Manifest, src: &Slot, dst: &Slot) -> io::Result<()> {
+/// Yedeği okunamayan belgeler atlanır ve döndürülür; diğerlerini engellemez.
+fn merge(into: &mut Manifest, from: Manifest, src: &Slot, dst: &Slot) -> Manifest {
     let known: HashSet<u64> = into.docs.iter().map(|d| d.uid).collect();
     let open: HashSet<String> = into
         .docs
@@ -283,7 +299,7 @@ fn merge(into: &mut Manifest, from: Manifest, src: &Slot, dst: &Slot) -> io::Res
         .map(|p| crate::documents::path_key(Path::new(p)))
         .collect();
     // Aynı uid: önceki devralma yarıda kesilmiş. Temiz ve zaten açık dosya: yinelenmesin.
-    let fresh: Vec<DocEntry> = from
+    let candidates = from
         .docs
         .into_iter()
         .filter(|d| !known.contains(&d.uid))
@@ -292,12 +308,27 @@ fn merge(into: &mut Manifest, from: Manifest, src: &Slot, dst: &Slot) -> io::Res
                 || d.path
                     .as_deref()
                     .is_some_and(|p| !open.contains(&crate::documents::path_key(Path::new(p))))
-        })
-        .collect();
-    for d in &fresh {
+        });
+    let (mut fresh, mut unread) = (vec![], vec![]);
+    for mut d in candidates {
         if let Some(b) = &d.backup {
-            let bytes = fs::read(src.dir.join(b))?;
-            write_atomic(&dst.dir.join(b), |w| w.write_all(&bytes))?;
+            match fs::read(src.dir.join(b)) {
+                Ok(bytes) => {
+                    if write_atomic(&dst.dir.join(b), |w| w.write_all(&bytes)).is_err() {
+                        unread.push(d);
+                        continue;
+                    }
+                }
+                // Yedek yoksa yeniden denenecek bir şey de yoktur; dosyanın kendisi açılır.
+                Err(e) if e.kind() == io::ErrorKind::NotFound => d.backup = None,
+                Err(_) => {
+                    unread.push(d);
+                    continue;
+                }
+            }
+        }
+        if d.backup.is_some() || d.path.is_some() {
+            fresh.push(d);
         }
     }
     let ids: HashSet<u64> = fresh.iter().map(|d| d.uid).collect();
@@ -311,7 +342,10 @@ fn merge(into: &mut Manifest, from: Manifest, src: &Slot, dst: &Slot) -> io::Res
         }
     }
     into.docs.extend(fresh);
-    Ok(())
+    Manifest {
+        docs: unread,
+        ..Default::default()
+    }
 }
 
 #[cfg(test)]
@@ -389,7 +423,7 @@ mod tests {
         // Sonraki açılış ikisini de toplar, kaynak slot ancak yazdıktan sonra boşalır.
         let (mut c, m) = Session::open(root.path()).unwrap();
         assert_eq!(contents(&c, &m), ["a2", "b"]);
-        assert_eq!(c.adopted[0].backups().len(), 1);
+        assert_eq!(c.adopted[0].slot.backups().len(), 1);
         drop(c);
         (c, _) = Session::open(root.path()).unwrap();
         c.write(&BackupJob {

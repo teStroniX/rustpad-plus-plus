@@ -1,11 +1,18 @@
 //! Dosya açma/kaydetme ve sistem pencereleri. Hepsi arka planda çalışır.
 use crate::documents::{DocId, Document};
-use crate::jobs::{DialogResult, Jobs, Msg, PANIC};
-use rp_text::{Encoding, FileError, FileFormat, FileStamp, Snapshot};
+use crate::jobs::{DialogResult, Fault, Jobs, Msg};
+use rp_text::{Encoding, FileError, FileFormat, FileStamp, LoadedFile, Snapshot};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
+
+/// Bir yolu açmanın sonucu. Yolun ne olduğuna da arka planda bakılır; ölü ağ yolu arayüzü kilitlemesin.
+pub enum Opened {
+    File(LoadedFile, Option<PathBuf>),
+    Folder,
+    Missing,
+}
 
 /// `previous`: dosya bu damgadan beri değişmediyse kullanılacak kodlama.
 pub fn load(
@@ -26,11 +33,15 @@ pub fn load(
             let same = |(e, s)| FileStamp::of(&path).is_ok_and(|now| now == s).then_some(e);
             let encoding = encoding.or_else(|| previous.and_then(same));
             msg(match rp_text::open(&path, encoding) {
-                Ok(f) => Ok((f, std::fs::canonicalize(&path).ok())),
-                Err(e) => Err(e.to_string()),
+                Ok(f) => Ok(Opened::File(f, std::fs::canonicalize(&path).ok())),
+                Err(e) => match std::fs::metadata(&path) {
+                    Ok(m) if m.is_dir() => Ok(Opened::Folder),
+                    Err(m) if m.kind() == ErrorKind::NotFound => Ok(Opened::Missing),
+                    _ => Err(Fault::File(e)),
+                },
             })
         },
-        move || msg(Err(PANIC.into())),
+        move || msg(Err(Fault::Panic)),
     );
 }
 
@@ -38,11 +49,11 @@ pub fn restore(jobs: &Jobs, doc: DocId, path: PathBuf) {
     jobs.spawn(
         move |_| Msg::Restored {
             doc,
-            result: std::fs::read(path).map_err(|e| e.to_string()),
+            result: std::fs::read(path).map_err(Fault::from),
         },
         move || Msg::Restored {
             doc,
-            result: Err(PANIC.into()),
+            result: Err(Fault::Panic),
         },
     );
 }
@@ -62,23 +73,29 @@ pub enum SaveOutcome {
     /// Dosya diskte beklenmedik biçimde değişmiş; dokunulmadı.
     Conflict,
     Unencodable(&'static str),
-    Failed(String),
+    Failed(Fault),
 }
 
 pub fn save_blocking(s: &Snapshot, path: &Path, format: &FileFormat, expect: Expect) -> SaveOutcome {
     match (expect, FileStamp::of(path)) {
         (Expect::Missing, Ok(_)) => return SaveOutcome::Conflict,
-        (Expect::Stamp(old), Ok(now)) if old != now => return SaveOutcome::Conflict,
-        // Silinmiş dosya yeniden oluşturulur. Durumu bilinemiyorsa üzerine yazma.
-        (Expect::Missing | Expect::Stamp(_), Err(e)) if e.kind() != ErrorKind::NotFound => {
-            return SaveOutcome::Failed(e.to_string());
+        // Durumu bilinemiyorsa üzerine yazma.
+        (Expect::Missing, Err(e)) if e.kind() != ErrorKind::NotFound => {
+            return SaveOutcome::Failed(e.into());
         }
         _ => {}
     }
-    match rp_text::save(s, path, format) {
+    // Damga, yazma sürerken yapılan değişiklik de görülsün diye yer değiştirmeden hemen önce
+    // yeniden denetlenir. Silinmiş dosya yeniden oluşturulur.
+    let expected = match expect {
+        Expect::Stamp(s) => Some(s),
+        Expect::Anything | Expect::Missing => None,
+    };
+    match rp_text::save_checked(s, path, format, expected) {
         Ok(stamp) => SaveOutcome::Saved(stamp),
+        Err(FileError::Changed) => SaveOutcome::Conflict,
         Err(FileError::Unencodable { encoding, .. }) => SaveOutcome::Unencodable(encoding),
-        Err(e) => SaveOutcome::Failed(e.to_string()),
+        Err(e) => SaveOutcome::Failed(Fault::File(e)),
     }
 }
 
@@ -96,7 +113,7 @@ pub fn save(jobs: &Jobs, doc: &mut Document, path: PathBuf, expect: Expect) {
         },
         move || Msg::Saved {
             doc: id,
-            outcome: SaveOutcome::Failed(PANIC.into()),
+            outcome: SaveOutcome::Failed(Fault::Panic),
         },
     );
 }

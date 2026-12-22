@@ -1,5 +1,6 @@
 //! Sorguyu derlenmiş desene çevirir.
 use crate::Query;
+use crate::error::{PatternError, Text};
 use regex_automata::meta;
 use regex_syntax::hir::{Capture, Class, ClassUnicode, ClassUnicodeRange, Hir, HirKind, Look, Repetition};
 use regex_syntax::{ast, hir};
@@ -22,9 +23,9 @@ pub(crate) struct Compiled {
 }
 
 impl Compiled {
-    pub fn new(q: &Query) -> Result<Self, String> {
+    pub fn new(q: &Query) -> Result<Self, PatternError> {
         if q.pattern.is_empty() {
-            return Err("aranacak metin boş".into());
+            return Err(plain(("aranacak metin boş", "search text is empty")));
         }
         let pattern = if q.regex {
             q.pattern.clone()
@@ -38,7 +39,7 @@ impl Compiled {
             .case_insensitive(!q.case_sensitive)
             .build()
             .parse(&pattern)
-            .map_err(|e| syntax_message(&e))?;
+            .map_err(|e| syntax_error(&e))?;
         if !q.case_sensitive {
             hir = fold_turkish(hir);
         }
@@ -61,8 +62,11 @@ impl Compiled {
             .configure(config)
             .build_from_hir(&hir)
             .map_err(|e| match e.size_limit() {
-                Some(_) => "ifade çok büyük, derlenmiş boyut sınırı aşıldı".to_string(),
-                None => "ifade derlenemedi".to_string(),
+                Some(_) => plain((
+                    "ifade çok büyük, derlenmiş boyut sınırı aşıldı",
+                    "pattern is too large, compiled size limit exceeded",
+                )),
+                None => plain(("ifade derlenemedi", "pattern could not be compiled")),
             })?;
         Ok(Self {
             re,
@@ -134,55 +138,81 @@ fn may_contain_newline(h: &Hir) -> bool {
     }
 }
 
-fn syntax_message(e: &regex_syntax::Error) -> String {
-    let (text, column) = match e {
+fn syntax_error(e: &regex_syntax::Error) -> PatternError {
+    let (cause, column) = match e {
         regex_syntax::Error::Parse(e) => (ast_message(e.kind()), e.span().start.column),
         regex_syntax::Error::Translate(e) => (hir_message(e.kind()), e.span().start.column),
-        _ => return "ifade çözümlenemedi".into(),
+        _ => return plain(UNPARSED),
     };
-    format!("{text} ({column}. karakter)")
+    PatternError {
+        column: Some(column),
+        cause,
+    }
 }
 
-fn ast_message(k: &ast::ErrorKind) -> &'static str {
+const UNPARSED: Text = ("ifade çözümlenemedi", "pattern could not be parsed");
+
+fn plain(cause: Text) -> PatternError {
+    PatternError { column: None, cause }
+}
+
+fn ast_message(k: &ast::ErrorKind) -> Text {
     use ast::ErrorKind::*;
     match k {
-        ClassUnclosed => "köşeli parantez kapatılmamış",
-        ClassRangeInvalid => "karakter aralığının başı sonundan büyük",
-        ClassEscapeInvalid | ClassRangeLiteral => "köşeli parantez içinde geçersiz öğe",
-        DecimalEmpty | DecimalInvalid => "geçersiz sayı",
-        EscapeHexEmpty | EscapeHexInvalid | EscapeHexInvalidDigit => "geçersiz onaltılık karakter kodu",
-        EscapeUnexpectedEof => "ifade ters eğik çizgiyle bitemez",
-        EscapeUnrecognized => "bilinmeyen kaçış dizisi",
+        ClassUnclosed => ("köşeli parantez kapatılmamış", "unclosed character class"),
+        ClassRangeInvalid => (
+            "karakter aralığının başı sonundan büyük",
+            "character range is out of order",
+        ),
+        ClassEscapeInvalid | ClassRangeLiteral => (
+            "köşeli parantez içinde geçersiz öğe",
+            "invalid item in character class",
+        ),
+        DecimalEmpty | DecimalInvalid => ("geçersiz sayı", "invalid number"),
+        EscapeHexEmpty | EscapeHexInvalid | EscapeHexInvalidDigit => (
+            "geçersiz onaltılık karakter kodu",
+            "invalid hexadecimal character code",
+        ),
+        EscapeUnexpectedEof => (
+            "ifade ters eğik çizgiyle bitemez",
+            "pattern cannot end with a backslash",
+        ),
+        EscapeUnrecognized => ("bilinmeyen kaçış dizisi", "unknown escape sequence"),
         FlagDanglingNegation
         | FlagDuplicate { .. }
         | FlagRepeatedNegation { .. }
         | FlagUnexpectedEof
-        | FlagUnrecognized => "geçersiz seçenek",
-        GroupNameDuplicate { .. } => "grup adı birden çok kez kullanılmış",
-        GroupNameEmpty | GroupNameInvalid | GroupNameUnexpectedEof => "geçersiz grup adı",
-        GroupUnclosed => "parantez kapatılmamış",
-        GroupUnopened => "açılmamış parantez kapatılıyor",
-        NestLimitExceeded(_) | CaptureLimitExceeded => "ifade çok karmaşık",
-        RepetitionCountInvalid | RepetitionCountDecimalEmpty | RepetitionCountUnclosed => {
-            "geçersiz yineleme sayısı"
+        | FlagUnrecognized => ("geçersiz seçenek", "invalid flag"),
+        GroupNameDuplicate { .. } => ("grup adı birden çok kez kullanılmış", "duplicate group name"),
+        GroupNameEmpty | GroupNameInvalid | GroupNameUnexpectedEof => {
+            ("geçersiz grup adı", "invalid group name")
         }
-        RepetitionMissing => "yineleme işaretinden önce ifade yok",
+        GroupUnclosed => ("parantez kapatılmamış", "unclosed parenthesis"),
+        GroupUnopened => ("açılmamış parantez kapatılıyor", "unmatched closing parenthesis"),
+        NestLimitExceeded(_) | CaptureLimitExceeded => ("ifade çok karmaşık", "pattern is too complex"),
+        RepetitionCountInvalid | RepetitionCountDecimalEmpty | RepetitionCountUnclosed => {
+            ("geçersiz yineleme sayısı", "invalid repetition count")
+        }
+        RepetitionMissing => ("yineleme işaretinden önce ifade yok", "nothing to repeat"),
         SpecialWordBoundaryUnclosed
         | SpecialWordBoundaryUnrecognized
-        | SpecialWordOrRepetitionUnexpectedEof => "geçersiz sözcük sınırı",
-        UnicodeClassInvalid => "geçersiz Unicode sınıfı",
-        UnsupportedBackreference => "geri başvuru desteklenmiyor",
-        UnsupportedLookAround => "ileri/geri bakış desteklenmiyor",
-        _ => "ifade çözümlenemedi",
+        | SpecialWordOrRepetitionUnexpectedEof => ("geçersiz sözcük sınırı", "invalid word boundary"),
+        UnicodeClassInvalid => ("geçersiz Unicode sınıfı", "invalid Unicode class"),
+        UnsupportedBackreference => ("geri başvuru desteklenmiyor", "backreferences are not supported"),
+        UnsupportedLookAround => (
+            "ileri/geri bakış desteklenmiyor",
+            "lookahead and lookbehind are not supported",
+        ),
+        _ => UNPARSED,
     }
 }
 
-fn hir_message(k: &hir::ErrorKind) -> &'static str {
+fn hir_message(k: &hir::ErrorKind) -> Text {
     use hir::ErrorKind::*;
     match k {
         UnicodePropertyNotFound | UnicodePropertyValueNotFound | UnicodePerlClassNotFound => {
-            "bilinmeyen Unicode özelliği"
+            ("bilinmeyen Unicode özelliği", "unknown Unicode property")
         }
-        _ => "ifade desteklenmiyor",
+        _ => ("ifade desteklenmiyor", "pattern is not supported"),
     }
 }

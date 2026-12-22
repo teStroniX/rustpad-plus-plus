@@ -20,6 +20,7 @@ mod collate;
 mod json;
 mod lines;
 mod map;
+mod merge;
 mod text;
 
 #[cfg(test)]
@@ -57,6 +58,10 @@ pub enum Op {
     JsonMinify,
     /// CR-only belgeler bellekte LF tutulduğu için `Cr`, `Lf` ile aynı düzenlemeyi üretir.
     ConvertEol(Eol),
+    /// Seçili satırları bir düzey girintiler; birden çok satırda boş olanlar atlanır.
+    Indent,
+    /// Satır başından en çok bir düzey girinti siler.
+    Outdent,
 }
 
 #[derive(Clone, Debug)]
@@ -65,6 +70,8 @@ pub struct OpContext<'a> {
     pub eol: Eol,
     /// Dilin satır yorumu, ör. `//`.
     pub line_comment: Option<&'a str>,
+    /// `Indent` sekme yerine `tab_width` boşluk ekler.
+    pub insert_spaces: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -73,12 +80,58 @@ pub struct Change {
     pub selections: Vec<Selection>,
 }
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OpError {
-    #[error("geçersiz JSON: {0}")]
-    Json(String),
-    #[error("bu dil için satır yorumu tanımlı değil")]
+    Json(JsonError),
     NoComment,
+}
+
+impl OpError {
+    /// Kullanıcıya gösterilecek metin, Türkçe veya İngilizce. `Display` Türkçedir.
+    pub fn message(&self, turkish: bool) -> String {
+        let prefix = if turkish { "geçersiz JSON" } else { "invalid JSON" };
+        match self {
+            Self::Json(e) => format!("{prefix}: {}", e.message(turkish)),
+            Self::NoComment if turkish => "bu dil için satır yorumu tanımlı değil".into(),
+            Self::NoComment => "no line comment is defined for this language".into(),
+        }
+    }
+}
+
+impl std::fmt::Display for OpError {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(&self.message(true))
+    }
+}
+
+impl std::error::Error for OpError {}
+
+/// JSON hatasının belgedeki yeri ve nedeni.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JsonError {
+    /// 1 tabanlı.
+    pub line: usize,
+    /// 1 tabanlı, karakter sayısı.
+    pub column: usize,
+    cause: json::Cause,
+}
+
+impl JsonError {
+    /// Yer ve neden; "geçersiz JSON" öneki içermez.
+    pub fn message(&self, turkish: bool) -> String {
+        let (line, column, (tr, en)) = (self.line, self.column, self.cause);
+        if turkish {
+            format!("satır {line}, sütun {column}: {tr}")
+        } else {
+            format!("line {line}, column {column}: {en}")
+        }
+    }
+}
+
+impl std::fmt::Display for JsonError {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(&self.message(true))
+    }
 }
 
 /// Seçim boşsa sıralama gibi blok işlemleri tüm belgeye, satır işlemleri imleç satırına uygulanır.
@@ -99,18 +152,19 @@ pub fn apply(op: Op, s: &Snapshot, selections: &[Selection], ctx: &OpContext) ->
             head: x.head.min(s.len()),
         })
         .collect();
+    let merged = |(edits, sels): lines::Outcome| (map::coalesce(s, edits), sels);
     let (edits, sels) = match op {
-        Op::DuplicateLines => lines::duplicate(s, &sels, ctx),
-        Op::DeleteLines => lines::delete(s, &sels),
-        Op::MoveLinesUp => lines::move_up(s, &sels),
-        Op::MoveLinesDown => lines::move_down(s, &sels),
-        Op::JoinLines => lines::join(s, &sels),
-        Op::SortAscending => lines::reorder(s, &sels, lines::Order::Ascending),
-        Op::SortDescending => lines::reorder(s, &sels, lines::Order::Descending),
-        Op::SortNatural => lines::reorder(s, &sels, lines::Order::Natural),
-        Op::ReverseLines => lines::reorder(s, &sels, lines::Order::Reverse),
-        Op::RemoveDuplicateLines => lines::remove_duplicates(s, &sels),
-        Op::RemoveEmptyLines => lines::remove_empty(s, &sels),
+        Op::DuplicateLines => merged(lines::duplicate(s, &sels, ctx)),
+        Op::DeleteLines => merged(lines::delete(s, &sels)),
+        Op::MoveLinesUp => merged(lines::move_up(s, &sels)),
+        Op::MoveLinesDown => merged(lines::move_down(s, &sels)),
+        Op::JoinLines => merged(lines::join(s, &sels)),
+        Op::SortAscending => merged(lines::reorder(s, &sels, lines::Order::Ascending)),
+        Op::SortDescending => merged(lines::reorder(s, &sels, lines::Order::Descending)),
+        Op::SortNatural => merged(lines::reorder(s, &sels, lines::Order::Natural)),
+        Op::ReverseLines => merged(lines::reorder(s, &sels, lines::Order::Reverse)),
+        Op::RemoveDuplicateLines => merged(lines::remove_duplicates(s, &sels)),
+        Op::RemoveEmptyLines => merged(lines::remove_empty(s, &sels)),
         Op::TrimTrailing => text::trim(s, &sels, false),
         Op::TrimLeading => text::trim(s, &sels, true),
         Op::TabsToSpaces => text::tabs_to_spaces(s, &sels, ctx.tab_width.max(1)),
@@ -126,12 +180,14 @@ pub fn apply(op: Op, s: &Snapshot, selections: &[Selection], ctx: &OpContext) ->
         Op::JsonFormat => json::convert(s, &sels, Some(ctx)).map_err(OpError::Json)?,
         Op::JsonMinify => json::convert(s, &sels, None).map_err(OpError::Json)?,
         Op::ConvertEol(eol) => text::convert_eol(s, &sels, eol),
+        Op::Indent => text::indent(s, &sels, ctx.tab_width.max(1), ctx.insert_spaces),
+        Op::Outdent => text::outdent(s, &sels, ctx.tab_width.max(1)),
     };
     if edits.is_empty() {
         return Ok(unchanged());
     }
     Ok(Change {
-        edits: map::coalesce(s, edits, map::MAX_EDITS),
+        edits,
         selections: map::dedup(sels),
     })
 }

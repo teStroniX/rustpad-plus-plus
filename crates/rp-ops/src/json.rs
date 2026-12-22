@@ -1,9 +1,9 @@
 //! JSON biçimlendirme. Değerler ayrıştırılıp yeniden yazılmaz, yalnızca aradaki boşluk değişir:
 //! anahtar sırası, yinelenen anahtarlar, sayı yazımı ve kaçış dizileri aynen kalır.
-use crate::OpContext;
 use crate::case::selected;
 use crate::lines::{Outcome, eol_bytes};
 use crate::map::Mapper;
+use crate::{JsonError, OpContext};
 use rp_text::{Edit, Selection, Snapshot};
 
 /// `pretty` yoksa sıkıştırır. Baştaki ve sondaki boşluklara dokunulmaz.
@@ -11,7 +11,7 @@ pub(crate) fn convert(
     s: &Snapshot,
     sels: &[Selection],
     pretty: Option<&OpContext>,
-) -> Result<Outcome, String> {
+) -> Result<Outcome, JsonError> {
     let mut scopes = selected(sels);
     if scopes.is_empty() {
         scopes.push(0..s.len());
@@ -25,12 +25,16 @@ pub(crate) fn convert(
         let data = s.read(scope.clone());
         let from = data.iter().position(|&b| !is_ws(b)).unwrap_or(data.len());
         let to = data.iter().rposition(|&b| !is_ws(b)).map_or(from, |i| i + 1);
-        let new = reformat(&data[from..to], style.as_ref()).map_err(|(at, msg)| {
+        let new = reformat(&data[from..to], style.as_ref()).map_err(|(at, cause)| {
             let pos = scope.start + from + at;
             let line = s.line_of(pos);
             let before = s.read(s.line_start(line).unwrap_or(0)..pos);
             let column = String::from_utf8_lossy(&before).chars().count() + 1;
-            format!("satır {}, sütun {column}: {msg}", line + 1)
+            JsonError {
+                line: line + 1,
+                column,
+                cause,
+            }
         })?;
         if new != data[from..to] {
             edits.push(Edit {
@@ -62,7 +66,10 @@ enum Expect {
     CommaOrEnd,
 }
 
-type Error = (usize, &'static str);
+/// Hata nedeni: Türkçe, İngilizce.
+pub(crate) type Cause = (&'static str, &'static str);
+
+type Error = (usize, Cause);
 
 /// Özyinelemesizdir; iç içe derinlik sınırı yoktur. Hata, girdideki konumla döner.
 pub(crate) fn reformat(b: &[u8], style: Option<&Style>) -> Result<Vec<u8>, Error> {
@@ -86,16 +93,28 @@ pub(crate) fn reformat(b: &[u8], style: Option<&Style>) -> Result<Vec<u8>, Error
             return if done {
                 Ok(out)
             } else {
-                Err((i, "içerik beklenmedik yerde bitiyor"))
+                Err((i, ("içerik beklenmedik yerde bitiyor", "unexpected end of input")))
             };
         };
         if done {
-            return Err((i, "JSON değerinden sonra fazladan içerik var"));
+            return Err((
+                i,
+                (
+                    "JSON değerinden sonra fazladan içerik var",
+                    "extra content after the JSON value",
+                ),
+            ));
         }
         let object = stack.last() == Some(&true);
         if matches!(c, b'}' | b']') && matches!(expect, Expect::FirstOrEnd | Expect::CommaOrEnd) {
             if object != (c == b'}') {
-                return Err((i, "kapanan ayraç açılanla eşleşmiyor"));
+                return Err((
+                    i,
+                    (
+                        "kapanan ayraç açılanla eşleşmiyor",
+                        "closing bracket does not match the opening one",
+                    ),
+                ));
             }
             stack.pop();
             if expect == Expect::CommaOrEnd {
@@ -113,7 +132,7 @@ pub(crate) fn reformat(b: &[u8], style: Option<&Style>) -> Result<Vec<u8>, Error
         match expect {
             Expect::Colon => {
                 if c != b':' {
-                    return Err((i, "\":\" bekleniyordu"));
+                    return Err((i, ("\":\" bekleniyordu", "expected \":\"")));
                 }
                 out.push(b':');
                 if style.is_some() {
@@ -125,9 +144,9 @@ pub(crate) fn reformat(b: &[u8], style: Option<&Style>) -> Result<Vec<u8>, Error
             Expect::CommaOrEnd => {
                 if c != b',' {
                     let msg = if object {
-                        "\",\" veya \"}\" bekleniyordu"
+                        ("\",\" veya \"}\" bekleniyordu", "expected \",\" or \"}\"")
                     } else {
-                        "\",\" veya \"]\" bekleniyordu"
+                        ("\",\" veya \"]\" bekleniyordu", "expected \",\" or \"]\"")
                     };
                     return Err((i, msg));
                 }
@@ -138,7 +157,7 @@ pub(crate) fn reformat(b: &[u8], style: Option<&Style>) -> Result<Vec<u8>, Error
             }
             Expect::Key => {
                 if c != b'"' {
-                    return Err((i, "tırnak içinde anahtar bekleniyordu"));
+                    return Err((i, ("tırnak içinde anahtar bekleniyordu", "expected a quoted key")));
                 }
                 let end = string_end(b, i)?;
                 out.extend_from_slice(&b[i..end]);
@@ -172,7 +191,7 @@ fn scalar_end(b: &[u8], i: usize) -> Result<usize, Error> {
         .iter()
         .find(|w| b[i..].starts_with(w))
         .map(|w| i + w.len())
-        .ok_or((i, "değer bekleniyordu"))
+        .ok_or((i, ("değer bekleniyordu", "expected a value")))
 }
 
 fn string_end(b: &[u8], start: usize) -> Result<usize, Error> {
@@ -180,7 +199,15 @@ fn string_end(b: &[u8], start: usize) -> Result<usize, Error> {
     while let Some(&c) = b.get(i) {
         match c {
             b'"' => return Ok(i + 1),
-            0..=0x1F => return Err((i, "metin içinde kaçışsız denetim karakteri")),
+            0..=0x1F => {
+                return Err((
+                    i,
+                    (
+                        "metin içinde kaçışsız denetim karakteri",
+                        "unescaped control character in string",
+                    ),
+                ));
+            }
             b'\\' => {
                 i += match b.get(i + 1) {
                     Some(b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't') => 2,
@@ -190,18 +217,18 @@ fn string_end(b: &[u8], start: usize) -> Result<usize, Error> {
                     {
                         6
                     }
-                    _ => return Err((i, "geçersiz kaçış dizisi")),
+                    _ => return Err((i, ("geçersiz kaçış dizisi", "invalid escape sequence"))),
                 }
             }
             _ => i += 1,
         }
     }
-    Err((start, "metin kapatılmamış"))
+    Err((start, ("metin kapatılmamış", "unterminated string")))
 }
 
 fn number_end(b: &[u8], start: usize) -> Result<usize, Error> {
     let digits = |i: usize| b[i..].iter().take_while(|c| c.is_ascii_digit()).count();
-    let bad = (start, "geçersiz sayı");
+    let bad = (start, ("geçersiz sayı", "invalid number"));
     let mut i = start + usize::from(b[start] == b'-');
     let n = digits(i);
     if n == 0 || (n > 1 && b[i] == b'0') {

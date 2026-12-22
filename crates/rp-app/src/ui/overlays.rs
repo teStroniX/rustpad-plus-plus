@@ -171,6 +171,12 @@ impl App {
                 T::SaveUtf8,
                 None,
             ),
+            Prompt::Lossy { path, .. } => (
+                t(T::AskLossy).to_owned(),
+                fill(t(T::AskLossyBody), &[&path.to_string_lossy()]),
+                T::Overwrite,
+                Some(T::SaveAs),
+            ),
             Prompt::Reload { doc, .. } => (
                 fill(t(T::AskReload), &[&name(doc)]),
                 t(T::AskReloadBody).to_owned(),

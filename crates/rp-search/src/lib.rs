@@ -12,11 +12,14 @@
 //! **Harf duyarsızlık.** Unicode basit eşleme kullanılır. Ek olarak `i`, `ı`, `I`, `İ` birbirine
 //! eşittir: "istanbul" hem "ISTANBUL" hem "İSTANBUL" bulur, karşılığında "sınır" ile "sinir"
 //! ayrılmaz. Ayırmak için harf duyarlı arama gerekir.
+mod error;
 mod folder;
+mod merge;
 mod pattern;
 mod replace;
 mod scan;
 
+pub use error::{PatternError, SearchError};
 pub use folder::search_folder;
 
 use pattern::Compiled;
@@ -33,12 +36,6 @@ pub struct Query {
     pub regex: bool,
     pub case_sensitive: bool,
     pub whole_word: bool,
-}
-
-#[derive(Debug, thiserror::Error)]
-pub enum SearchError {
-    #[error("geçersiz ifade: {0}")]
-    BadPattern(String),
 }
 
 #[derive(Clone, Default)]
@@ -99,6 +96,9 @@ impl Matcher {
     }
     /// Aralıktaki tüm değiştirmeler; iptal edilirse `None`. Regex modunda `$1`, `${ad}`, `$$`,
     /// `\1`, `\n`, `\r`, `\t`, `\\` desteklenir; tanımsız grup olduğu gibi yazılır.
+    ///
+    /// Çok sayıda eşleşmede yakın değiştirmeler tek düzenlemede toplanır; `edits.len()` eşleşme
+    /// sayısı değildir. Sayı ve imleç konumu gerekiyorsa [`Self::replace_all_mapped`] kullanılır.
     pub fn replace_all(
         &self,
         s: &Snapshot,
@@ -106,12 +106,33 @@ impl Matcher {
         replacement: &str,
         c: &Cancel,
     ) -> Option<Vec<Edit>> {
-        replace::replace_all(&self.scan(s, c), range, replacement)
+        Some(self.replace_all_mapped(s, range, replacement, &[], c)?.edits)
+    }
+    /// `replace_all` gibi; ayrıca eşleşme sayısını ve `positions` konumlarının (ör. imleçler)
+    /// değiştirme sonrasındaki yerlerini verir.
+    pub fn replace_all_mapped(
+        &self,
+        s: &Snapshot,
+        range: Range<usize>,
+        replacement: &str,
+        positions: &[usize],
+        c: &Cancel,
+    ) -> Option<Replacements> {
+        replace::replace_all(&self.scan(s, c), range, replacement, positions, merge::MAX_EDITS)
     }
     /// Tek eşleşmenin değiştirme metni.
     pub fn expand(&self, s: &Snapshot, m: Range<usize>, replacement: &str) -> Vec<u8> {
         replace::expand(&self.c, s, m, replacement)
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Replacements {
+    pub edits: Vec<Edit>,
+    /// Değiştirilen eşleşme sayısı; birleştirme yüzünden `edits.len()`den büyük olabilir.
+    pub count: usize,
+    /// İstenen konumların yeni yerleri, verildikleri sırayla.
+    pub positions: Vec<usize>,
 }
 
 #[derive(Clone, Debug)]

@@ -38,7 +38,7 @@ impl App {
             }
         });
         if let Some(e) = self.tree.error() {
-            ui.colored_label(p.error, e);
+            ui.colored_label(p.error, e.text(self.lang));
             return;
         }
         if self.tree.is_loading() {
