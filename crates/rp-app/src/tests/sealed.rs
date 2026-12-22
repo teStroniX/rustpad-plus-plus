@@ -404,8 +404,17 @@ fn open_tabs_in_the_sidebar() {
     let c = at(&e, "c.txt");
     click(&mut e, c, PointerButton::Middle);
     assert_eq!(order(&e), ["b.txt", "a.txt"]);
-    // Aynı komut paneli kapatır.
+    // Sekmeler tek yerde görünür: panel kapanınca ya da değişince çubuk geri gelir.
+    let bar = |e: &Env| e.h.query_all_by_role(egui::accesskit::Role::Tab).count();
+    assert_eq!(bar(&e), 0);
+    e.app().queue.push(Cmd::QuickAccess);
+    e.h.run_steps(3);
+    assert_eq!(bar(&e), 2);
+    e.app().queue.push(Cmd::OpenTabs);
+    e.h.run_steps(3);
+    assert_eq!(bar(&e), 0);
     e.app().queue.push(Cmd::OpenTabs);
     e.h.run_steps(3);
     assert!(!e.app().settings.sidebar);
+    assert_eq!(bar(&e), 2);
 }

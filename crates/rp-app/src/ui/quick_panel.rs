@@ -366,6 +366,9 @@ impl App {
             if view == SidebarView::Quick {
                 self.quick_add_button(ui);
             }
+            if view == SidebarView::Tabs && icon_button(ui, Icon::Plus, self.t(T::New)).clicked() {
+                self.queue.push(Cmd::New);
+            }
         });
     }
 }

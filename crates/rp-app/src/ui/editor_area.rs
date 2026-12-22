@@ -66,7 +66,15 @@ impl App {
         ui.scope_builder(UiBuilder::new().max_rect(rect).id_salt(("pane", pane)), |ui| {
             ui.set_clip_rect(rect.intersect(ui.clip_rect()));
             ui.spacing_mut().item_spacing.y = 0.0;
-            self.tab_bar(ui, pane);
+            if !self.tabs_in_sidebar() {
+                self.tab_bar(ui, pane);
+            } else if self.ws.panes.len() > 1 {
+                // Etkin bölmeyi sekme çubuğu yerine ince bir çizgi gösterir.
+                let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 2.0), Sense::hover());
+                if self.ws.focused == pane {
+                    ui.painter().rect_filled(line, 0.0, theme::of(ui).accent);
+                }
+            }
             // Sekme çubuğundaki işlem bölmeyi kaldırmış olabilir.
             let active = self.ws.panes.get(pane).and_then(|p| p.tabs.get(p.active));
             let Some(id) = active.map(|t| t.doc) else {

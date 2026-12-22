@@ -3,12 +3,18 @@ use super::tabbar::{TabAction, TabInfo};
 use super::widgets::{Icon, icon_at, paint, row, text_in};
 use crate::app::App;
 use crate::i18n::T;
+use crate::settings::SidebarView;
 use crate::theme;
 use egui::{Id, Rect, ScrollArea, Sense, Ui, pos2, vec2};
 
 const ROW: f32 = 22.0;
 
 impl App {
+    /// Sekmeler ya kenar panelinde ya da editörün üstünde görünür.
+    pub(super) fn tabs_in_sidebar(&self) -> bool {
+        self.settings.sidebar && self.settings.sidebar_view == SidebarView::Tabs
+    }
+
     pub(super) fn open_panel(&mut self, ui: &mut Ui) {
         let panes: Vec<_> = (0..self.ws.panes.len()).map(|n| self.tab_infos(n)).collect();
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -28,6 +34,7 @@ impl App {
             }
             done
         });
+        self.scroll_to_tab = false;
         if let Some((pane, action)) = done.inner {
             self.tab_action(pane, action);
         }
