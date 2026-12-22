@@ -10,7 +10,6 @@ memmap2.workspace = true
 encoding_rs.workspace = true
 chardetng.workspace = true
 memchr.workspace = true
-rayon.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 
@@ -18,7 +17,7 @@ thiserror.workspace = true
 proptest.workspace = true
 
 [target."cfg(windows)".dependencies]
-windows-sys.workspace = true
+windows-sys = { workspace = true, features = ["Win32_Globalization", "Win32_Security"] }
 
 [lib]
 doctest = false
