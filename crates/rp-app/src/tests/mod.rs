@@ -1,0 +1,120 @@
+//! Kabuğun uçtan uca testleri: gerçek `App`, penceresiz egui.
+mod files;
+mod shell;
+
+use crate::app::{App, Config};
+use crate::cli::OpenTarget;
+use crate::files::{DialogRequest, Dialogs};
+use crate::jobs::{DialogResult, Jobs, Msg};
+use egui_kittest::Harness;
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// Sıradaki yanıtı veren sahte sistem penceresi.
+#[derive(Clone, Default)]
+pub struct FakeDialogs(Arc<Mutex<VecDeque<Option<PathBuf>>>>);
+
+impl FakeDialogs {
+    pub fn push(&self, p: Option<PathBuf>) {
+        self.0.lock().unwrap().push_back(p);
+    }
+}
+
+impl Dialogs for FakeDialogs {
+    fn show(&mut self, req: DialogRequest, jobs: &Jobs, _: &eframe::Frame) {
+        let p = self.0.lock().unwrap().pop_front().expect("beklenmeyen pencere");
+        jobs.send(Msg::Dialog(match req {
+            DialogRequest::Open { .. } => DialogResult::Open(p.into_iter().collect()),
+            DialogRequest::Folder { .. } => DialogResult::Folder(p),
+            DialogRequest::SearchFolder { .. } => DialogResult::SearchFolder(p),
+            DialogRequest::SaveAs { doc, .. } => DialogResult::SaveAs(doc, p),
+        }));
+    }
+}
+
+pub struct Env {
+    pub h: Harness<'static, App>,
+    pub dialogs: FakeDialogs,
+}
+
+pub fn start(data: &Path, files: &[&Path]) -> Env {
+    // Testler yalnızca verilen klasöre yazar; dil makineye bağlı olmasın.
+    let settings = data.join("settings.toml");
+    if !settings.exists() {
+        std::fs::create_dir_all(data).unwrap();
+        std::fs::write(settings, "language = \"english\"\n").unwrap();
+    }
+    let dialogs = FakeDialogs::default();
+    let cfg = Config {
+        data_dir: data.to_path_buf(),
+        targets: files
+            .iter()
+            .map(|p| OpenTarget {
+                path: p.to_path_buf(),
+                line: None,
+                column: None,
+            })
+            .collect(),
+        dialogs: Box::new(dialogs.clone()),
+        watch_interval: Duration::from_millis(30),
+    };
+    let h = Harness::builder()
+        .with_size([1100.0, 700.0])
+        .with_max_steps(60)
+        .build_eframe(move |cc| App::new(&cc.egui_ctx, cfg));
+    let mut e = Env { h, dialogs };
+    e.until("belgeler yüklensin", |a| a.ws.docs.values().all(|d| !d.loading));
+    e
+}
+
+impl Env {
+    pub fn app(&mut self) -> &mut App {
+        self.h.state_mut()
+    }
+    /// Arka plan işleri bitene dek kare işler.
+    pub fn until(&mut self, what: &str, mut ok: impl FnMut(&App) -> bool) {
+        let end = Instant::now() + Duration::from_secs(10);
+        loop {
+            self.h.step();
+            if ok(self.h.state()) {
+                break;
+            }
+            assert!(Instant::now() < end, "zaman aşımı: {what}");
+            std::thread::sleep(Duration::from_millis(3));
+        }
+        self.h.step();
+    }
+    pub fn keys(&mut self, m: egui::Modifiers, k: egui::Key) {
+        self.h.key_press_modifiers(m, k);
+        self.h.run_steps(3);
+    }
+    pub fn type_text(&mut self, t: &str) {
+        self.h.event(egui::Event::Text(t.into()));
+        self.h.run_steps(2);
+    }
+    pub fn text(&self) -> String {
+        let s = self.h.state().ws.active_doc().unwrap().buffer.snapshot();
+        String::from_utf8(s.read(0..s.len())).unwrap()
+    }
+    pub fn dirty(&self) -> bool {
+        self.h.state().ws.active_doc().unwrap().is_dirty()
+    }
+    pub fn click(&mut self, label: &str) {
+        use egui_kittest::kittest::Queryable;
+        self.h.get_by_label(label).click();
+        self.h.run_steps(4);
+    }
+    /// Yedeği hemen yazdırır ve bitmesini bekler.
+    pub fn backup(&mut self) {
+        self.app().backup.touch_now();
+        self.until("yedek", |a| a.backup.is_idle());
+    }
+    /// Pencerenin kapatma düğmesine basar.
+    pub fn request_close(&mut self) {
+        let vp = self.h.input_mut().viewports.get_mut(&egui::ViewportId::ROOT);
+        vp.unwrap().events.push(egui::ViewportEvent::Close);
+        self.h.run_steps(3);
+    }
+}

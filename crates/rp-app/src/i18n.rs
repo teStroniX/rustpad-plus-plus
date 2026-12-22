@@ -1,0 +1,310 @@
+//! Türkçe ve İngilizce arayüz metinleri.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lang {
+    Tr,
+    En,
+}
+
+macro_rules! strings {
+    ($($key:ident: $tr:literal, $en:literal;)*) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum T { $($key),* }
+
+        #[cfg(test)]
+        const ALL: &[T] = &[$(T::$key),*];
+
+        impl Lang {
+            pub fn t(self, key: T) -> &'static str {
+                match (key, self) {
+                    $((T::$key, Lang::Tr) => $tr, (T::$key, Lang::En) => $en,)*
+                }
+            }
+        }
+    };
+}
+
+strings! {
+    // Menüler
+    MenuFile: "Dosya", "File";
+    MenuEdit: "Düzen", "Edit";
+    MenuSearch: "Arama", "Search";
+    MenuView: "Görünüm", "View";
+    MenuFormat: "Biçim", "Format";
+    MenuTools: "Araçlar", "Tools";
+    SubLines: "Satır işlemleri", "Line operations";
+    SubCase: "Büyük/küçük harf", "Convert case";
+    SubBlank: "Boşluk işlemleri", "Blank operations";
+    SubCarets: "Çoklu imleç", "Multiple carets";
+    SubEol: "Satır sonu", "Line ending";
+    // Dosya
+    New: "Yeni", "New";
+    Open: "Aç…", "Open…";
+    OpenFolder: "Klasör aç…", "Open folder…";
+    RecentFiles: "Son dosyalar…", "Recent files…";
+    ReopenClosed: "Kapatılan dosyayı yeniden aç", "Reopen closed file";
+    Save: "Kaydet", "Save";
+    SaveAs: "Farklı kaydet…", "Save as…";
+    SaveAll: "Tümünü kaydet", "Save all";
+    Revert: "Diskten yeniden yükle", "Reload from disk";
+    CopyPath: "Dosya yolunu kopyala", "Copy file path";
+    Reveal: "Gezgin'de göster", "Reveal in Explorer";
+    CloseTab: "Sekmeyi kapat", "Close tab";
+    CloseOthers: "Diğerlerini kapat", "Close others";
+    CloseAll: "Tümünü kapat", "Close all";
+    Exit: "Çıkış", "Exit";
+    // Düzen
+    Undo: "Geri al", "Undo";
+    Redo: "Yinele", "Redo";
+    Cut: "Kes", "Cut";
+    Copy: "Kopyala", "Copy";
+    Paste: "Yapıştır", "Paste";
+    SelectAll: "Tümünü seç", "Select all";
+    DuplicateLines: "Satırı çoğalt", "Duplicate line";
+    DeleteLines: "Satırı sil", "Delete line";
+    MoveLinesUp: "Satırı yukarı taşı", "Move line up";
+    MoveLinesDown: "Satırı aşağı taşı", "Move line down";
+    JoinLines: "Satırları birleştir", "Join lines";
+    SortAscending: "Satırları artan sırala", "Sort lines ascending";
+    SortDescending: "Satırları azalan sırala", "Sort lines descending";
+    SortNatural: "Satırları sayısal sırala (a2 < a10)", "Sort lines naturally (a2 < a10)";
+    ReverseLines: "Satır sırasını ters çevir", "Reverse line order";
+    RemoveDuplicateLines: "Yinelenen satırları sil", "Remove duplicate lines";
+    RemoveEmptyLines: "Boş satırları sil", "Remove empty lines";
+    Upper: "BÜYÜK HARF", "UPPERCASE";
+    Lower: "küçük harf", "lowercase";
+    TitleCase: "Sözcük Başı Büyük", "Title Case";
+    InvertCase: "Büyük/küçük harfi ters çevir", "Invert case";
+    TrimTrailing: "Satır sonu boşluklarını sil", "Trim trailing spaces";
+    TrimLeading: "Satır başı boşluklarını sil", "Trim leading spaces";
+    TabsToSpaces: "Sekmeleri boşluğa çevir", "Convert tabs to spaces";
+    SpacesToTabs: "Boşlukları sekmeye çevir", "Convert spaces to tabs";
+    ToggleComment: "Yorumu aç/kapat", "Toggle comment";
+    Indent: "Girintiyi artır", "Indent";
+    Outdent: "Girintiyi azalt", "Outdent";
+    SelectNextOccurrence: "Sonraki aynı metni de seç", "Select next occurrence";
+    AddCaretAbove: "Üste imleç ekle", "Add caret above";
+    AddCaretBelow: "Alta imleç ekle", "Add caret below";
+    SingleCaret: "Tek imlece dön", "Back to single caret";
+    // Arama
+    Find: "Bul", "Find";
+    Replace: "Değiştir", "Replace";
+    FindNext: "Sonrakini bul", "Find next";
+    FindPrev: "Öncekini bul", "Find previous";
+    MarkAll: "Tümünü işaretle", "Mark all";
+    FindInFolder: "Klasörde ara", "Find in folder";
+    GoToLine: "Satıra git", "Go to line";
+    MatchingBracket: "Eş paranteze git", "Go to matching bracket";
+    ToggleBookmark: "Yer imi koy/kaldır", "Toggle bookmark";
+    NextBookmark: "Sonraki yer imi", "Next bookmark";
+    PrevBookmark: "Önceki yer imi", "Previous bookmark";
+    ClearBookmarks: "Yer imlerini temizle", "Clear bookmarks";
+    MatchCase: "Büyük/küçük harf duyarlı", "Match case";
+    WholeWord: "Tam sözcük", "Whole word";
+    Regex: "Düzenli ifade", "Regular expression";
+    InSelection: "Yalnızca seçimde ara", "Search in selection only";
+    InSelectionShort: "Seçim", "Selection";
+    WrapAround: "Sona gelince başa dön", "Wrap around";
+    WrapShort: "Başa dön", "Wrap";
+    MarkShort: "İşaretle", "Mark";
+    ReplaceWith: "Yeni metin", "Replace with";
+    ReplaceOne: "Değiştir ve ilerle", "Replace next";
+    ReplaceAll: "Tümünü değiştir", "Replace all";
+    NoMatches: "Eşleşme yok", "No matches";
+    MatchCount: "{0} eşleşme", "{0} matches";
+    Wrapped: "Başa dönüldü", "Wrapped";
+    BadPattern: "Geçersiz ifade: {0}", "Invalid pattern: {0}";
+    ReplacedCount: "{0} yer değiştirildi", "{0} replaced";
+    Folder: "Klasör", "Folder";
+    ChooseFolder: "Klasör seç", "Choose folder";
+    Search: "Ara", "Search";
+    Stop: "Durdur", "Stop";
+    FolderCount: "{1} dosyada {0} eşleşme", "{0} matches in {1} files";
+    FolderTruncated: "İlk {0} eşleşme gösteriliyor; aramayı daraltın", "Showing the first {0} matches; narrow the search";
+    // Görünüm
+    Palette: "Komut paleti", "Command palette";
+    Sidebar: "Klasör paneli", "Folder sidebar";
+    WordWrap: "Sözcük kaydırma", "Word wrap";
+    Whitespace: "Boşlukları göster", "Show whitespace";
+    LineNumbers: "Satır numaraları", "Line numbers";
+    Minimap: "Minimap", "Minimap";
+    ZoomIn: "Yakınlaştır", "Zoom in";
+    ZoomOut: "Uzaklaştır", "Zoom out";
+    ZoomReset: "Yakınlaştırmayı sıfırla", "Reset zoom";
+    Zoom: "%{0}", "{0}%";
+    Split: "Bölünmüş görünüm", "Split view";
+    MoveToOtherView: "Diğer bölmeye taşı", "Move to other view";
+    FocusOtherView: "Diğer bölmeye geç", "Focus other view";
+    NextTab: "Sonraki sekme", "Next tab";
+    PrevTab: "Önceki sekme", "Previous tab";
+    FullScreen: "Tam ekran", "Full screen";
+    OpenTabs: "Açık sekmeler", "Open tabs";
+    NoFolder: "Açık klasör yok", "No folder open";
+    Refresh: "Yenile", "Refresh";
+    // Biçim
+    PickLanguage: "Dil seç…", "Select language…";
+    ReopenEncoding: "Kodlamayla yeniden aç…", "Reopen with encoding…";
+    ConvertEncoding: "Kodlamaya dönüştür…", "Convert to encoding…";
+    PickEol: "Satır sonunu değiştir", "Change line ending";
+    EolCrLf: "Windows (CRLF)", "Windows (CR LF)";
+    EolLf: "Unix (LF)", "Unix (LF)";
+    EolCr: "Eski Mac (CR)", "Classic Mac (CR)";
+    JsonFormat: "JSON biçimlendir", "Format JSON";
+    JsonMinify: "JSON sıkıştır", "Minify JSON";
+    PlainText: "Düz metin", "Plain text";
+    Encoding: "Kodlama", "Encoding";
+    PickCommandHint: "Komut ara", "Search commands";
+    // Durum çubuğu
+    Untitled: "Yeni {0}", "New {0}";
+    Position: "St {0}, Stn {1}", "Ln {0}, Col {1}";
+    Carets: "{0} imleç", "{0} carets";
+    Selected: "{0} seçili", "{0} selected";
+    Length: "{0} bayt", "{0} bytes";
+    Lines: "{0} satır", "{0} lines";
+    Indexing: "İndeksleniyor %{0}", "Indexing {0}%";
+    Saving: "Kaydediliyor…", "Saving…";
+    Working: "İşleniyor…", "Working…";
+    InsertMode: "EKLE", "INS";
+    Overtype: "ÜZERİNE", "OVR";
+    Opening: "Açılıyor…", "Opening…";
+    // Ayarlar
+    Settings: "Ayarlar…", "Settings…";
+    About: "Hakkında", "About";
+    AboutText: "Büyük dosyalar için hafif metin editörü.", "A lightweight text editor for large files.";
+    Version: "Sürüm {0}", "Version {0}";
+    UiLanguage: "Arayüz dili", "Interface language";
+    ThemeLabel: "Tema", "Theme";
+    ThemeLight: "Açık", "Light";
+    ThemeDark: "Koyu", "Dark";
+    FollowSystem: "Sistemle aynı", "Follow system";
+    FontSize: "Yazı boyutu", "Font size";
+    TabWidth: "Sekme genişliği", "Tab width";
+    InsertSpaces: "Sekme yerine boşluk ekle", "Insert spaces instead of tabs";
+    RespectGitignore: "Klasör aramasında .gitignore kurallarına uy", "Respect .gitignore when searching folders";
+    RestoreSession: "Oturumu ve kaydedilmemiş dosyaları geri yükle", "Restore session and unsaved files";
+    // Sorular
+    Cancel: "Vazgeç", "Cancel";
+    Close: "Kapat", "Close";
+    Go: "Git", "Go";
+    DontSave: "Kaydetme", "Don't save";
+    AskSave: "{0} kaydedilsin mi?", "Save {0}?";
+    AskSaveBody: "Kaydetmezseniz değişiklikler kaybolur.", "Your changes will be lost if you don't save them.";
+    AskQuit: "Çıkmadan önce bu dosyalar kaydedilsin mi?", "Save these files before exiting?";
+    AskOverwrite: "Dosya diskte değişmiş", "The file changed on disk";
+    AskOverwriteBody: "{0} başka bir program tarafından değiştirilmiş. Kaydederseniz o değişiklikler silinir.", "{0} was changed by another program. Saving will discard those changes.";
+    Overwrite: "Üzerine yaz", "Overwrite";
+    AskUtf8: "Bu kodlamayla kaydedilemiyor", "Cannot save in this encoding";
+    AskUtf8Body: "Belgede {0} kodlamasında bulunmayan karakterler var. Dosyaya dokunulmadı.", "The document has characters that {0} cannot represent. The file was not touched.";
+    SaveUtf8: "UTF-8 olarak kaydet", "Save as UTF-8";
+    AskReload: "{0} yeniden yüklensin mi?", "Reload {0}?";
+    AskReloadBody: "Kaydedilmemiş değişiklikler kaybolur.", "Unsaved changes will be lost.";
+    ReloadDiscard: "Yeniden yükle, değişiklikleri at", "Reload and discard changes";
+    Reload: "Yeniden yükle", "Reload";
+    KeepMine: "Bendekini koru", "Keep mine";
+    AskQuitAnyway: "Kaydedilmemiş içerik yedeklenemedi", "Unsaved content could not be backed up";
+    QuitAnyway: "Yine de çık", "Exit anyway";
+    AlertChanged: "Bu dosya başka bir program tarafından değiştirildi.", "This file was changed by another program.";
+    AlertChangedDirty: "Bu dosya başka bir program tarafından değiştirildi; sizde de kaydedilmemiş değişiklikler var.", "This file was changed by another program, and you have unsaved changes.";
+    AlertDeleted: "Bu dosya diskten silindi. İçeriği yalnızca burada duruyor.", "This file was deleted from disk. Its content now exists only here.";
+    // Bildirimler
+    OpenFailed: "{0} açılamadı: {1}", "Could not open {0}: {1}";
+    SaveFailed: "{0} kaydedilemedi: {1}", "Could not save {0}: {1}";
+    FileMissing: "Dosya bulunamadı: {0}", "File not found: {0}";
+    AlreadyOpen: "{0} başka bir sekmede açık; üzerine kaydedilmedi.", "{0} is open in another tab; it was not overwritten.";
+    NotOnDisk: "Belge henüz diske kaydedilmedi.", "The document has not been saved to disk yet.";
+    StillIndexing: "Dosya hâlâ indeksleniyor; bitince düzenlenebilir.", "The file is still being indexed; it can be edited when that finishes.";
+    OperationFailed: "İşlem yapılamadı: {0}", "The operation failed: {0}";
+    DocumentChanged: "Belge bu sırada değişti; işlem uygulanmadı.", "The document changed meanwhile; nothing was applied.";
+    InvalidJson: "Geçersiz JSON: {0}", "Invalid JSON: {0}";
+    NoLineComment: "Bu dil için satır yorumu tanımlı değil.", "This language has no line comment.";
+    SettingsCorrupt: "Ayar dosyası bozuktu; {0} olarak saklandı ve varsayılanlar kullanıldı.", "The settings file was corrupt; it was kept as {0} and defaults are used.";
+    SettingsUnreadable: "Ayarlar okunamadı veya yazılamadı: {0}", "Settings could not be read or written: {0}";
+    SessionFailed: "Oturum klasörü kullanılamıyor; kaydedilmemiş içerik yedeklenmeyecek: {0}", "The session folder is unavailable; unsaved content will not be backed up: {0}";
+    BackupFailed: "Kaydedilmemiş içerik yedeklenemedi: {0}", "Unsaved content could not be backed up: {0}";
+}
+
+impl Lang {
+    pub fn other(self) -> Self {
+        match self {
+            Self::Tr => Self::En,
+            Self::En => Self::Tr,
+        }
+    }
+    /// Windows görüntü dili Türkçe ise Türkçe.
+    #[cfg(windows)]
+    pub fn system() -> Self {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            safe fn GetUserDefaultUILanguage() -> u16;
+        }
+        // Alt 10 bit birincil dildir; LANG_TURKISH = 0x1F.
+        if GetUserDefaultUILanguage() & 0x3FF == 0x1F {
+            Self::Tr
+        } else {
+            Self::En
+        }
+    }
+    #[cfg(not(windows))]
+    pub fn system() -> Self {
+        match std::env::var("LANG") {
+            Ok(l) if l.starts_with("tr") => Self::Tr,
+            _ => Self::En,
+        }
+    }
+}
+
+/// `{0}`, `{1}` yer tutucularını doldurur. Değerlerin içindeki `{0}` yeniden işlenmez.
+pub fn fill(template: &str, args: &[&str]) -> String {
+    let mut out = String::with_capacity(template.len() + 16);
+    let mut rest = template;
+    while let Some(i) = rest.find('{') {
+        out.push_str(&rest[..i]);
+        let digit = rest.as_bytes().get(i + 1).map(|b| b.wrapping_sub(b'0') as usize);
+        let arg = digit.and_then(|d| args.get(d));
+        if let (Some(a), Some(b'}')) = (arg, rest.as_bytes().get(i + 2)) {
+            out.push_str(a);
+            rest = &rest[i + 3..];
+        } else {
+            out.push('{');
+            rest = &rest[i + 1..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Binlik ayraçlı sayı; dar bölünmez boşluk her iki dilde de okunur.
+pub fn number(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::with_capacity(digits.len() * 2);
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push('\u{a0}');
+        }
+        out.push(c);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn placeholders_match_between_languages() {
+        for &k in ALL {
+            for n in 0..3 {
+                let p = format!("{{{n}}}");
+                assert_eq!(Lang::Tr.t(k).contains(&p), Lang::En.t(k).contains(&p), "{k:?}");
+            }
+            assert!(!Lang::Tr.t(k).is_empty() && !Lang::En.t(k).is_empty());
+        }
+    }
+
+    #[test]
+    fn fill_and_number() {
+        assert_eq!(fill("{1}-{0}-{2}-{", &["a{1}", "b"]), "b-a{1}-{2}-{");
+        assert_eq!(number(1234567), "1\u{a0}234\u{a0}567");
+        assert_eq!(number(123), "123");
+    }
+}

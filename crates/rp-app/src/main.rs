@@ -1,17 +1,68 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-struct App;
+mod actions;
+mod app;
+mod cli;
+mod commands;
+mod diff;
+mod documents;
+mod files;
+mod folder_search;
+mod fonts;
+mod fsutil;
+mod fuzzy;
+mod i18n;
+mod icon;
+mod jobs;
+mod lifecycle;
+mod pick;
+mod prompts;
+mod search;
+mod session;
+mod settings;
+mod sidebar;
+#[cfg(test)]
+mod tests;
+mod theme;
+mod toasts;
+mod ui;
 
-impl eframe::App for App {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        ui.label("Rustpad++");
-    }
-}
+use app::{App, Config};
+use std::time::Duration;
 
 fn main() -> eframe::Result {
+    let data_dir = settings::data_dir(|k| std::env::var_os(k));
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let targets = cli::parse(std::env::args_os().skip(1), &cwd);
+    // Pencere boyutu uygulamadan önce gerekir.
+    let state = settings::load::<settings::MachineState>(&data_dir.join("state.toml")).value;
+    let [w, h] = state
+        .window
+        .filter(|s| s.iter().all(|v| (300.0..=20_000.0).contains(v)))
+        .unwrap_or([1100.0, 720.0]);
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("Rustpad++")
+            .with_app_id("rustpad-plus-plus")
+            .with_inner_size([w, h])
+            .with_min_inner_size([480.0, 300.0])
+            .with_maximized(state.maximized)
+            .with_icon(icon::app_icon()),
+        ..Default::default()
+    };
     eframe::run_native(
         "Rustpad++",
-        eframe::NativeOptions::default(),
-        Box::new(|_| Ok(Box::new(App))),
+        options,
+        Box::new(move |cc| {
+            Ok(Box::new(App::new(
+                &cc.egui_ctx,
+                Config {
+                    data_dir,
+                    targets,
+                    dialogs: Box::new(files::NativeDialogs),
+                    watch_interval: Duration::from_secs(2),
+                },
+            )))
+        }),
     )
 }
