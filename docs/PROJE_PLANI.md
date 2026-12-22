@@ -99,3 +99,19 @@ Aşama 1'deki beş iş paralel yürür; her ajan yalnızca kendi crate'ine yazar
 | UTF-8 olmayan dev dosyalar | Arka planda geçici UTF-8 dosyaya çevrilir; diskte ek yer ister |
 | Eski OpenGL sürücüsü veya uzak masaüstü | wgpu'ya geçiş seçeneği |
 | "Rustpad++" adının Notepad++ markasını çağrıştırması | Herkese açık yayından önce değerlendirilmeli; kişisel kullanımı etkilemez |
+
+## 7. Ölçüm sonuçları (2026-12-22)
+
+Sürüm derlemesi, 1 GB UTF-8 dosya, dosya disk önbelleğinde, Windows 10, 16 iş parçacığı.
+
+| Ölçüt | Hedef | Ölçülen |
+|---|---|---|
+| Metnin ekrana gelmesi | < 500 ms | 218–232 ms |
+| Satır indeksi | < 3 sn | 113 ms |
+| Uygulamanın toplam özel belleği | ek < 100 MB | 61 MB (boşken 48 MB) |
+| Tek düzenleme | < 1 ms | ortanca 0,004 ms, en yüksek 0,97 ms |
+| Kaydırma, en kötü kare (ekran kartı hariç) | < 16 ms | 8,3 ms |
+| Boş açılış, pencere | < 500 ms | 35 ms; ilk çalıştırma 345 ms |
+| .exe boyutu | < 20 MB | 15,2 MB |
+
+Kendi üstüne kaydetme, diske işleme dahil, koşudan koşuya 0,9–5,9 sn arasında değişti.
