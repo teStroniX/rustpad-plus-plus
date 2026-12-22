@@ -1,4 +1,8 @@
 //! Değişmez özgün içerik ve seyrek satır indeksi.
+//!
+//! Eşlenen dosyayı başka bir program yerinde değiştirebilir; o zaman içerik indeksle
+//! uyuşmaz. Sorgular buna dayanıklıdır: panik olmaz, sonuçlar sınırlar içinde kalır ve
+//! `rank`/`select` birbiriyle tutarlı ve sıralı kalacak biçimde blok sayısına kırpılır.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -87,16 +91,22 @@ impl Source {
     /// `[0, offset)` içindeki satır sonu sayısı; `offset` bilinen önekte olmalı.
     pub fn rank(&self, offset: usize) -> usize {
         let b = offset / BLOCK;
-        self.cum(b) + count_newlines(&self.bytes()[b * BLOCK..offset])
+        let n = self.cum(b) + count_newlines(&self.bytes()[b * BLOCK..offset]);
+        if b < self.known() {
+            n.min(self.cum(b + 1))
+        } else {
+            n
+        }
     }
     pub fn count(&self, start: usize, end: usize) -> usize {
         if end - start <= BLOCK {
             count_newlines(&self.bytes()[start..end])
         } else {
-            self.rank(end) - self.rank(start)
+            self.rank(end).saturating_sub(self.rank(start))
         }
     }
-    /// `k`. (1 tabanlı) satır sonundan hemen sonraki ofset; `k` bilinen sayıyı aşmamalı.
+    /// `k`. (1 tabanlı) satır sonundan hemen sonraki ofset. Blokta o kadar satır sonu
+    /// kalmadıysa blok sonu.
     pub fn select(&self, k: usize) -> usize {
         let (mut lo, mut hi) = (0, self.known());
         // cum[lo] < k <= cum[hi]
@@ -109,8 +119,10 @@ impl Source {
             }
         }
         let start = lo * BLOCK;
-        let nth = memchr::memchr_iter(b'\n', &self.bytes()[start..]).nth(k - self.cum(lo) - 1);
-        start + nth.expect("satır indeksi içerikle uyumsuz") + 1
+        let end = (start + BLOCK).min(self.bytes().len());
+        memchr::memchr_iter(b'\n', &self.bytes()[start..end])
+            .nth(k.saturating_sub(self.cum(lo) + 1))
+            .map_or(end, |i| start + i + 1)
     }
 
     fn block_count(&self, block: usize) -> u64 {

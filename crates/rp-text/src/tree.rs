@@ -74,8 +74,19 @@ impl<'a> Ctx<'a> {
             let nth = memchr::memchr_iter(b'\n', self.slice(p, 0..p.len)).nth(k - 1);
             nth.expect("parça satır sayısı uyumsuz") + 1
         } else {
-            self.src.select(self.src.rank(p.off()) + k) - p.off()
+            // Dosya dışarıdan değiştiyse sonuç parçanın dışına düşebilir.
+            let at = self.src.select(self.src.rank(p.off()) + k);
+            at.saturating_sub(p.off()).min(p.len)
         }
+    }
+    /// Parçanın ilk `n` baytındaki satır sonu sayısı; `select` ile tutarlıdır.
+    fn rank(&self, p: &Piece, n: usize) -> usize {
+        if p.is_added() {
+            return count_newlines(self.slice(p, 0..n));
+        }
+        let from = self.src.rank(p.off());
+        let to = self.src.rank(p.off() + n);
+        to.saturating_sub(from).min(p.newlines)
     }
 }
 
@@ -298,7 +309,7 @@ pub(crate) fn newlines_before(cx: Ctx, tree: &Tree, mut offset: usize) -> usize 
             Kind::Leaf(pieces) => {
                 for p in pieces {
                     if offset < p.len {
-                        return total + cx.count(p, 0..offset);
+                        return total + cx.rank(p, offset);
                     }
                     offset -= p.len;
                     total += p.newlines;

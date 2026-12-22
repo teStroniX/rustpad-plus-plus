@@ -1,5 +1,5 @@
 //! 1 GB dosyada açma, indeksleme, bellek, düzenleme ve kaydetme ölçümü.
-//! Çalıştırma: `cargo run --release -p rp-text --example bench`
+//! Çalıştırma: `cargo run --release -p rp-text --example text_bench`
 
 #[cfg(windows)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {

@@ -168,7 +168,12 @@ impl Snapshot {
         let Some(next) = self.line_start(line + 1) else {
             return Some(start..known_end.max(start));
         };
-        let mut end = next - 1;
+        // Eşlenen dosya dışarıdan değiştiyse `next` bir `\n` sonrasını göstermeyebilir.
+        let next = next.max(start);
+        let mut end = next;
+        if end > start && self.byte_at(end - 1) == Some(b'\n') {
+            end -= 1;
+        }
         if end > start && self.byte_at(end - 1) == Some(b'\r') {
             end -= 1;
         }
