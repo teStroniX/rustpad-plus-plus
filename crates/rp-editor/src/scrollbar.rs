@@ -1,6 +1,6 @@
 //! Kaydırma çubukları ve üzerlerindeki eşleşme/yer imi işaretleri.
 use crate::metrics::Metrics;
-use crate::{DiffKind, DiffLayer, EditorTheme, EditorView, nav};
+use crate::{DiffLayer, EditorTheme, EditorView, nav};
 use egui::{Color32, Id, Rect, Sense, pos2, vec2};
 use rp_text::Snapshot;
 use std::ops::Range;
@@ -49,7 +49,7 @@ pub struct TickCache {
     key: Option<TickKey>,
     matches: Vec<f32>,
     bookmarks: Vec<f32>,
-    diff: Vec<(f32, DiffKind)>,
+    diff: Vec<(f32, u8)>,
 }
 
 #[cfg(test)]
@@ -86,21 +86,21 @@ fn ticks(s: &Snapshot, d: &DiffLayer, n: usize, at: impl Fn(usize) -> usize, h: 
     out
 }
 
-/// Fark blokları: (y, tür), piksel başına en fazla bir işaret.
-fn diff_ticks(d: &DiffLayer, lines: usize, h: f32) -> Vec<(f32, DiffKind)> {
+/// Fark işaretleri: (y, `DiffKind` bitleri), piksel başına en fazla bir işaret. Büyük belgede farklı
+/// türden komşu farklar aynı piksele düşer; hiçbiri diğerini gizlememelidir.
+fn diff_ticks(d: &DiffLayer, lines: usize, h: f32) -> Vec<(f32, u8)> {
     let rows = (h / 2.0).max(1.0) as usize;
     let total = d.rows(lines);
-    let mut out: Vec<(f32, DiffKind)> = vec![];
-    let mut next = 0;
+    // Büyük silmeden sonraki karede katman henüz eski satırları gösterebilir.
+    let y = |l: usize| (d.row_of(l) * rows / total).min(rows - 1);
+    let mut kinds = vec![0u8; rows];
     for (r, k) in &d.lines {
-        // Büyük silmeden sonraki karede katman henüz eski satırları gösterebilir.
-        let y = |l: usize| (d.row_of(l) * rows / total).min(rows - 1);
-        for i in y(r.start).max(next)..=y(r.end.max(r.start + 1) - 1) {
-            out.push((i as f32 * 2.0, *k));
-            next = i + 1;
+        for i in &mut kinds[y(r.start)..=y(r.end.max(r.start + 1) - 1)] {
+            *i |= 1 << *k as u8;
         }
     }
-    out
+    let marks = kinds.iter().enumerate().filter(|(_, k)| **k != 0);
+    marks.map(|(i, k)| (i as f32 * 2.0, *k)).collect()
 }
 
 fn print_of(n: usize, at: impl Fn(usize) -> usize, ptr: usize) -> (usize, usize, usize, usize) {
@@ -192,8 +192,14 @@ impl EditorView {
             p.rect_filled(Rect::from_min_size(min, vec2(x.end - x.start, 2.0)), 0.0, c);
         };
         let c = &self.caches.ticks;
-        for (y, k) in &c.diff {
-            tick(y, 0.0..SIZE, t.diff.ticks[*k as usize]);
+        for (y, kinds) in &c.diff {
+            // Aynı pikseldeki türler genişliği paylaşır.
+            let part = SIZE / kinds.count_ones() as f32;
+            let shown = (0..3).filter(|k| kinds & (1 << k) != 0);
+            for (i, k) in shown.enumerate() {
+                let x = i as f32 * part;
+                tick(y, x..x + part, t.diff.ticks[k]);
+            }
         }
         c.matches.iter().for_each(|y| tick(y, 5.0..SIZE, t.match_active));
         c.bookmarks.iter().for_each(|y| tick(y, 0.0..4.0, t.bookmark));
@@ -245,6 +251,17 @@ impl EditorView {
 mod tests {
     use super::*;
     use rp_text::Buffer;
+
+    #[test]
+    fn neighbouring_differences_share_a_pixel() {
+        use crate::DiffKind::*;
+        let mut d = DiffLayer::default();
+        d.mark(150_000..150_001, Changed);
+        d.mark(150_001..150_002, Removed);
+        d.mark(150_010..150_011, Added);
+        let t = diff_ticks(&d, 300_000, 400.0);
+        assert_eq!(t, [(200.0, 0b111)]);
+    }
 
     #[test]
     fn bar_is_proportional_and_invertible() {

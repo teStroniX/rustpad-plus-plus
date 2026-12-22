@@ -1027,6 +1027,27 @@ mod compare {
     }
 
     #[test]
+    fn minimap_shows_the_differences() {
+        let mut h = pair(200, 7);
+        let color = theme().diff.ticks[DiffKind::Added as usize].gamma_multiply(0.6);
+        let bands = |h: &Pair| {
+            let shapes = h.output().shapes.iter();
+            let rects = shapes.filter_map(|s| match &s.shape {
+                egui::Shape::Rect(r) if r.fill == color => Some(r.rect),
+                _ => None,
+            });
+            rects.collect::<Vec<_>>()
+        };
+        assert_eq!(bands(&h), []);
+        h.state_mut().1.o.minimap = true;
+        h.run_steps(3);
+        let b = bands(&h);
+        assert_eq!(b.len(), 1);
+        // 8 piksel kenar payı + 10 satır.
+        assert_eq!((b[0].height(), b[0].top().round()), (14.0, 28.0));
+    }
+
+    #[test]
     fn diff_marks_reach_the_scroll_bar() {
         let h = pair(200, 40);
         assert!(h.state().1.v.caches.ticks.diff_len() > 10);

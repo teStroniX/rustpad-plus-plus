@@ -174,12 +174,12 @@ pub fn editor_theme(dark: bool) -> EditorTheme {
         bookmark: p.accent,
         diff: if dark {
             DiffColors {
-                added: rgb(0x1f3a2b),
-                removed: rgb(0x47262b),
-                changed: rgb(0x24344f),
-                inner: rgb(0x3a5a8f),
+                added: rgb(0x1f4a31),
+                removed: rgb(0x6e2430),
+                changed: rgb(0x25395c),
+                inner: rgb(0x33538a),
                 gap: rgb(0x16181d),
-                ticks: [rgb(0x4fa872), rgb(0xd0606c), rgb(0x5b8fdc)],
+                ticks: [rgb(0x4fbf7a), rgb(0xf0525f), rgb(0x5b8fdc)],
             }
         } else {
             DiffColors {
@@ -188,7 +188,7 @@ pub fn editor_theme(dark: bool) -> EditorTheme {
                 changed: rgb(0xe1ebfb),
                 inner: rgb(0xb3cdf6),
                 gap: rgb(0xeceef2),
-                ticks: [rgb(0x3f9e63), rgb(0xd1505c), rgb(0x4a7fd0)],
+                ticks: [rgb(0x2f9e58), rgb(0xe03e4c), rgb(0x4a7fd0)],
             }
         },
         token: if dark { token_dark } else { token_light },

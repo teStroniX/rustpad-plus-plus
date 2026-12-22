@@ -90,6 +90,14 @@ impl DiffLayer {
         let i = self.lines.partition_point(|l| l.0.end <= line);
         self.lines.get(i).filter(|l| l.0.start <= line).map(|l| l.1)
     }
+    /// `lines` içindeki farklar.
+    pub(crate) fn marks_in(&self, lines: Range<usize>) -> impl Iterator<Item = (Range<usize>, DiffKind)> {
+        let i = self.lines.partition_point(|l| l.0.end <= lines.start);
+        self.lines[i..]
+            .iter()
+            .take_while(move |l| l.0.start < lines.end)
+            .map(move |(r, k)| (r.start.max(lines.start)..r.end.min(lines.end), *k))
+    }
     pub(crate) fn inner_of(&self, line: usize) -> impl Iterator<Item = &Range<usize>> {
         let i = self.inner.partition_point(|w| w.0 < line);
         self.inner[i..]

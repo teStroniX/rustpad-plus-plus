@@ -88,6 +88,13 @@ impl EditorView {
         }
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 0.0, t.background);
+        if let Some(d) = &self.diff {
+            for (r, k) in d.marks_in(key.first..key.first + key.lines) {
+                let y = |l: usize| rect.top() + (l - key.first) as f32 * PITCH;
+                let band = Rect::from_x_y_ranges(rect.x_range(), y(r.start)..=y(r.end));
+                p.rect_filled(band, 0.0, t.diff.ticks[k as usize].gamma_multiply(0.6));
+            }
+        }
         p.add(Shape::Mesh(c.mesh.clone()));
         let y = rect.top() + (pos - first) as f32 * PITCH;
         let view = Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width(), page as f32 * PITCH));
