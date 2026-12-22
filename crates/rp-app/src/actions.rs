@@ -220,7 +220,12 @@ impl App {
         let custom = run::rule(&self.settings.run, Some(file), language).map(|r| run::custom(r.1, file));
         let result = match custom.map_or_else(|| run::plan(language, file, &temp, &path), Ok) {
             Ok(p) => std::fs::create_dir_all(&temp)
-                .and_then(|()| (self.launcher)(&p, self.lang.t(T::RunDone), self.lang.t(T::RunClose)))
+                .and_then(|()| {
+                    if self.settings.run_inside && self.run_in_panel(&p)? {
+                        return Ok(());
+                    }
+                    (self.launcher)(&p, self.lang.t(T::RunDone), self.lang.t(T::RunClose))
+                })
                 .map_err(|e| e.to_string()),
             Err(Refused::Missing(names)) => Err(fill(self.t(T::RunMissing), &[language, &names])),
             Err(Refused::Language) => Err(fill(self.t(T::RunLanguage), &[language])),
@@ -265,7 +270,7 @@ impl App {
         let plan = inside.then(|| terminal::plan_inside(kind, command, dir, &path));
         let result = match plan.flatten() {
             None => return self.terminal_window(kind, dir),
-            Some(Ok((p, name))) => Session::start(self.jobs.context(), &p, name, self.terminals.size)
+            Some(Ok((p, name))) => Session::start(self.jobs.context(), &p, vec![], name, self.terminals.size)
                 .map_err(|e| format!("{}: {e}", dir.display())),
             Some(Err(name)) => Err(fill(self.t(T::TerminalMissing), &[&name])),
         };
@@ -316,6 +321,69 @@ impl App {
         };
         let items = all.into_iter().map(item).collect();
         self.pick = Some(Pick::from_items(PickKind::Terminal, items));
+    }
+
+    /// Dosyayı terminal panelinde çalıştırır; panelde çalışamayacaksa `false`. Aynı dosyanın ya da
+    /// biten bir çalıştırmanın sekmesi yeniden kullanılır.
+    pub fn run_in_panel(&mut self, p: &run::Plan) -> std::io::Result<bool> {
+        let t = |k| self.lang.t(k);
+        let Some((plan, env)) = run::inside(p, t(T::RunDone), t(T::RunClose)) else {
+            return Ok(false);
+        };
+        let list = &self.terminals.list;
+        let same = list.iter().position(|s| s.file.as_deref() == Some(p.file()));
+        let spare = || list.iter().position(|s| s.file.is_some() && s.finished());
+        let at = same.or_else(spare);
+        // Çalışan program durmadan yenisi başlarsa derlenen dosyanın üzerine yazılamaz.
+        if let Some(i) = at.filter(|&i| !list[i].finished()) {
+            let old = self.terminals.list.remove(i);
+            self.terminals.active = self
+                .terminals
+                .active
+                .min(self.terminals.list.len().saturating_sub(1));
+            self.terminals.restart = old.stop().map(|w| (w, p.clone(), i));
+            return Ok(true);
+        }
+        let name = p.file().file_name().unwrap_or_default().to_string_lossy();
+        let name = format!("▶ {name}");
+        let mut s = Session::start(self.jobs.context(), &plan, env, name, self.terminals.size)?;
+        s.file = Some(p.file().to_path_buf());
+        let t = &mut self.terminals;
+        match at {
+            Some(i) => {
+                t.list[i] = s;
+                t.active = i;
+            }
+            None => {
+                t.list.push(s);
+                t.active = t.list.len() - 1;
+            }
+        }
+        // Odak neredeyse orada kalır; editörde yazmaya devam edilebilir.
+        t.open = true;
+        Ok(true)
+    }
+
+    /// Durması beklenen programın yerine yenisini başlatır.
+    pub fn restart_run(&mut self, ctx: &Context) {
+        let Some((worker, plan, at)) = self.terminals.restart.take() else {
+            return;
+        };
+        if !worker.is_finished() {
+            self.terminals.restart = Some((worker, plan, at));
+            ctx.request_repaint_after(std::time::Duration::from_millis(20));
+            return;
+        }
+        if let Err(e) = self.run_in_panel(&plan) {
+            self.toasts.error(e.to_string());
+            return;
+        }
+        let t = &mut self.terminals;
+        if t.active + 1 == t.list.len() && at < t.active {
+            let s = t.list.remove(t.active);
+            t.list.insert(at, s);
+            t.active = at;
+        }
     }
 
     /// Menüde onay işareti gösterilecek komutlar.

@@ -592,7 +592,7 @@ pub(super) fn item(ui: &mut Ui, title: &str, hint: &str, control: f32, add: impl
     add(&mut child);
 }
 
-fn check(ui: &mut Ui, lang: Lang, title: T, hint: Option<T>, on: &mut bool) {
+pub(super) fn check(ui: &mut Ui, lang: Lang, title: T, hint: Option<T>, on: &mut bool) {
     let title = lang.t(title);
     item(ui, title, hint.map_or("", |h| lang.t(h)), 60.0, |ui| {
         switch(ui, on, title);

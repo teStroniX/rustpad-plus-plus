@@ -226,6 +226,8 @@ pub struct Settings {
     pub terminal: Terminal,
     pub terminal_command: String,
     pub terminal_inside: bool,
+    /// F5 terminal panelinde çalıştırır.
+    pub run_inside: bool,
     pub terminal_start: StartIn,
     // Bundan sonrakiler TOML'da tablo olduğu için sonda durur.
     pub format: FormatSettings,
@@ -269,6 +271,7 @@ impl Default for Settings {
             terminal: Terminal::Auto,
             terminal_command: String::new(),
             terminal_inside: true,
+            run_inside: true,
             terminal_start: StartIn::File,
             format: Default::default(),
             keys: Default::default(),

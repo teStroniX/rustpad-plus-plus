@@ -1,4 +1,5 @@
 //! Ayarlardaki, uzantıya göre çalıştırma komutları sayfası. Değişiklikler anında kaydedilir.
+use super::settings_page::{card, check};
 use super::widgets::{Icon, icon_button};
 use crate::app::App;
 use crate::i18n::{T, fill};
@@ -66,6 +67,12 @@ impl App {
         let lang = self.lang;
         let t = |k| lang.t(k);
         let mut changed = false;
+        let p = crate::theme::of(ui);
+        card(ui, p, None, |ui| {
+            let hint = Some(T::RunInsideHint);
+            check(ui, lang, T::RunInside, hint, &mut self.settings.run_inside);
+        });
+        ui.add_space(14.0);
         ui.label(t(T::RunHelp));
         ui.weak(t(T::RunMarks));
         ui.add_space(10.0);

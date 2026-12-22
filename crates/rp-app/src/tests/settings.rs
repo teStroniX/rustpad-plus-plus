@@ -398,3 +398,78 @@ fn terminal_text_is_selected_copied_and_scrolled() {
     let top = screen(&e.app().terminals.list[0]);
     assert_eq!(row(top.lines().nth(1).unwrap().trim()), row(&first) - 6);
 }
+
+#[test]
+fn run_uses_the_panel_and_its_tab_again() {
+    use crate::shell::screen;
+    let text = "@echo in^put\r\n@set /p V=\r\n@echo got-%V%\r\n@exit /b 3";
+    let (dir, data, file) = setup("a & b.bat", text);
+    let mut e = start(&data, &[&file]);
+    e.app().settings.terminal = Terminal::CommandPrompt;
+    let shown = |a: &crate::app::App, i: usize| {
+        let list = &a.terminals.list;
+        list.get(i).map_or(String::new(), screen)
+    };
+    e.keys(Modifiers::NONE, Key::F5);
+    e.until("çalışma", |a| shown(a, 0).contains("\ninput"));
+    assert_eq!(e.app().terminals.list[0].name, "▶ a & b.bat");
+    assert!(!e.app().terminals.list[0].finished());
+    // Odak editörde kalır. Çalışırken yeniden F5, aynı sekmede baştan başlatır.
+    e.type_text(" ");
+    assert!(e.text().starts_with(" @echo"));
+    let first = e.app().terminals.list[0].started;
+    let size = e.app().terminals.size;
+    e.keys(Modifiers::NONE, Key::F5);
+    e.until("yeniden", |a| {
+        a.terminals.list.first().is_some_and(|s| s.started > first) && shown(a, 0).contains("\ninput")
+    });
+    assert_eq!(e.app().terminals.list.len(), 1);
+    assert_eq!(e.app().terminals.size, size, "panel küçülmez");
+    // Terminale geçip yanıt yazılır; çıkış kodu görünür ve sekme kalır.
+    e.keys(Modifiers::SHIFT, Key::F5);
+    e.h.run_steps(3);
+    e.type_text("yes");
+    e.keys(Modifiers::NONE, Key::Enter);
+    e.until("bitiş", |a| {
+        a.terminals.list[0].finished() && shown(a, 0).contains("Exit code: 3")
+    });
+    assert!(shown(e.app(), 0).contains("got-yes"));
+    // Başka dosya, biten çalıştırmanın sekmesini kullanır; F5 terminaldeyken de geçerlidir.
+    let other = dir.path().join("c.bat");
+    fs::write(&other, "@echo oth^er").unwrap();
+    e.app().open_target(other, None);
+    e.until("açılış", |a| a.ws.active_doc().is_some_and(|d| !d.loading));
+    e.keys(Modifiers::NONE, Key::F5);
+    e.until("diğeri", |a| {
+        shown(a, 0).contains("\nother") && a.terminals.list[0].finished()
+    });
+    assert_eq!(e.app().terminals.list.len(), 1);
+    // Bir tuş sekmeyi, sonuncusuysa paneli de kapatır.
+    e.app().terminals.focus = true;
+    e.h.run_steps(3);
+    e.keys(Modifiers::NONE, Key::Enter);
+    e.until("kapanma", |a| a.terminals.list.is_empty() && !a.terminals.open);
+}
+
+#[test]
+fn interrupted_run_keeps_its_output_until_a_key() {
+    use crate::shell::screen;
+    let (_d, data, file) = setup("a.ps1", "'rea' + 'dy'; Start-Sleep 60");
+    let mut e = start(&data, &[&file]);
+    e.keys(Modifiers::NONE, Key::F5);
+    e.until("çalışma", |a| {
+        a.terminals
+            .list
+            .first()
+            .is_some_and(|s| screen(s).contains("ready"))
+    });
+    e.app().terminals.focus = true;
+    e.h.run_steps(3);
+    // Seçim yokken Ctrl+C programı durdurur.
+    e.h.event(egui::Event::Copy);
+    e.until("durma", |a| a.terminals.list[0].finished());
+    e.h.run_steps(5);
+    assert!(screen(&e.app().terminals.list[0]).contains("ready"));
+    e.keys(Modifiers::NONE, Key::Enter);
+    e.until("kapanma", |a| a.terminals.list.is_empty() && !a.terminals.open);
+}

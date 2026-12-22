@@ -658,6 +658,7 @@ fn run_saves_first_and_explains_refusals() {
     let mut e = start(&data, &[&file]);
     let runs = Arc::new(Mutex::new(vec![]));
     let log = runs.clone();
+    e.app().settings.run_inside = false;
     e.app().launcher = Box::new(move |p, _, _| {
         log.lock().unwrap().push(format!("{p:?}"));
         Ok(())
@@ -705,6 +706,7 @@ fn run_commands_window_edits_the_rules() {
     let mut e = start(&data, &[&file]);
     let runs = Arc::new(Mutex::new(vec![]));
     let log = runs.clone();
+    e.app().settings.run_inside = false;
     e.app().launcher = Box::new(move |p, _, _| {
         log.lock().unwrap().push(format!("{p:?}"));
         Ok(())

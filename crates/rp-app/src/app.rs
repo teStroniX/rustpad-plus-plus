@@ -754,6 +754,7 @@ impl eframe::App for App {
         }
         self.pump(ctx, frame);
         self.reap_terminals();
+        self.restart_run(ctx);
         let dropped = ctx.input_mut(|i| std::mem::take(&mut i.raw.dropped_files));
         for f in dropped {
             self.open_target(f.path().to_path_buf(), None);

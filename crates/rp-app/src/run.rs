@@ -87,6 +87,12 @@ pub struct Plan {
     browser: bool,
 }
 
+impl Plan {
+    pub fn file(&self) -> &Path {
+        &self.file
+    }
+}
+
 /// Kaydedilmemiş belgenin geçici dosyası için uzantı.
 pub fn extension(language: &str) -> Option<&'static str> {
     LANGUAGES.iter().find(|l| l.0 == language).map(|l| l.1)
@@ -287,10 +293,7 @@ pub fn launch(p: &Plan, done: &str, close: &str) -> io::Result<()> {
         let mut c = std::process::Command::new("explorer.exe");
         return c.raw_arg(arg).spawn().map(drop);
     }
-    let line = format!(
-        "title !RP_FILE!& {} & set RP_CODE=!ERRORLEVEL!& echo.& echo !RP_DONE! !RP_CODE!& echo !RP_CLOSE!& pause >nul",
-        p.line
-    );
+    let line = whole_line(p, "");
     let mut c = shell(p, &line);
     c.env("RP_DONE", done).env("RP_CLOSE", close);
     c.creation_flags(NEW_CONSOLE).spawn().map(drop)
@@ -301,20 +304,62 @@ pub fn launch(_: &Plan, _: &str, _: &str) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
+/// Programın bittiğini uygulama içi terminale bildiren pencere başlığı.
+pub const FINISHED: &str = "rustpad-run-finished";
+
+/// Komut, çıkış kodu ve tuş bekleme. `signal`: bitince verilecek pencere başlığı.
+fn whole_line(p: &Plan, signal: &str) -> String {
+    let signal = if signal.is_empty() {
+        String::new()
+    } else {
+        format!("title {signal}& ")
+    };
+    format!(
+        "title !RP_FILE!& {} & set RP_CODE=!ERRORLEVEL!& echo.& echo !RP_DONE! !RP_CODE!& echo !RP_CLOSE!& {signal}pause >nul",
+        p.line
+    )
+}
+
+fn arguments(line: &str) -> String {
+    format!("/d /s /v:on /c \"{line}\"")
+}
+
+fn variables(p: &Plan) -> [(&'static str, &OsStr); 7] {
+    [
+        ("RP_PROGRAM", p.program.as_os_str()),
+        ("RP_FILE", p.file.as_os_str()),
+        ("RP_OUT", p.out.as_os_str()),
+        ("RP_DIR", p.dir.as_os_str()),
+        ("RP_NAME", p.file.file_stem().unwrap_or_default()),
+        ("RP_BANG", OsStr::new("!")),
+        // Belgenin klasöründeki aynı adlı bir program, asıl programın yerine çalışmasın.
+        ("NoDefaultCurrentDirectoryInExePath", OsStr::new("1")),
+    ]
+}
+
+/// Uygulama içi terminalde çalışacak süreç ve ortam değişkenleri. Tarayıcıda açılan ya da yolu
+/// Unicode olmayan dosya için `None`.
+pub fn inside(p: &Plan, done: &str, close: &str) -> Option<(crate::terminal::Plan, Vec<(String, String)>)> {
+    if p.browser {
+        return None;
+    }
+    let pair = |(k, v): (&str, &OsStr)| Some((k.to_owned(), v.to_str()?.to_owned()));
+    let mut env: Vec<_> = variables(p).into_iter().map(pair).collect::<Option<_>>()?;
+    env.push(("RP_DONE".into(), done.into()));
+    env.push(("RP_CLOSE".into(), close.into()));
+    let plan = crate::terminal::Plan {
+        program: system("cmd.exe"),
+        args: arguments(&whole_line(p, FINISHED)),
+        dir: p.dir.clone(),
+    };
+    Some((plan, env))
+}
+
 #[cfg(windows)]
 fn shell(p: &Plan, line: &str) -> std::process::Command {
     use std::os::windows::process::CommandExt;
     let mut c = std::process::Command::new(system("cmd.exe"));
-    c.raw_arg(format!("/d /s /v:on /c \"{line}\""))
-        .current_dir(&p.dir)
-        .env("RP_PROGRAM", &p.program)
-        .env("RP_FILE", &p.file)
-        .env("RP_OUT", &p.out)
-        .env("RP_DIR", &p.dir)
-        .env("RP_NAME", p.file.file_stem().unwrap_or_default())
-        .env("RP_BANG", "!")
-        // Belgenin klasöründeki aynı adlı bir program, asıl programın yerine çalışmasın.
-        .env("NoDefaultCurrentDirectoryInExePath", "1");
+    c.raw_arg(arguments(line)).current_dir(&p.dir).envs(variables(p));
     c
 }
 

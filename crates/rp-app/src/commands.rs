@@ -626,6 +626,7 @@ pub fn take_shell_shortcuts(events: &mut Vec<Event>) -> Vec<Cmd> {
         matches!(
             c,
             Cmd::Terminal
+                | Cmd::Run
                 | Cmd::NewTerminal
                 | Cmd::TerminalWindow
                 | Cmd::PickTerminal

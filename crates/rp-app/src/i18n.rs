@@ -146,6 +146,8 @@ strings! {
     RunLanguage: "{0} dosyaları çalıştırılamaz. Araçlar > Çalıştırma komutları ile komut ekleyebilir veya Biçim menüsünden dili değiştirebilirsiniz.", "{0} files cannot be run. Add a command in Tools > Run commands, or change the language in the Format menu.";
     RunMissing: "{0} için gereken program bulunamadı ({1}). Kurulu ve PATH içinde olmalı.", "No program found to run {0} ({1}). It must be installed and on PATH.";
     RunCommands: "Çalıştırma komutları…", "Run commands…";
+    RunInside: "Terminal panelinde çalıştır", "Run in the terminal panel";
+    RunInsideHint: "Kapalıysa ayrı bir konsol penceresi açılır. HTML dosyaları her zaman tarayıcıda açılır", "If off, a separate console window opens. HTML files always open in the browser";
     RunHelp: "Dosya çalıştırılırken uzantıya göre kullanılacak komut. Boş bırakılan satırda gri yazılı komut kullanılır.", "The command used to run files with each extension. If a row is empty, the command shown in grey is used.";
     OpenTerminal: "Terminal", "Terminal";
     NewTerminal: "Yeni terminal", "New terminal";

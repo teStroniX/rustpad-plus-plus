@@ -53,6 +53,8 @@ struct Shared {
     /// Görünmeyen terminalin çıktısı ekranı yeniletmez.
     visible: AtomicBool,
     code: Mutex<Option<i32>>,
+    /// F5 ile çalışan program bitti, kabuk tuş bekliyor.
+    finished: AtomicBool,
 }
 
 #[derive(Clone)]
@@ -70,6 +72,9 @@ impl EventListener for Proxy {
             TermEvent::ChildExit(status) => {
                 *self.0.code.lock().unwrap_or_else(PoisonError::into_inner) = status.code();
             }
+            TermEvent::Title(t) if t.ends_with(crate::run::FINISHED) => {
+                self.0.finished.store(true, Ordering::Relaxed);
+            }
             TermEvent::Exit => self.0.ctx.request_repaint(),
             _ => {}
         }
@@ -83,6 +88,8 @@ pub struct Session {
     pub dir: PathBuf,
     pub term: Arc<FairMutex<Term<Proxy>>>,
     pub started: Instant,
+    /// F5 ile çalıştırılan dosya.
+    pub file: Option<PathBuf>,
     /// Satıra tamamlanmamış tekerlek hareketi.
     pub wheel: f32,
     /// Fare raporu isteyen programa son bildirilen hücre ve düğme.
@@ -103,15 +110,29 @@ pub enum Clipboard {
 }
 
 impl Session {
-    pub fn start(ctx: &egui::Context, plan: &Plan, name: String, size: Size) -> io::Result<Self> {
+    pub fn start(
+        ctx: &egui::Context,
+        plan: &Plan,
+        extra: Vec<(String, String)>,
+        name: String,
+        size: Size,
+    ) -> io::Result<Self> {
         // Kütüphane `conpty.dll` dosyasını çalışma klasöründe de arar; o klasör, "Rustpad++ ile
         // aç" denen dosyanınki olabilir ve içindeki yabancı bir DLL yüklenmemelidir.
         std::env::set_current_dir(system(""))?;
+        // Bizi başlatan program Ctrl+C'yi kapatmış olabilir (ör. arka plan işi); kabuklar da bunu
+        // devralır ve içlerindeki program durdurulamazdı.
+        #[cfg(windows)]
+        // SAFETY: İşleyici verilmez, yalnız sürecin "Ctrl+C'yi yok say" ayarı kaldırılır.
+        unsafe {
+            windows_sys::Win32::System::Console::SetConsoleCtrlHandler(None, 0);
+        }
         let shared = Arc::new(Shared {
             ctx: ctx.clone(),
             tx: OnceLock::new(),
             visible: AtomicBool::new(true),
             code: Mutex::new(None),
+            finished: AtomicBool::new(false),
         });
         let env = [
             ("TERM", "xterm-256color"),
@@ -126,7 +147,11 @@ impl Session {
             shell: Some(Shell::new(program, args.into_iter().collect())),
             working_directory: Some(plan.dir.clone()),
             drain_on_exit: true,
-            env: env.map(|(k, v)| (k.to_owned(), v.to_owned())).into(),
+            env: env
+                .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                .into_iter()
+                .chain(extra)
+                .collect(),
             #[cfg(windows)]
             escape_args: false,
         };
@@ -147,6 +172,7 @@ impl Session {
             dir: plan.dir.clone(),
             term,
             started: Instant::now(),
+            file: None,
             wheel: 0.0,
             reported: None,
             clicks: (0.0, (0, 0), 0),
@@ -160,6 +186,20 @@ impl Session {
     /// Kabuk kapandı mı?
     pub fn ended(&self) -> bool {
         self.worker.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+    /// Çalıştırılan program bitti mi? Ctrl+C, beklemeyi atlayıp kabuğu da kapatabilir.
+    pub fn finished(&self) -> bool {
+        self.shared.finished.load(Ordering::Relaxed) || self.ended()
+    }
+    /// Çalıştırılan dosyanın sekmesi, sonucu okunmadan kapanmaz.
+    pub fn keeps_result(&self) -> bool {
+        self.file.is_some() && !self.shared.finished.load(Ordering::Relaxed)
+    }
+    /// Kabuğu kapatır; dönen iş bittiğinde süreçler de bitmiştir.
+    pub fn stop(mut self) -> Option<JoinHandle<()>> {
+        let _ = self.tx.send(Msg::Shutdown);
+        let w = self.worker.take()?;
+        Some(std::thread::spawn(move || drop(w.join())))
     }
     pub fn exit_code(&self) -> Option<i32> {
         *self.shared.code.lock().unwrap_or_else(PoisonError::into_inner)
@@ -413,7 +453,7 @@ mod tests {
             dir: at,
         };
         let size = Size { cols: 120, rows: 20 };
-        let mut s = Session::start(&egui::Context::default(), &plan, "cmd".into(), size).unwrap();
+        let mut s = Session::start(&egui::Context::default(), &plan, vec![], "cmd".into(), size).unwrap();
         let wait = |s: &Session, what: &str| {
             for _ in 0..300 {
                 if screen(s).contains(what) {

@@ -14,8 +14,8 @@ use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
-    Color32, CursorIcon, Event, EventFilter, FontId, Id, MouseWheelUnit, PointerButton, Pos2, Rect, Response,
-    Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
+    Color32, CursorIcon, Event, EventFilter, FontId, Id, Key, MouseWheelUnit, PointerButton, Pos2, Rect,
+    Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 
 const TAB: f32 = 190.0;
@@ -33,6 +33,8 @@ pub struct Terminals {
     /// Son karede odak terminaldeydi.
     pub focused: bool,
     pub size: Size,
+    /// Duran çalıştırma, yerine başlayacak olan ve sekmesinin yeri.
+    pub restart: Option<(std::thread::JoinHandle<()>, crate::run::Plan, usize)>,
 }
 
 impl Default for Terminals {
@@ -44,6 +46,7 @@ impl Default for Terminals {
             focus: false,
             focused: false,
             size: Size { cols: 100, rows: 14 },
+            restart: None,
         }
     }
 }
@@ -128,13 +131,13 @@ impl App {
     pub fn reap_terminals(&mut self) {
         let mut i = 0;
         while let Some(s) = self.terminals.list.get(i) {
-            if !s.ended() {
+            if !s.ended() || s.keeps_result() {
                 i += 1;
                 continue;
             }
             // Açılır açılmaz kapanan program bir şey gösteremeden kaybolur.
             let code = s.exit_code().unwrap_or(0);
-            if code != 0 && s.started.elapsed().as_secs() < 3 {
+            if code != 0 && s.file.is_none() && s.started.elapsed().as_secs() < 3 {
                 let text = crate::i18n::fill(self.t(T::TerminalEnded), &[&s.name, &code.to_string()]);
                 self.toasts.error(text);
             }
@@ -176,12 +179,33 @@ impl App {
             s.set_visible(i == t.active);
         }
         let Some(s) = t.list.get_mut(t.active) else {
+            // Yeniden başlayan program beklenirken panel küçülmesin.
+            ui.allocate_space(ui.available_size());
             return;
         };
         let want = !modal && std::mem::take(&mut t.focus);
         let shown = show(ui, s, font, want);
         t.focused = shown.focused;
         t.size = shown.size;
+        if shown.focused && s.ended() {
+            // Kabuk Ctrl+C ile kapandı; sonuç okunduktan sonra bir tuş sekmeyi kapatır.
+            let key = |e: &Event| {
+                matches!(
+                    e,
+                    Event::Text(_)
+                        | Event::Key {
+                            key: Key::Enter | Key::Escape,
+                            pressed: true,
+                            ..
+                        }
+                )
+            };
+            if ui.input(|i| i.events.iter().any(key)) {
+                let i = t.active;
+                self.close_terminal(i);
+                return;
+            }
+        }
         if shown.focused {
             self.editor_focused = ui.memory(|m| m.focused());
         }
@@ -230,6 +254,7 @@ impl App {
             for i in 0..self.terminals.list.len() {
                 let s = &self.terminals.list[i];
                 let folder = s.dir.file_name().map(|n| n.to_string_lossy().into_owned());
+                let folder = folder.filter(|_| s.file.is_none());
                 let name = folder.map_or_else(|| s.name.clone(), |f| format!("{} - {f}", s.name));
                 let on = i == self.terminals.active;
                 let (rect, r) = ui.allocate_exact_size(vec2(width, HEAD - 4.0), Sense::click());
@@ -245,7 +270,8 @@ impl App {
                 let x = Rect::from_center_size(rect.right_center() - vec2(12.0, 0.0), vec2(18.0, 18.0));
                 let xr = ui.interact(x, r.id.with("close"), Sense::click());
                 icon_at(ui, x, &xr, Icon::Close, self.t(T::CloseTerminal));
-                let hint = self.terminals.list[i].dir.display().to_string();
+                let s = &self.terminals.list[i];
+                let hint = s.file.as_ref().unwrap_or(&s.dir).display().to_string();
                 if xr.clicked() || r.middle_clicked() {
                     close = Some(i);
                 } else if r.on_hover_text(hint).clicked() {
