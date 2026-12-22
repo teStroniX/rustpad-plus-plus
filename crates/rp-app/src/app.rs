@@ -6,6 +6,7 @@ use crate::documents::{DiskAlert, DocId, DocKey, Document, Goto, IfMissing, Work
 use crate::files::{DialogRequest, Dialogs, Watcher};
 use crate::folder_search::FolderSearch;
 use crate::i18n::{Lang, T, fill};
+use crate::input::KeyOrder;
 use crate::instance::{Request, Server};
 use crate::jobs::{Jobs, Msg};
 use crate::lifecycle::{Backup, Quit};
@@ -93,9 +94,11 @@ pub struct App {
     pub dialog_request: Option<DialogRequest>,
     pub answers: Vec<(Prompt, Answer)>,
     pub focus_editor: bool,
+    /// Bu karede bir editör odaktaydı.
+    pub editor_focused: Option<egui::Id>,
     pub op_running: bool,
-    /// Kısayoldan önceki yazı bu karede işlensin diye sonraki kareye kalan tuşlar.
-    pub deferred: Vec<Event>,
+    /// Bu karede işlenen ya da sonraki karelere kalan tuşlar var.
+    pub input_busy: bool,
     pub menu: MenuKeys,
     pub scroll_to_tab: bool,
     pub data_dir: PathBuf,
@@ -115,6 +118,7 @@ impl App {
         let lang = settings.language.resolve();
         fonts::install(ctx);
         theme::install(ctx);
+        ctx.add_plugin(KeyOrder::default());
         let (session, manifest, session_error) = match Session::open(&cfg.data_dir.join("backup")) {
             Ok((s, m)) => (Some(s), m, None),
             Err(e) => (None, Default::default(), Some(e.to_string())),
@@ -152,8 +156,9 @@ impl App {
             dialog_request: None,
             answers: vec![],
             focus_editor: true,
+            editor_focused: None,
             op_running: false,
-            deferred: vec![],
+            input_busy: false,
             menu: MenuKeys::default(),
             scroll_to_tab: true,
             data_dir: cfg.data_dir,
@@ -260,19 +265,24 @@ impl App {
         for (pane, marks, selections) in &old.views {
             let tabs = &mut self.ws.panes[*pane].tabs;
             for t in tabs.iter_mut().filter(|t| t.doc == old.key.id) {
-                t.view.set_bookmarks(marks.iter().map(|&p| m.map(p)).collect());
+                t.view
+                    .set_bookmarks(marks.iter().map(|&p| m.map(p, true)).collect());
                 // Düzenlemeyi yapan görünümün imleci zaten doğru yerdedir.
                 if *pane != self.ws.focused {
+                    // Seçim, kenarına eklenen metni içine almaz.
                     let sel = |s: &Selection| Selection {
-                        anchor: m.map(s.anchor),
-                        head: m.map(s.head),
+                        anchor: m.map(s.anchor, s.anchor < s.head),
+                        head: m.map(s.head, s.head < s.anchor),
                     };
                     t.view.set_selections(selections.iter().map(sel).collect());
                 }
             }
         }
         if let Some(b) = &old.bounds {
-            self.find.bounds = Some(m.map(b.start)..m.map(b.end));
+            self.find.bounds = Some({
+                let start = m.map(b.start, true);
+                start..m.map(b.end, false).max(start)
+            });
         }
     }
 
@@ -378,7 +388,9 @@ impl App {
     /// Başka süreç dosyalarını bu pencereye gönderdi.
     fn on_request(&mut self, r: Request, ctx: &Context) {
         // Kapanmakta olan pencereye açılan dosya kaybolurdu; gönderen kendi penceresini açar.
-        if matches!(self.quit, Quit::Finishing | Quit::Done) || !r.take() {
+        // Kapatma isteği bu karede de gelmiş olabilir.
+        let closing = self.quit != Quit::No || ctx.input(|i| i.viewport().close_requested());
+        if closing || !r.take() {
             return;
         }
         for t in r.targets {
@@ -453,29 +465,13 @@ impl App {
                     if let (None, Some(p), Some((tab, doc))) = (place, before, self.ws.active_mut()) {
                         let spans: Vec<_> = r.edits.iter().map(EditSpan::from).collect();
                         let after = doc.buffer.snapshot();
-                        let to = Remap::new(&spans, &p.text, &after, &[]).map(caret);
+                        let to = Remap::new(&spans, &p.text, &after, &[]).map(caret, false);
                         tab.view.set_selections(vec![Selection::caret(to)]);
                     }
                 }
                 self.toasts
                     .info(fill(self.lang.t(T::ReplacedCount), &[&crate::i18n::number(n)]));
             }
-        }
-    }
-
-    /// Aynı karede gelen yazı ve kısayollar basıldıkları sırayla işlensin: ilk kısayoldan önceki
-    /// yazı bu karede, kısayol ve sonrası sonraki karelerde.
-    fn order_input(&mut self, ctx: &Context) {
-        let old = std::mem::take(&mut self.deferred);
-        self.deferred = ctx.input_mut(|i| {
-            if !old.is_empty() {
-                let new = std::mem::replace(&mut i.events, old);
-                i.events.extend(new);
-            }
-            commands::split_batch(&mut i.events)
-        });
-        if !self.deferred.is_empty() {
-            ctx.request_repaint();
         }
     }
 
@@ -624,12 +620,21 @@ impl eframe::App for App {
         if acted {
             self.backup.touch();
         }
+        let keys = ctx.plugin::<KeyOrder>();
+        let (busy, waiting) = {
+            let k = keys.lock();
+            (k.busy, k.is_waiting())
+        };
+        self.input_busy = busy;
+        if waiting || (busy && self.quit != Quit::No) {
+            // Bekleyen tuşlar ve bunların işlenmesini bekleyen çıkış için.
+            ctx.request_repaint();
+        }
         self.pump(ctx, frame);
         let dropped = ctx.input_mut(|i| std::mem::take(&mut i.raw.dropped_files));
         for f in dropped {
             self.open_target(f.path().to_path_buf(), None);
         }
-        self.order_input(ctx);
         self.menu_keys(ctx);
         self.shortcuts(ctx, frame);
         self.lifecycle(ctx, frame);
@@ -642,6 +647,7 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut Frame) {
         let ctx = ui.ctx().clone();
+        self.editor_focused = None;
         self.show(ui);
         for c in std::mem::take(&mut self.queue) {
             self.run(c, &ctx, frame);
@@ -659,6 +665,11 @@ impl eframe::App for App {
         }
         self.sync_settings(&ctx);
         self.sync_title(&ctx);
+        let keys = ctx.plugin::<KeyOrder>();
+        let mut keys = keys.lock();
+        keys.editor = self.editor_focused;
+        keys.target = self.input_target();
+        keys.moving = self.focus_editor && !self.has_modal() || self.find.focus || self.menu.is_moving();
     }
 
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {

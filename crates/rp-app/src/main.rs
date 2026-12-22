@@ -13,6 +13,7 @@ mod fsutil;
 mod fuzzy;
 mod i18n;
 mod icon;
+mod input;
 mod instance;
 mod jobs;
 mod lifecycle;

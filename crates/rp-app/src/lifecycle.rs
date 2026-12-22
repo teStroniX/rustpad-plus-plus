@@ -112,7 +112,8 @@ impl App {
 
     fn is_settled(&self) -> bool {
         self.prompts.is_empty()
-            && self.deferred.is_empty()
+            // Bu karenin tuşları belgeye çizim sırasında işlenir.
+            && !self.input_busy
             && !self.dialog_open
             && self.save_queue.is_empty()
             && !self.op_running
@@ -678,14 +679,9 @@ impl App {
                         d.backup = Some(b);
                     }
                 }
-                // Yazma sürerken yeni değişiklik olduysa bir tur daha.
+                // Yazma sürerken değişiklik olduysa `lifecycle` bir tur daha yazar, yoksa bitirir.
                 if self.quit == Quit::Finishing {
                     self.quit = Quit::Pending;
-                    if self.unprotected().is_empty() && !self.write_backup() {
-                        self.quit = Quit::Done;
-                    } else if self.backup.running {
-                        self.quit = Quit::Finishing;
-                    }
                 }
             }
             (Err(e), _) => {
@@ -705,7 +701,12 @@ impl App {
     fn manifest(&mut self) -> (Manifest, Vec<(String, Snapshot)>, Vec<(DocId, BackupRef)>) {
         let (mut contents, mut refs) = (vec![], vec![]);
         if self.quit == Quit::Finishing && !self.settings.restore_session {
-            return (Manifest::default(), contents, refs);
+            // Açılışta okunamayan yedek sorulmadı; sonraki açılışta kurtarılsın.
+            let manifest = Manifest {
+                docs: self.backup.unread.clone(),
+                ..Default::default()
+            };
+            return (manifest, contents, refs);
         }
         let mut docs = vec![];
         for d in self.ws.docs.values() {
