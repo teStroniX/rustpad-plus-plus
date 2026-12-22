@@ -1,0 +1,299 @@
+//! Görünen satırların çizimi.
+use crate::geo::Row;
+use crate::layout::RowLayout;
+use crate::metrics::Metrics;
+use crate::unit::Kind;
+use crate::{EditorOptions, EditorTheme, EditorView};
+use egui::{Align2, Color32, Painter, Rect, Stroke, StrokeKind, pos2, vec2};
+use rp_syntax::Span;
+use rp_text::{Selection, Snapshot};
+use std::ops::Range;
+use std::sync::Arc;
+
+pub const MARK_W: f32 = 14.0;
+
+/// Ekrandaki bir görsel satır ve yerleştirilen dilimi.
+pub struct Painted {
+    pub row: Row,
+    pub y: f32,
+    /// Dilimin satır başına göre konumu.
+    pub x: f64,
+    /// Dilimin bayt başı.
+    pub start: usize,
+    pub layout: Arc<RowLayout>,
+}
+
+/// Son çizilen kare; fare isabeti bununla bulunur.
+#[derive(Default)]
+pub struct Frame {
+    pub revision: Option<u64>,
+    pub rows: Vec<Painted>,
+    pub text_left: f32,
+}
+
+pub struct Canvas<'a> {
+    pub p: Painter,
+    pub text: Rect,
+    pub m: &'a Metrics,
+    pub t: &'a EditorTheme,
+    pub scroll_x: f64,
+}
+
+impl Painted {
+    fn end(&self) -> usize {
+        self.start + self.layout.len()
+    }
+
+    /// İmleç bu görsel satırda mı durur? Kaydırma sınırındaki konum sonraki satıra aittir.
+    fn owns(&self, pos: usize) -> bool {
+        self.row.r.contains(&pos) || (pos == self.row.r.end && self.row.is_last())
+    }
+}
+
+impl Canvas<'_> {
+    /// Ekran x'i. Dilim dışındaki konumlar görünümün hemen dışına düşer.
+    fn x(&self, r: &Painted, pos: usize) -> f32 {
+        if pos < r.start {
+            return self.text.left() - 8.0;
+        }
+        if pos > r.end() {
+            return self.text.right() + 8.0;
+        }
+        self.text.left() + (r.x - self.scroll_x) as f32 + r.layout.x_of(pos - r.start)
+    }
+
+    fn fill(&self, r: &Painted, range: Range<usize>, extra: f32, color: Color32) {
+        let (a, b) = (self.x(r, range.start), self.x(r, range.end) + extra);
+        let min = pos2(a.max(self.text.left() - 8.0), r.y);
+        let max = pos2(b.min(self.text.right() + 8.0), r.y + self.m.row_h);
+        if max.x > min.x {
+            self.p.rect_filled(Rect::from_min_max(min, max), 0.0, color);
+        }
+    }
+
+    pub fn selections(&self, r: &Painted, sels: &[Selection]) {
+        let i = sels.partition_point(|s| s.range().end <= r.start);
+        for s in sels[i..].iter().take_while(|s| s.range().start <= r.end()) {
+            let s = s.range();
+            if s.is_empty() || s.start > r.row.r.end {
+                continue;
+            }
+            // Seçilen satır sonu küçük bir çıkıntıyla gösterilir.
+            let eol = r.row.is_last() && s.end > r.row.lr.end;
+            let extra = if eol { self.m.cell as f32 * 0.6 } else { 0.0 };
+            self.fill(r, s.start..s.end.min(r.row.r.end), extra, self.t.selection);
+        }
+    }
+
+    pub fn matches(&self, r: &Painted, ms: &[Range<usize>], active: Option<usize>) {
+        let i = ms.partition_point(|m| m.end < r.start);
+        for (k, m) in ms
+            .iter()
+            .enumerate()
+            .skip(i)
+            .take_while(|(_, m)| m.start <= r.end())
+        {
+            let color = if active == Some(k) {
+                self.t.match_active
+            } else {
+                self.t.match_background
+            };
+            // Boş eşleşme ince çizgi olur.
+            let extra = if m.is_empty() { 2.0 } else { 0.0 };
+            if m.is_empty() || (m.start < r.row.r.end && m.end > r.row.r.start) {
+                self.fill(r, m.start..m.end.min(r.row.r.end), extra, color);
+            }
+        }
+    }
+
+    pub fn bracket(&self, r: &Painted, pos: usize) {
+        if r.owns(pos) && pos >= r.start && pos < r.end() {
+            let rect = Rect::from_min_max(
+                pos2(self.x(r, pos), r.y),
+                pos2(self.x(r, pos + 1), r.y + self.m.row_h),
+            );
+            self.p.rect_filled(rect, 2.0, self.t.bracket.gamma_multiply(0.25));
+            self.p
+                .rect_stroke(rect, 2.0, Stroke::new(1.0, self.t.bracket), StrokeKind::Inside);
+        }
+    }
+
+    pub fn text(&self, r: &Painted) {
+        let x = self.x(r, r.start);
+        for s in &r.layout.segs {
+            let left = x + s.x;
+            if left < self.text.right() && left + s.galley.size().x > self.text.left() {
+                self.p
+                    .galley(pos2(left, r.y), s.galley.clone(), self.t.foreground);
+            }
+        }
+    }
+
+    /// Boşluk işaretleri ve yer tutucu kutuları.
+    pub fn marks(&self, r: &Painted, show_whitespace: bool, s: &Snapshot) {
+        let x0 = self.x(r, r.start);
+        let mid = r.y + self.m.row_h / 2.0;
+        let stroke = Stroke::new(1.0, self.t.whitespace);
+        for w in r.layout.cells.windows(2) {
+            let (a, b) = (x0 + w[0].x, x0 + w[1].x);
+            if b < self.text.left() || a > self.text.right() {
+                continue;
+            }
+            match w[0].kind {
+                Kind::Raw(_) | Kind::Control(_) => {
+                    let rect =
+                        Rect::from_min_max(pos2(a + 0.5, r.y + 1.0), pos2(b - 0.5, r.y + self.m.row_h - 1.0));
+                    let line = Stroke::new(1.0, self.t.whitespace.gamma_multiply(0.7));
+                    self.p.rect_stroke(rect, 2.0, line, StrokeKind::Inside);
+                }
+                Kind::Space if show_whitespace => {
+                    let c = pos2((a + b) / 2.0, mid);
+                    self.p
+                        .rect_filled(Rect::from_center_size(c, vec2(1.6, 1.6)), 0.0, self.t.whitespace);
+                }
+                Kind::Tab if show_whitespace => {
+                    let tip = pos2(b - 2.0, mid);
+                    self.p.line_segment([pos2(a + 2.0, mid), tip], stroke);
+                    self.p.line_segment([tip - vec2(3.0, 3.0), tip], stroke);
+                    self.p.line_segment([tip - vec2(3.0, -3.0), tip], stroke);
+                }
+                _ => {}
+            }
+        }
+        if show_whitespace && r.row.is_last() && r.end() == r.row.r.end {
+            let name = match (s.byte_at(r.row.lr.end), r.row.lr.end < s.len()) {
+                (Some(b'\r'), _) => "CRLF",
+                (_, true) => "LF",
+                _ => return,
+            };
+            let mut font = self.m.font.clone();
+            font.size *= 0.7;
+            let at = pos2(self.x(r, r.row.r.end) + 4.0, mid);
+            self.p
+                .text(at, Align2::LEFT_CENTER, name, font, self.t.whitespace);
+        }
+    }
+
+    pub fn caret_rect(&self, r: &Painted, pos: usize) -> Option<Rect> {
+        (r.owns(pos) && pos >= r.start && pos <= r.end()).then(|| {
+            let x = self.x(r, pos);
+            Rect::from_min_size(pos2(x - 1.0, r.y), vec2(2.0, self.m.row_h))
+        })
+    }
+
+    pub fn carets(&self, r: &Painted, sels: &[Selection], overwrite: bool) {
+        // Baş, seçimin iki ucundan birindedir; aralığa göre arama yeterlidir.
+        let i = sels.partition_point(|s| s.range().end < r.start);
+        for s in sels[i..].iter().take_while(|s| s.range().start <= r.end()) {
+            let Some(rect) = self.caret_rect(r, s.head) else {
+                continue;
+            };
+            if overwrite && s.head < r.end() {
+                let end = r.layout.cells[r.layout.cell_at(r.layout.x_of(s.head - r.start) + 0.01) + 1].x;
+                let right = self.x(r, r.start) + end;
+                let block = Rect::from_min_max(rect.min + vec2(1.0, 0.0), pos2(right, rect.bottom()));
+                self.p.rect_filled(block, 0.0, self.t.caret.gamma_multiply(0.45));
+            } else {
+                self.p.rect_filled(rect, 0.0, self.t.caret);
+            }
+        }
+    }
+
+    /// IME bileşimi imlecin üstüne altı çizili çizilir; bileşim sonundaki imleci döner.
+    pub fn preedit(&self, caret: Rect, text: &str) -> Rect {
+        let g = self
+            .p
+            .layout_no_wrap(text.to_owned(), self.m.font.clone(), self.t.foreground);
+        let min = caret.min + vec2(1.0, 0.0);
+        let rect = Rect::from_min_size(min, vec2(g.size().x, self.m.row_h));
+        self.p.rect_filled(rect, 0.0, self.t.background);
+        self.p.galley(min, g, self.t.foreground);
+        let line = Stroke::new(1.0, self.t.caret);
+        self.p.hline(rect.x_range(), rect.bottom() - 1.0, line);
+        caret.translate(vec2(rect.width(), 0.0))
+    }
+}
+
+/// Dilimin renkleri: (dilime göre bitiş, renk); boşluklar ön plan rengidir.
+pub fn colors(spans: &[Span], slice: Range<usize>, t: &EditorTheme) -> Vec<(usize, Color32)> {
+    let mut out: Vec<(usize, Color32)> = vec![];
+    let mut push = |end: usize, c: Color32| match out.last_mut() {
+        Some(l) if l.1 == c => l.0 = end,
+        _ => out.push((end, c)),
+    };
+    let mut at = slice.start;
+    let i = spans.partition_point(|s| s.range.end <= slice.start);
+    for s in spans[i..].iter().take_while(|s| s.range.start < slice.end) {
+        if s.range.start > at {
+            push(s.range.start - slice.start, t.foreground);
+        }
+        at = s.range.end.min(slice.end).max(at);
+        push(at - slice.start, (t.token)(s.kind));
+    }
+    if at < slice.end {
+        push(slice.len(), t.foreground);
+    }
+    out
+}
+
+impl EditorView {
+    pub(crate) fn gutter_width(&self, m: &Metrics, o: &EditorOptions, lines: usize) -> f32 {
+        if !o.line_numbers {
+            return MARK_W;
+        }
+        let digits = (lines.max(1).ilog10() + 1).max(3) as f32;
+        MARK_W + digits * m.char_width('0') + 10.0
+    }
+
+    pub(crate) fn paint_gutter(
+        &self,
+        ui: &egui::Ui,
+        rect: Rect,
+        m: &Metrics,
+        t: &EditorTheme,
+        o: &EditorOptions,
+        active: usize,
+    ) {
+        let p = ui.painter_at(rect);
+        p.rect_filled(rect, 0.0, t.gutter_background);
+        for r in self.caches.frame.rows.iter().filter(|r| r.row.is_first()) {
+            if self.has_bookmark(&r.row.lr) {
+                let c = pos2(rect.left() + MARK_W / 2.0, r.y + m.row_h / 2.0);
+                p.circle_filled(c, (m.row_h * 0.28).min(5.0), t.bookmark);
+            }
+            if o.line_numbers {
+                let color = if r.row.line == active {
+                    t.gutter_active
+                } else {
+                    t.gutter_foreground
+                };
+                let g = p.layout_no_wrap((r.row.line + 1).to_string(), m.font.clone(), color);
+                p.galley(pos2(rect.right() - 8.0 - g.size().x, r.y), g, color);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui_tests::theme;
+    use rp_syntax::TokenKind;
+
+    #[test]
+    fn colors_cover_the_slice() {
+        let t = theme();
+        let spans: Vec<_> = [2..5, 7..20]
+            .into_iter()
+            .map(|range| Span {
+                range,
+                kind: TokenKind::Keyword,
+            })
+            .collect();
+        let (f, k) = (t.foreground, (t.token)(TokenKind::Keyword));
+        assert_eq!(colors(&spans, 0..10, &t), [(2, f), (5, k), (7, f), (10, k)]);
+        assert_eq!(colors(&spans, 3..6, &t), [(2, k), (3, f)]);
+        assert_eq!(colors(&[], 0..4, &t), [(4, f)]);
+        assert_eq!(colors(&[], 4..4, &t), []);
+    }
+}
