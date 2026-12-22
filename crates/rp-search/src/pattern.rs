@@ -114,7 +114,7 @@ fn fold_literal(bytes: &[u8]) -> Hir {
     let mut parts = vec![];
     let mut rest = text;
     while let Some(i) = rest.find(TURKISH_I) {
-        parts.push(Hir::literal(rest[..i].as_bytes()));
+        parts.push(Hir::literal(&rest.as_bytes()[..i]));
         parts.push(Hir::class(Class::Unicode(turkish_class())));
         rest = &rest[i + rest[i..].chars().next().map_or(1, char::len_utf8)..];
     }

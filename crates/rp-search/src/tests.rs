@@ -354,6 +354,69 @@ fn replace_applies_and_undoes() {
     assert_eq!(b.snapshot().read(0..99), "bir\r\niki\r\nüç".as_bytes());
 }
 
+/// Gerçek buffer'da çok parçalı belge: harf harf eklenmiş metin.
+#[test]
+fn fragmented_buffer() {
+    let mut b = Buffer::from_bytes("ş-ş-ş-\r\n".repeat(200).into_bytes());
+    let len = b.snapshot().len();
+    let edits: Vec<_> = (0..len)
+        .filter(|&i| b.snapshot().byte_at(i) == Some(b'-'))
+        .map(|i| Edit {
+            range: i..i + 1,
+            insert: "ey".into(),
+        })
+        .collect();
+    b.edit(&edits, &[], &[], false).unwrap();
+    let s = b.snapshot();
+    assert!(s.chunks(0..s.len()).count() > 100);
+    let text = String::from_utf8(s.read(0..s.len())).unwrap();
+    for p in ["şey", "yş", r"^(şey)+$", r"\bşey", r"y\r\nş", r"\w+"] {
+        let m = matcher(p, "rc");
+        let want: Vec<_> = oracle(p, true).find_iter(&text).map(|m| m.range()).collect();
+        assert!(!want.is_empty());
+        assert_eq!(all(&m, &s, 0..s.len()), want, "{p}");
+        assert_eq!(
+            m.find_prev(&s, s.len(), &Cancel::default()).as_ref(),
+            want.last(),
+            "{p}"
+        );
+    }
+}
+
+/// Elle çalıştırılır: `cargo test --release -p rp-search -- --ignored --nocapture`
+#[test]
+#[ignore = "başarım ölçümü, 1 GB geçici dosya yazar"]
+fn throughput() {
+    use std::io::Write;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("buyuk.log");
+    let block = "2026-12-22 bilgi: şu işlem tamamlandı, süre 12 ms\r\n".repeat(20_000);
+    let mut f = fs::File::create(&path).unwrap();
+    for _ in 0..(1 << 30) / block.len() {
+        f.write_all(block.as_bytes()).unwrap();
+    }
+    f.write_all(b"HEDEF son").unwrap();
+    drop(f);
+    let s = rp_text::open(&path, None).unwrap().buffer.snapshot();
+    let c = Cancel::default();
+    for (p, flags) in [
+        ("HEDEF", "c"),
+        ("hedef", ""),
+        ("hedefi", ""),
+        ("hedef", "w"),
+        (r"HED\w+ s", "rc"),
+        (r"\bHEDEF\b", "rc"),
+    ] {
+        let m = matcher(p, flags);
+        let t = std::time::Instant::now();
+        let hit = m.find_next(&s, 0, &c).is_some();
+        println!("{p:12} {flags:3} ileri {:?} bulundu={hit}", t.elapsed());
+        let t = std::time::Instant::now();
+        m.find_prev(&s, s.len() - 9, &c);
+        println!("{p:12} {flags:3} geri  {:?}", t.elapsed());
+    }
+}
+
 #[test]
 fn cancellation() {
     let s = snap(&b"a".repeat(1000));
@@ -472,7 +535,6 @@ fn folder_offsets_and_excerpt() {
     assert!(!h.text.contains('\u{FFFD}'));
 }
 
-/// Kod çözme rp-text'in işidir; oradaki geçici gerçekleme çözmüyorsa bu denetim atlanır.
 #[test]
 fn folder_decodes_legacy_encodings() {
     let dir = tempfile::tempdir().unwrap();
@@ -484,10 +546,8 @@ fn folder_decodes_legacy_encodings() {
         .collect();
     let path = dir.path().join("a.txt");
     fs::write(&path, &utf16).unwrap();
-    let s = rp_text::open(&path, None).unwrap().buffer.snapshot();
-    if s.read(0..s.len()) != text.as_bytes() {
-        return;
-    }
+    // BOM'suz UTF-16
+    fs::write(dir.path().join("c.txt"), &utf16[2..]).unwrap();
     // Windows-1254: ü=FC ç=E7 ş=FE ı=FD
     fs::write(
         dir.path().join("b.txt"),
@@ -495,7 +555,7 @@ fn folder_decodes_legacy_encodings() {
     )
     .unwrap();
     let hits = folder(dir.path(), query("ŞARKI", ""), "", true, 1 << 20);
-    assert_eq!(names(&hits), ["a.txt", "b.txt"]);
+    assert_eq!(names(&hits), ["a.txt", "b.txt", "c.txt"]);
     assert!(hits.iter().all(|h| h.line == 1 && h.text == "Türkçe şarkı hedef"));
 }
 

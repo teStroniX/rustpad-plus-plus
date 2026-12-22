@@ -58,6 +58,19 @@ fn ctx() -> OpContext<'static> {
     }
 }
 
+/// Belgeyi tek tek eklemelerle kurar; piece tree'de çok parça oluşur.
+fn fragmented(doc: &[u8]) -> Buffer {
+    let mut b = Buffer::from_bytes(vec![]);
+    for c in doc.chunks(3).rev() {
+        let edit = Edit {
+            range: 0..0,
+            insert: c.to_vec(),
+        };
+        b.edit(&[edit], &[], &[], false).unwrap();
+    }
+    b
+}
+
 /// Uygular, buffer'da dener, geri almanın içeriği geri getirdiğini denetler.
 fn run(
     op: Op,
@@ -65,7 +78,11 @@ fn run(
     sels: &[Selection],
     ctx: &OpContext,
 ) -> Result<(Vec<u8>, Vec<Selection>), OpError> {
-    let mut b = Buffer::from_bytes(doc.to_vec());
+    let mut b = if doc.len() < 500 {
+        fragmented(doc)
+    } else {
+        Buffer::from_bytes(doc.to_vec())
+    };
     let c = apply(op, &b.snapshot(), sels, ctx)?;
     b.edit(&c.edits, sels, &c.selections, false).unwrap();
     let after = b.snapshot();

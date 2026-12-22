@@ -153,7 +153,7 @@ pub(crate) fn line_scopes(s: &Snapshot, sels: &[Selection]) -> Vec<Range<usize>>
 pub(crate) fn scopes(s: &Snapshot, sels: &[Selection]) -> Vec<Range<usize>> {
     let picked: Vec<_> = sels.iter().filter(|x| !x.is_empty()).copied().collect();
     if picked.is_empty() {
-        vec![0..s.len()]
+        std::iter::once(0..s.len()).collect()
     } else {
         line_scopes(s, &picked)
     }
@@ -166,7 +166,7 @@ fn prev_content_end(s: &Snapshot, start: usize) -> usize {
 }
 
 fn ends_with_newline(s: &Snapshot) -> bool {
-    s.len() > 0 && s.byte_at(s.len() - 1) == Some(b'\n')
+    !s.is_empty() && s.byte_at(s.len() - 1) == Some(b'\n')
 }
 
 pub(crate) fn duplicate(s: &Snapshot, sels: &[Selection], ctx: &OpContext) -> Outcome {

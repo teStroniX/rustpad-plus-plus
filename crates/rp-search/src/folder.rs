@@ -92,7 +92,13 @@ fn parse_globs(q: &FolderQuery) -> Result<Override, SearchError> {
 }
 
 fn is_utf16(head: &[u8]) -> bool {
-    head.starts_with(&[0xFF, 0xFE]) || head.starts_with(&[0xFE, 0xFF])
+    if head.starts_with(&[0xFF, 0xFE]) || head.starts_with(&[0xFE, 0xFF]) {
+        return true;
+    }
+    // BOM'suz UTF-16: ASCII ağırlıklı metinde NUL'lar hep aynı yarıdadır.
+    let nul = |odd: usize| head.iter().skip(odd).step_by(2).filter(|&&b| b == 0).count();
+    let (even, odd, pairs) = (nul(0), nul(1), head.len() / 2);
+    pairs > 1 && even.max(odd) > pairs * 2 / 5 && even.min(odd) <= pairs / 20
 }
 
 fn is_binary(head: &[u8]) -> bool {
