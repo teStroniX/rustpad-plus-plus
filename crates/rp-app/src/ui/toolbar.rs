@@ -1,5 +1,6 @@
 //! Menünün altındaki simgeli araç çubuğu.
-use super::widgets::{Icon, icon_button, paint};
+use super::tools::{Tool, paint};
+use super::widgets::{Icon, icon_button};
 use crate::app::App;
 use crate::commands::{self, Cmd};
 use crate::i18n::T;
@@ -8,47 +9,48 @@ use egui::{Popup, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use rp_editor::Command as C;
 use rp_ops::Op;
 
-const BUTTON: f32 = 26.0;
+const BUTTON: f32 = 28.0;
+const ICON: f32 = 18.0;
 const GAP: f32 = 9.0;
 
 /// Ayraçlarla ayrılan gruplar.
-const GROUPS: &[&[(Cmd, Icon)]] = &[
+const GROUPS: &[&[(Cmd, Tool)]] = &[
     &[
-        (Cmd::New, Icon::NewFile),
-        (Cmd::Open, Icon::OpenFolder),
-        (Cmd::Save, Icon::Save),
-        (Cmd::SaveAll, Icon::SaveAll),
-        (Cmd::CloseTab, Icon::CloseFile),
+        (Cmd::New, Tool::NewFile),
+        (Cmd::Open, Tool::OpenFolder),
+        (Cmd::Save, Tool::Save),
+        (Cmd::SaveAll, Tool::SaveAll),
+        (Cmd::CloseTab, Tool::CloseFile),
     ],
     &[
-        (Cmd::Edit(C::Cut), Icon::Cut),
-        (Cmd::Edit(C::Copy), Icon::Copy),
-        (Cmd::Paste, Icon::Paste),
+        (Cmd::Edit(C::Cut), Tool::Cut),
+        (Cmd::Edit(C::Copy), Tool::Copy),
+        (Cmd::Paste, Tool::Paste),
     ],
-    &[(Cmd::Edit(C::Undo), Icon::Undo), (Cmd::Edit(C::Redo), Icon::Redo)],
+    &[(Cmd::Edit(C::Undo), Tool::Undo), (Cmd::Edit(C::Redo), Tool::Redo)],
     &[
-        (Cmd::Find, Icon::Find),
-        (Cmd::Replace, Icon::Replace),
-        (Cmd::FindInFolder, Icon::FindInFolder),
+        (Cmd::Find, Tool::Find),
+        (Cmd::Replace, Tool::Replace),
+        (Cmd::FindInFolder, Tool::FindInFolder),
     ],
-    &[(Cmd::ZoomIn, Icon::ZoomIn), (Cmd::ZoomOut, Icon::ZoomOut)],
+    &[(Cmd::ZoomIn, Tool::ZoomIn), (Cmd::ZoomOut, Tool::ZoomOut)],
     &[
-        (Cmd::Edit(C::Outdent), Icon::Outdent),
-        (Cmd::Edit(C::Indent), Icon::Indent),
-        (Cmd::Op(Op::ToggleLineComment), Icon::Comment),
-    ],
-    &[
-        (Cmd::Edit(C::ToggleBookmark), Icon::Bookmark),
-        (Cmd::Edit(C::PrevBookmark), Icon::PrevBookmark),
-        (Cmd::Edit(C::NextBookmark), Icon::NextBookmark),
+        (Cmd::Edit(C::Outdent), Tool::Outdent),
+        (Cmd::Edit(C::Indent), Tool::Indent),
+        (Cmd::Op(Op::ToggleLineComment), Tool::Comment),
     ],
     &[
-        (Cmd::Sidebar, Icon::Sidebar),
-        (Cmd::WordWrap, Icon::WordWrap),
-        (Cmd::Whitespace, Icon::Whitespace),
-        (Cmd::Minimap, Icon::Minimap),
+        (Cmd::Edit(C::ToggleBookmark), Tool::Bookmark),
+        (Cmd::Edit(C::PrevBookmark), Tool::PrevBookmark),
+        (Cmd::Edit(C::NextBookmark), Tool::NextBookmark),
     ],
-    &[(Cmd::Split, Icon::Split), (Cmd::Compare, Icon::Compare)],
+    &[
+        (Cmd::Sidebar, Tool::Sidebar),
+        (Cmd::WordWrap, Tool::WordWrap),
+        (Cmd::Whitespace, Tool::Whitespace),
+        (Cmd::Minimap, Tool::Minimap),
+    ],
+    &[(Cmd::Split, Tool::Split), (Cmd::Compare, Tool::Compare)],
 ];
 
 /// Düğmelerin soldan uzaklıkları; sığmayanlar listede yoktur.
@@ -105,7 +107,7 @@ impl App {
         });
     }
 
-    fn tool(&mut self, ui: &mut Ui, rect: Rect, cmd: Cmd, icon: Icon) {
+    fn tool(&mut self, ui: &mut Ui, rect: Rect, cmd: Cmd, icon: Tool) {
         let Some(d) = commands::find(cmd) else { return };
         // Kaydedilecek bir şey yoksa disket sönük durur.
         let on = self.enabled(cmd)
@@ -140,9 +142,9 @@ impl App {
             (false, _) => p.weak.gamma_multiply(0.4),
             (true, true) => p.accent,
             (true, false) if r.hovered() => p.text,
-            (true, false) => p.text.gamma_multiply(0.8),
+            (true, false) => p.text.gamma_multiply(0.9),
         };
-        paint(ui, icon, rect.center(), 16.0, color);
+        paint(ui, icon, rect.center(), ICON, color);
         if r.clicked() {
             self.queue.push(cmd);
             self.focus_editor = true;

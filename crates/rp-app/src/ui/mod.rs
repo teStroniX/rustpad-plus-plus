@@ -10,6 +10,7 @@ mod sidebar_panel;
 mod status;
 mod tabbar;
 mod toolbar;
+mod tools;
 mod widgets;
 
 pub use menu::MenuKeys;
