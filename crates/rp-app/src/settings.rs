@@ -1,6 +1,7 @@
 //! Kullanıcı ayarları (`settings.toml`) ve makine durumu (`state.toml`).
 use crate::fsutil::{move_aside, write_atomic};
 use crate::i18n::Lang;
+use crate::terminal::{StartIn, Terminal};
 use rp_ops::{FormatOptions, KeywordCase, Syntax};
 use rp_text::{Eol, FileFormat};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -222,6 +223,9 @@ pub struct Settings {
     pub final_newline: bool,
     /// Kaydedilmemiş değişikliği olmayan dosya diskte değişince sorulmadan yenilenir.
     pub auto_reload: bool,
+    pub terminal: Terminal,
+    pub terminal_command: String,
+    pub terminal_start: StartIn,
     // Bundan sonrakiler TOML'da tablo olduğu için sonda durur.
     pub format: FormatSettings,
     /// Değiştirilmiş kısayollar.
@@ -261,6 +265,9 @@ impl Default for Settings {
             trim_on_save: false,
             final_newline: false,
             auto_reload: false,
+            terminal: Terminal::Auto,
+            terminal_command: String::new(),
+            terminal_start: StartIn::File,
             format: Default::default(),
             keys: Default::default(),
             run: Default::default(),

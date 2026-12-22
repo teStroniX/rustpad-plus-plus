@@ -195,6 +195,7 @@ impl App {
                     (Cmd::SaveAs, T::SaveAs, false),
                     (Cmd::CopyPath, T::CopyPath, true),
                     (Cmd::Reveal, T::Reveal, false),
+                    (Cmd::Terminal, T::OpenTerminal, false),
                     (Cmd::MoveToOtherView, T::MoveToOtherView, true),
                     (Cmd::Split, T::Split, false),
                 ] {
@@ -203,7 +204,7 @@ impl App {
                     }
                     let doc = &self.ws.docs[&self.ws.panes[pane].tabs[i].doc];
                     let on = match cmd {
-                        Cmd::CopyPath => doc.path.is_some(),
+                        Cmd::CopyPath | Cmd::Terminal => doc.path.is_some(),
                         Cmd::Reveal => doc.stamp.is_some(),
                         _ => true,
                     };

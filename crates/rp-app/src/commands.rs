@@ -54,6 +54,8 @@ pub enum Cmd {
     /// Açık dosyayı diline göre çalıştırır.
     Run,
     RunCommands,
+    Terminal,
+    PickTerminal,
     Compare,
     NextDiff,
     PrevDiff,
@@ -470,6 +472,8 @@ pub static COMMANDS: &[Def] = &[
     //
     def(X, Cmd::Run, T::Run, &[key(Key::F5)]),
     def(X, Cmd::RunCommands, T::RunCommands, &[]),
+    def(X, Cmd::Terminal, T::OpenTerminal, &[shift(key(Key::F5))]).sep(),
+    def(X, Cmd::PickTerminal, T::PickTerminal, &[]),
     def(X, Cmd::Compare, T::Compare, &[ctrl(Key::F7)]).sep(),
     def(X, Cmd::NextDiff, T::NextDiff, &[key(Key::F7)]),
     def(X, Cmd::PrevDiff, T::PrevDiff, &[shift(key(Key::F7))]),

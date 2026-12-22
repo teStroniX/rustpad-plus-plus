@@ -10,6 +10,7 @@ Rustpad++ is an independent project. It is not affiliated with or endorsed by No
 - 16 themes with live preview: our own dark and light, Dracula, One Dark, One Light, Monokai, Nord, Tokyo Night, Catppuccin Mocha and Latte, Gruvbox and Solarized in dark and light, GitHub Dark and Light (some colors are adjusted for readability)
 - Multiple cursors, column selection, bookmarks, line operations
 - Run the open file with F5 in its own console window, using the installed program for its language (Python, JavaScript, PowerShell, Go, Rust and others); the command for each extension can be changed in the settings
+- Open a terminal in the folder of the file or in the open folder: Windows Terminal, PowerShell, Command Prompt, Git Bash or your own command
 - Format or minify the document by its type: JSON, SQL, XML, HTML, CSS, SCSS, Less, JavaScript and TypeScript; indentation, SQL keyword case, line breaks and formatting on save can be set
 - Full-screen settings page: font, line height, ruler, bracket closing, clean-up on save, defaults for new files and more
 - Every shortcut can be changed
@@ -64,6 +65,7 @@ Default shortcuts; change them in Settings > Shortcuts (Ctrl+,).
 | Ctrl+Alt+↑ / ↓ | Add a cursor above / below |
 | Alt+drag | Column selection |
 | F5 | Run the open file |
+| Shift+F5 | Open a terminal in the folder of the file |
 | Ctrl+F7 | Start / end comparison |
 | F7 / Shift+F7 | Next / previous difference |
 | F9 / Shift+F9 | Copy the difference to the right / left (or all differences in the selection) |

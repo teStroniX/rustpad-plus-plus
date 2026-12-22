@@ -9,6 +9,7 @@ use crate::pick::{Item, Pick, PickAction, PickKind};
 use crate::prompts::Prompt;
 use crate::run::{self, Refused};
 use crate::settings::ThemePref;
+use crate::terminal::{self, StartIn, Terminal};
 use crate::theme;
 use crate::ui::settings_page::Page;
 use eframe::Frame;
@@ -138,6 +139,11 @@ impl App {
                 ctx.send_viewport_cmd(ViewportCommand::Fullscreen(!on));
             }
             Cmd::Run => self.run_file(frame),
+            Cmd::Terminal => {
+                let dir = self.terminal_dir();
+                self.start_terminal(self.settings.terminal, &dir);
+            }
+            Cmd::PickTerminal => self.open_terminal_pick(),
             Cmd::RunCommands => self.open_settings(Page::Run),
             Cmd::Compare => self.toggle_compare(frame),
             Cmd::NextDiff | Cmd::PrevDiff => self.go_to_diff(cmd == Cmd::NextDiff),
@@ -216,6 +222,53 @@ impl App {
         if let Err(text) = result {
             self.toasts.error(text);
         }
+    }
+
+    /// Ayara göre etkin dosyanın veya açık klasörün yolu.
+    fn terminal_dir(&self) -> PathBuf {
+        let (file, folder) = (self.active_dir(), self.tree.root.clone());
+        let dir = match self.settings.terminal_start {
+            StartIn::File => file.or(folder),
+            StartIn::Folder => folder.or(file),
+        };
+        let home = || std::env::var_os("USERPROFILE").map(PathBuf::from);
+        dir.or_else(home).unwrap_or_else(|| "C:\\".into())
+    }
+
+    pub fn start_terminal(&mut self, kind: Terminal, dir: &std::path::Path) {
+        let command = &self.settings.terminal_command;
+        if kind == Terminal::Custom && command.trim().is_empty() {
+            self.toasts.error(self.t(T::TerminalEmpty));
+            return;
+        }
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let result = match terminal::plan(kind, command, dir, &path) {
+            Ok(p) => (self.open_terminal)(&p).map_err(|e| format!("{}: {e}", dir.display())),
+            Err(name) => Err(fill(self.t(T::TerminalMissing), &[&name])),
+        };
+        if let Err(text) = result {
+            self.toasts.error(text);
+        }
+    }
+
+    fn open_terminal_pick(&mut self) {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let mut all = terminal::installed(&path);
+        if !self.settings.terminal_command.trim().is_empty() {
+            all.push((Terminal::Custom, self.t(T::TerminalCustom)));
+        }
+        let dir = self.terminal_dir();
+        let item = |(kind, name): (Terminal, &str)| {
+            let detail = match kind {
+                Terminal::Custom => self.settings.terminal_command.trim().to_owned(),
+                _ => String::new(),
+            };
+            let mut i = Item::new(name.to_owned(), PickAction::Terminal(kind, dir.clone())).detail(detail);
+            i.current = kind == self.settings.terminal;
+            i
+        };
+        let items = all.into_iter().map(item).collect();
+        self.pick = Some(Pick::from_items(PickKind::Terminal, items));
     }
 
     /// Menüde onay işareti gösterilecek komutlar.
@@ -347,6 +400,10 @@ impl App {
                 if let Some(id) = self.ws.active_id() {
                     self.start_compare(id, other);
                 }
+            }
+            PickAction::Terminal(kind, dir) => {
+                self.start_terminal(kind, &dir);
+                self.focus_editor = true;
             }
             PickAction::CompareFile => {
                 let dir = self.active_dir();

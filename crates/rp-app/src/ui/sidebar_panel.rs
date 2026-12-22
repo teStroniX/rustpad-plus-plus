@@ -47,7 +47,7 @@ impl App {
         }
         let rows = self.tree.rows();
         let active = self.active_path().map(|p| path_key(&p));
-        let mut clicked = None;
+        let (mut clicked, mut terminal, mut problem) = (None, None, None);
         ui.spacing_mut().item_spacing.y = 0.0;
         let area = ScrollArea::vertical().id_salt("tree").auto_shrink(false);
         area.show_rows(ui, ROW, rows.len(), |ui, range| {
@@ -66,11 +66,38 @@ impl App {
                 paint(ui, icon, pos2(x, y), 13.0, p.weak);
                 x += 12.0;
                 text_in(ui, pos2(x, y), rect.right() - x, &t.entry.name, 13.0, p.text);
+                r.context_menu(|ui| {
+                    theme::menu_style(ui.style_mut());
+                    ui.set_min_width(190.0);
+                    let path = &t.entry.path;
+                    if ui.button(self.t(T::TerminalHere)).clicked() {
+                        let dir = if t.entry.is_dir {
+                            Some(&**path)
+                        } else {
+                            path.parent()
+                        };
+                        terminal = dir.map(std::path::Path::to_path_buf);
+                    }
+                    if ui.button(self.t(T::Reveal)).clicked()
+                        && let Err(e) = crate::files::reveal(path)
+                    {
+                        problem = Some(e.to_string());
+                    }
+                    if ui.button(self.t(T::CopyPath)).clicked() {
+                        ui.ctx().copy_text(path.to_string_lossy().into_owned());
+                    }
+                });
                 if r.clicked() {
                     clicked = Some(i);
                 }
             }
         });
+        if let Some(dir) = terminal {
+            self.start_terminal(self.settings.terminal, &dir);
+        }
+        if let Some(text) = problem {
+            self.toasts.error(text);
+        }
         if let Some(i) = clicked {
             let e = &rows[i].entry;
             if e.is_dir {

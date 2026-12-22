@@ -62,6 +62,7 @@ impl Places {
 }
 
 /// Programı başlatan işlev; testler gerçek pencere açmasın diye değiştirilebilir.
+pub type TerminalLauncher = Box<dyn FnMut(&crate::terminal::Plan) -> std::io::Result<()>>;
 pub type Launcher = Box<dyn FnMut(&crate::run::Plan, &str, &str) -> std::io::Result<()>>;
 
 pub struct App {
@@ -97,6 +98,7 @@ pub struct App {
     /// Kaydı bitince çalıştırılacak belge.
     pub run_after_save: Option<DocId>,
     pub launcher: Launcher,
+    pub open_terminal: TerminalLauncher,
     pub closed: Vec<PathBuf>,
     watcher: Watcher,
     was_focused: bool,
@@ -175,6 +177,7 @@ impl App {
             save_queue: VecDeque::new(),
             run_after_save: None,
             launcher: Box::new(crate::run::launch),
+            open_terminal: Box::new(crate::terminal::launch),
             closed: vec![],
             was_focused: true,
             queue: vec![],

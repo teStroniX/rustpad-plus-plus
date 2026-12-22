@@ -247,13 +247,13 @@ fn above(file: &Path, wanted: impl Fn(&str) -> bool) -> Option<PathBuf> {
     })
 }
 
-fn system(name: &str) -> PathBuf {
+pub fn system(name: &str) -> PathBuf {
     let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
     PathBuf::from(root).join("System32").join(name)
 }
 
 /// Programı yalnızca `PATH` içinde arar; belgenin klasöründeki aynı adlı dosya çalışmaz.
-fn find(name: &str, path: &OsStr) -> Option<PathBuf> {
+pub fn find(name: &str, path: &OsStr) -> Option<PathBuf> {
     let dirs: Vec<PathBuf> = std::env::split_paths(path).filter(|d| d.is_absolute()).collect();
     let within = |dir: &Path, name: &str| {
         ["exe", "cmd", "bat"]

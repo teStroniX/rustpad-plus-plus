@@ -2,15 +2,17 @@
 use super::widgets::{Icon, icon_button, row, switch, text_in};
 use crate::app::App;
 use crate::fonts;
-use crate::i18n::{Lang, T};
+use crate::i18n::{Lang, T, fill};
 use crate::settings::{
     FormatIndent, FormatSettings, LanguagePref, NewEncoding, NewEol, Settings, SqlKeywords, ThemePref,
 };
+use crate::terminal::{self, StartIn, Terminal};
 use crate::theme::{self, Palette};
 use egui::text::LayoutJob;
 use egui::{
     Align, CentralPanel, ComboBox, DragValue, FontId, Frame, Key, Layout, Margin, Panel, Popup, Rect,
-    RichText, Role, ScrollArea, Sense, Slider, Stroke, Ui, UiBuilder, WidgetInfo, emath, pos2, vec2,
+    RichText, Role, ScrollArea, Sense, Slider, Stroke, TextEdit, TextStyle, Ui, UiBuilder, WidgetInfo, emath,
+    pos2, vec2,
 };
 use rp_ops::{Op, OpContext, Syntax};
 use rp_text::{Buffer, Eol};
@@ -29,10 +31,11 @@ pub enum Page {
     Format,
     Keys,
     Run,
+    Terminal,
 }
 
 impl Page {
-    pub const ALL: [(Self, T); 7] = [
+    pub const ALL: [(Self, T); 8] = [
         (Self::General, T::PageGeneral),
         (Self::Look, T::PageLook),
         (Self::Editor, T::PageEditor),
@@ -40,6 +43,7 @@ impl Page {
         (Self::Format, T::PageFormat),
         (Self::Keys, T::PageKeys),
         (Self::Run, T::PageRun),
+        (Self::Terminal, T::PageTerminal),
     ];
 }
 
@@ -51,6 +55,7 @@ pub struct SettingsUi {
     pub capture: Option<super::keys_page::Capture>,
     pub filter: String,
     fonts: Vec<&'static str>,
+    terminals: Vec<(Terminal, &'static str)>,
 }
 
 impl App {
@@ -66,6 +71,10 @@ impl App {
         self.settings_ui.page = page;
         self.settings_ui.capture = None;
         self.run_rows = None;
+        if page == Page::Terminal {
+            let path = std::env::var_os("PATH").unwrap_or_default();
+            self.settings_ui.terminals = terminal::installed(&path);
+        }
         if page == Page::Run {
             self.open_run_commands();
         }
@@ -147,6 +156,7 @@ impl App {
                                 Page::Format => self.format_page(ui, p),
                                 Page::Keys => self.keys_page(ui, p),
                                 Page::Run => self.run_page(ui),
+                                Page::Terminal => self.terminal_page(ui, p),
                             }
                         });
                     });
@@ -154,6 +164,50 @@ impl App {
         if close {
             self.close_settings();
         }
+    }
+
+    fn terminal_page(&mut self, ui: &mut Ui, p: &Palette) {
+        let lang = self.lang;
+        let t = |k| lang.t(k);
+        let s = &mut self.settings;
+        let found = &self.settings_ui.terminals;
+        card(ui, p, None, |ui| {
+            let first = found.first().map_or("cmd", |f| f.1);
+            let auto = fill(t(T::TerminalAuto), &[first]);
+            let mut all = vec![(Terminal::Auto, auto.as_str())];
+            all.extend(found);
+            // Seçilmiş ama artık kurulu olmayan terminal başka bir ad altında görünmesin.
+            let lost = terminal::KNOWN.iter().find(|k| k.0 == s.terminal);
+            let lost = lost.filter(|k| !found.contains(k));
+            let label = lost.map(|k| fill(t(T::RunNotFound), &[k.1]));
+            if let (Some(k), Some(l)) = (lost, &label) {
+                all.push((k.0, l));
+            }
+            all.push((Terminal::Custom, t(T::TerminalCustom)));
+            choose(ui, lang, T::TerminalApp, None, &mut s.terminal, &all);
+            if s.terminal == Terminal::Custom {
+                let title = t(T::TerminalCustom);
+                item(ui, title, t(T::TerminalCommandHint), 380.0, |ui| {
+                    let edit = TextEdit::singleline(&mut s.terminal_command)
+                        .font(TextStyle::Monospace)
+                        .hint_text(t(T::TerminalExample));
+                    ui.add_sized([ui.available_width(), 26.0], edit)
+                        .widget_info(|| WidgetInfo::labeled(Role::TextInput, true, title));
+                });
+            }
+            let starts = [
+                (StartIn::File, t(T::StartFile)),
+                (StartIn::Folder, t(T::StartFolder)),
+            ];
+            let hint = Some(T::TerminalStartHint);
+            choose(ui, lang, T::TerminalStart, hint, &mut s.terminal_start, &starts);
+        });
+        reset(ui, lang, s, |s| {
+            let d = Settings::default();
+            s.terminal = d.terminal;
+            s.terminal_command = d.terminal_command;
+            s.terminal_start = d.terminal_start;
+        });
     }
 
     fn general_page(&mut self, ui: &mut Ui, p: &Palette) {

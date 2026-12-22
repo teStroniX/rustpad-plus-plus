@@ -26,6 +26,7 @@ mod search;
 mod session;
 mod settings;
 mod sidebar;
+mod terminal;
 #[cfg(test)]
 mod tests;
 mod theme;

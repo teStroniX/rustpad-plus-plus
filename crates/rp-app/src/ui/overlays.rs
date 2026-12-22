@@ -74,6 +74,7 @@ impl App {
             PickKind::Recent => T::RecentFiles,
             PickKind::Compare => T::CompareWith,
             PickKind::Theme => T::PickTheme,
+            PickKind::Terminal => T::PickTerminal,
         });
         // Denenen tema gölgesiz görünsün.
         let shade = if pick.kind == PickKind::Theme { 0 } else { 40 };

@@ -2,6 +2,7 @@
 use super::{Env, start};
 use crate::commands::{Cmd, find};
 use crate::settings::{NewEncoding, NewEol, SqlKeywords};
+use crate::terminal::{Plan, StartIn, Terminal};
 use crate::ui::settings_page::Page;
 use egui::{Key, Modifiers};
 use egui_kittest::kittest::Queryable;
@@ -246,4 +247,54 @@ fn chosen_font_is_applied() {
         e.h.run_steps(3);
         assert_eq!(first(&e), "editor:Consolas");
     }
+}
+
+#[test]
+fn terminal_opens_where_the_settings_say() {
+    use std::sync::{Arc, Mutex};
+    let (dir, data, file) = setup("a.txt", "x");
+    let folder = dir.path().join("work");
+    fs::create_dir(&folder).unwrap();
+    let mut e = start(&data, &[&file]);
+    let runs: Arc<Mutex<Vec<Plan>>> = Default::default();
+    let log = runs.clone();
+    e.app().open_terminal = Box::new(move |p| {
+        log.lock().unwrap().push(p.clone());
+        Ok(())
+    });
+    let last = || runs.lock().unwrap().last().cloned().unwrap();
+    e.keys(Modifiers::SHIFT, Key::F5);
+    assert_eq!(last().dir, dir.path());
+    // Klasör seçiliyken panelde klasör yoksa dosyanınki kalır.
+    e.app().settings.terminal_start = StartIn::Folder;
+    e.app().settings.terminal = Terminal::CommandPrompt;
+    e.keys(Modifiers::SHIFT, Key::F5);
+    assert_eq!(last().dir, dir.path());
+    assert!(last().program.ends_with("cmd.exe"));
+    e.app().tree.root = Some(folder.clone());
+    e.keys(Modifiers::SHIFT, Key::F5);
+    assert_eq!(last().dir, folder);
+    // Başka terminal bir kez için seçilir; ayar değişmez.
+    e.app().queue.push(Cmd::PickTerminal);
+    e.h.run_steps(3);
+    e.type_text("windows powershell");
+    e.keys(Modifiers::NONE, Key::Enter);
+    assert!(last().program.ends_with("powershell.exe"));
+    assert_eq!(e.app().settings.terminal, Terminal::CommandPrompt);
+    let count = runs.lock().unwrap().len();
+    assert_eq!(count, 4);
+    // Boş özel komut açıklanır; sayfada yazılan komut kullanılır.
+    e.app().settings.terminal = Terminal::Custom;
+    e.keys(Modifiers::SHIFT, Key::F5);
+    assert!(e.app().toasts.0.last().unwrap().text.contains("empty"));
+    open(&mut e, Page::Terminal);
+    let inputs = e.h.get_all_by_label("Custom command");
+    inputs.last().unwrap().focus();
+    e.h.run_steps(2);
+    e.type_text("cmd /k dir {dir}");
+    e.keys(Modifiers::NONE, Key::Escape);
+    e.keys(Modifiers::SHIFT, Key::F5);
+    assert_eq!(last().args, format!("/k dir \"{}\"", folder.display()));
+    let saved = fs::read_to_string(data.join("settings.toml")).unwrap();
+    assert!(saved.contains("terminal = \"custom\""), "{saved}");
 }
