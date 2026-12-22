@@ -132,8 +132,31 @@ fn bulk_edit_and_undo() {
     let edits: Vec<_> = (0..200_000).map(|i| ed(i * 8..i * 8 + 3, b"x\ny")).collect();
     b.edit(&edits, &[], &[], false).unwrap();
     check(&b.snapshot(), &splice(&data, &edits), &[1, 77_777, 1_599_998]);
-    b.undo().unwrap();
+    let after = all(&b);
+    let u = b.undo().unwrap();
     assert_eq!(all(&b), data);
+    assert!(splice(&after, &u.edits) == data);
+    let r = b.redo().unwrap();
+    assert!(r.edits == edits && all(&b) == after);
+    // Parçalı ağaç üzerinde, farklı boylarda ve aralıklarda ikinci toplu düzenleme.
+    let more: Vec<_> = (0..150_000)
+        .map(|i| {
+            let p = i * 10 + i % 7;
+            ed(p..p + i % 4, &b"\nuzun metin"[..i % 11])
+        })
+        .collect();
+    b.edit(&more, &[], &[], false).unwrap();
+    let want = splice(&after, &more);
+    check(&b.snapshot(), &want, &[5, 700_001, 1_400_000]);
+    let u = b.undo().unwrap();
+    assert!(splice(&want, &u.edits) == after && all(&b) == after);
+    assert!(b.redo().unwrap().edits == more);
+    // Aynı noktaya yığılmış eklemeler (yaprak bölünemez).
+    let stacked: Vec<_> = (0..100_000).map(|i| ed(3..3, &[b'a' + (i % 26) as u8])).collect();
+    b.edit(&stacked, &[], &[], false).unwrap();
+    assert!(all(&b) == splice(&want, &stacked));
+    let u = b.undo().unwrap();
+    assert!(u.edits.len() == 100_000 && all(&b) == want);
 }
 
 #[test]

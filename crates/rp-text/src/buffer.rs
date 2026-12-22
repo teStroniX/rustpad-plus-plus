@@ -1,6 +1,7 @@
 use crate::adds::{AddStore, AddWriter};
 use crate::source::{Data, SourceHandle};
 use crate::tree::{self, Ctx, Op, Piece, Tree};
+use std::mem::MaybeUninit;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -372,15 +373,7 @@ impl Buffer {
     pub fn undo(&mut self) -> Option<UndoOutcome> {
         let step = self.undo.pop()?;
         self.sealed = true;
-        let mut shift = Shift::default();
-        let edits = step
-            .changes
-            .iter()
-            .map(|c| Edit {
-                range: shift.after(c),
-                insert: step.before.read(c.start..c.end),
-            })
-            .collect();
+        let edits = outcome(&step.changes, &step.before, true);
         self.snap = step.before.clone();
         let selections = step.sel_before.clone();
         self.redo.push(step);
@@ -389,15 +382,7 @@ impl Buffer {
     pub fn redo(&mut self) -> Option<UndoOutcome> {
         let step = self.redo.pop()?;
         self.sealed = true;
-        let mut shift = Shift::default();
-        let edits = step
-            .changes
-            .iter()
-            .map(|c| Edit {
-                range: c.start..c.end,
-                insert: step.after.read(shift.after(c)),
-            })
-            .collect();
+        let edits = outcome(&step.changes, &step.after, false);
         self.snap = step.after.clone();
         let selections = step.sel_after.clone();
         self.undo.push(step);
@@ -422,8 +407,102 @@ impl Buffer {
     }
 }
 
+/// Artan sıralı aralıkları, her seferinde ağaca baştan inmeden okur.
+struct Reader<'a, I> {
+    snap: &'a Snapshot,
+    open: fn(&'a Snapshot, usize) -> I,
+    chunks: I,
+    chunk: &'a [u8],
+    /// `chunk`ın belgedeki başlangıcı.
+    base: usize,
+}
+
+/// Aranan yere bu kadar parçada varılamazsa ağaçtan yeniden inilir.
+const READER_STEPS: usize = 32;
+
+fn chunks_from(snap: &Snapshot, pos: usize) -> impl Iterator<Item = &[u8]> {
+    snap.chunks(pos..snap.len())
+}
+
+impl<'a, I: Iterator<Item = &'a [u8]>> Reader<'a, I> {
+    fn new(snap: &'a Snapshot, open: fn(&'a Snapshot, usize) -> I, pos: usize) -> Self {
+        Self {
+            snap,
+            open,
+            chunks: open(snap, pos),
+            chunk: &[],
+            base: pos,
+        }
+    }
+    /// `range` öncekilerden geride olmamalı.
+    fn read(&mut self, range: Range<usize>) -> Vec<u8> {
+        let mut out = Vec::with_capacity(range.len());
+        let (mut pos, mut steps) = (range.start, 0);
+        while pos < range.end {
+            let end = self.base + self.chunk.len();
+            if pos < end {
+                let stop = range.end.min(end);
+                out.extend_from_slice(&self.chunk[pos - self.base..stop - self.base]);
+                pos = stop;
+                continue;
+            }
+            self.base = end;
+            if out.is_empty() && steps == READER_STEPS {
+                self.chunks = (self.open)(self.snap, pos);
+                self.base = pos;
+            }
+            steps += 1;
+            match self.chunks.next() {
+                Some(c) => self.chunk = c,
+                None => break,
+            }
+        }
+        out
+    }
+}
+
+/// Geri alma (`undo`) veya yineleme düzenlemeleri. Metin, dönülen `target` görüntüsünden okunur.
+fn outcome(changes: &[Change], target: &Snapshot, undo: bool) -> Vec<Edit> {
+    let fill = |changes: &[Change], mut shift: Shift, out: &mut [MaybeUninit<Edit>]| {
+        let mut reader: Option<Reader<_>> = None;
+        for (c, slot) in changes.iter().zip(out) {
+            let (old, new) = (c.start..c.end, shift.after(c));
+            let (range, text) = if undo { (new, old) } else { (old, new) };
+            let reader = reader.get_or_insert_with(|| Reader::new(target, chunks_from, text.start));
+            slot.write(Edit {
+                range,
+                insert: reader.read(text),
+            });
+        }
+    };
+    let n = changes.len();
+    let mut edits = Vec::with_capacity(n);
+    let out = &mut edits.spare_capacity_mut()[..n];
+    let part = n.div_ceil(tree::threads()).max(tree::PAR_MIN);
+    std::thread::scope(|s| {
+        let mut shift = Shift::default();
+        let mut jobs = changes.chunks(part).zip(out.chunks_mut(part)).peekable();
+        while let Some((c, o)) = jobs.next() {
+            let from = shift;
+            // Son bölüm bu iş parçacığında yapılır.
+            if jobs.peek().is_none() {
+                fill(c, from, o);
+            } else {
+                for c in c {
+                    shift.after(c);
+                }
+                s.spawn(move || fill(c, from, o));
+            }
+        }
+    });
+    // GÜVENLİK: bölümler `n` yuvanın tamamını kaplar ve `fill` her birini yazar; bir iş
+    // parçacığı paniklerse `scope` buraya gelmeden panikler.
+    unsafe { edits.set_len(n) };
+    edits
+}
+
 /// Önceki değişikliklerin toplam kayması.
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 struct Shift {
     inserted: usize,
     removed: usize,
