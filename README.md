@@ -67,7 +67,7 @@ Ayarlar ve yedekler `%APPDATA%\Rustpad++` altındadır. Başka bir konum için `
 - 16 KB'tan uzun satırlar renklendirilmez. 64 MB üstü dosyalarda uzun blok yorumların rengi hatalı olabilir.
 - Açık bir büyük dosyanın diski veya ağ paylaşımı koparsa uygulama çökebilir.
 - Çok büyük bir belge sıralandıktan sonra yer imleri yerlerine kısa bir gecikmeyle (100 MB için yaklaşık 1 sn) gelir.
-- Karşılaştırmada satır sonu türü (CRLF/LF) fark sayılmaz, sözcük kaydırma kapanır. 4 KB'tan uzun satırların içindeki fark işaretlenmez.
+- Karşılaştırmada satır sonu türü (CRLF/LF) fark sayılmaz, sözcük kaydırma kapanır. 4 KB'tan uzun satırların içindeki fark işaretlenmez. Yaklaşık 4000 satırdan uzun değişen bloklarda satırlar benzerliğe göre değil sırayla eşleşir.
 - Eklenti, makro, yazdırma ve sağdan sola yazım yoktur.
 
 ## Yapı

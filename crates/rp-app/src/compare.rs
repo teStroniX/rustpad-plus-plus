@@ -24,10 +24,10 @@ struct Wanted {
     options: Options,
 }
 
-struct Shown {
+pub struct Shown {
     of: Wanted,
     hunks: Vec<Hunk>,
-    layers: [Arc<DiffLayer>; 2],
+    pub layers: [Arc<DiffLayer>; 2],
     /// Katmanların uyduğu satır sayıları.
     lines: [usize; 2],
     eol_differs: bool,
@@ -39,7 +39,7 @@ pub struct Compare {
     docs: [DocId; 2],
     /// Bölme karşılaştırma için açıldı; bitince birleştirilir.
     split: bool,
-    shown: Option<Shown>,
+    pub shown: Option<Shown>,
     running: bool,
     /// Büyük belgede en son görülen içerik ve ne zaman değiştiği.
     changed: Option<(Wanted, Instant)>,
@@ -70,7 +70,7 @@ fn side(h: &Hunk, i: usize) -> &Range<usize> {
 
 fn layers(c: Comparison) -> (Vec<Hunk>, [Arc<DiffLayer>; 2]) {
     let mut l = [DiffLayer::default(), DiffLayer::default()];
-    for h in &c.hunks {
+    for h in &c.parts {
         let common = h.left.len().min(h.right.len());
         for (i, only) in [DiffKind::Removed, DiffKind::Added].into_iter().enumerate() {
             let (r, other) = (side(h, i), side(h, 1 - i));

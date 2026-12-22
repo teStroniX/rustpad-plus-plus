@@ -1,5 +1,6 @@
 //! İki belgenin satır farkı ve değişen satırların içindeki farklar.
 mod lines;
+mod pair;
 
 use imara_diff::{Algorithm, Diff, InternedInput};
 use rp_text::Snapshot;
@@ -31,6 +32,9 @@ pub type Inner = (usize, Range<usize>);
 pub struct Comparison {
     /// Sıralı; aralarında her zaman en az bir ortak satır vardır.
     pub hunks: Vec<Hunk>,
+    /// Farkların ekrandaki dizilişi: benzer satırlar karşı karşıya gelsin diye bölünmüş hâli.
+    /// Her parçada satırlar baştan sırayla eşleşir, artanın karşısı boştur.
+    pub parts: Vec<Hunk>,
     /// Sol ve sağ; sıralı.
     pub inner: [Vec<Inner>; 2],
     /// Satırların en az birinde satır sonu türü farklı. Yalnızca hiç fark yoksa anlamlıdır.
@@ -50,9 +54,11 @@ pub fn compare(left: &Snapshot, right: &Snapshot, o: Options) -> Comparison {
     input.update_before(a.into_iter());
     input.update_after(b.into_iter());
     let hunks = lines::diff(&input);
-    let inner = inner(left, right, &hunks, o);
+    let parts = pair::parts(left, right, &hunks);
+    let inner = inner(left, right, &parts, o);
     Comparison {
         hunks,
+        parts,
         inner,
         eol_differs: ends_a != ends_b,
     }
@@ -100,10 +106,10 @@ fn is_space(b: u8) -> bool {
 }
 
 /// Karşılıklı satırların içindeki farklar.
-fn inner(left: &Snapshot, right: &Snapshot, hunks: &[Hunk], o: Options) -> [Vec<Inner>; 2] {
+fn inner(left: &Snapshot, right: &Snapshot, parts: &[Hunk], o: Options) -> [Vec<Inner>; 2] {
     let mut out = [vec![], vec![]];
     let mut budget = INNER_BUDGET;
-    for h in hunks {
+    for h in parts {
         for (l, r) in h.left.clone().zip(h.right.clone()) {
             let (Some(a), Some(b)) = (left.line_range(l), right.line_range(r)) else {
                 continue;
@@ -244,6 +250,44 @@ mod tests {
         assert_eq!(d.inner, [vec![], vec![]]);
     }
 
+    fn parts(a: &str, b: &str) -> Vec<(Range<usize>, Range<usize>)> {
+        let d = diff(a, b, Options::default());
+        assert_eq!(d.hunks.len(), 1);
+        d.parts.into_iter().map(|h| (h.left, h.right)).collect()
+    }
+
+    #[test]
+    fn similar_lines_face_each_other() {
+        let date = "DECLARE @TARIH SMALLDATETIME, @BASTARIH SMALLDATETIME, @GUN INT";
+        let sql = "DECLARE @SQLString NVARCHAR(4000),@X_CURSOR CURSOR, @GOREVNO VARCHAR(30)";
+        let sql2 = &sql.replace("DECLARE", "DECLARE ");
+        assert_eq!(
+            parts(&format!("{date}\n{sql}"), sql2),
+            [(0..1, 0..0), (1..2, 0..1)]
+        );
+        assert_eq!(
+            parts(sql2, &format!("{date}\n{sql}")),
+            [(0..0, 0..1), (0..1, 1..2)]
+        );
+        // Satır içi fark da benzeriyle hesaplanır: yalnızca fazladan boşluk.
+        let d = diff(&format!("{date}\n{sql}"), sql2, Options::default());
+        assert_eq!(d.inner, [vec![], vec![(0, 8..9)]]);
+        // Benzer çiftin iki yanındaki satırlar.
+        let (a, b) = (format!("eski not\n{sql}\nson"), format!("{sql2}\nyeni bir\niki"));
+        assert_eq!(parts(&a, &b), [(0..1, 0..0), (1..3, 0..3)]);
+    }
+
+    #[test]
+    fn unrelated_or_equally_similar_lines_pair_in_order() {
+        assert_eq!(parts("elma\narmut", "kiraz\nnar\nayva"), [(0..2, 0..3)]);
+        assert_eq!(parts("tutar = 10", "tutar = 20\ntutar = 30"), [(0..1, 0..2)]);
+        // Kısa ayraç, anlamlı satırın eşleşmesini bozmaz.
+        let call = "    hesapla(fiyat, adet, oran)";
+        let a = format!("{call}\n }}");
+        let b = format!("  }}\n{call};");
+        assert_eq!(parts(&a, &b), [(0..0, 0..1), (0..2, 1..2)]);
+    }
+
     #[test]
     fn pieces_of_an_edited_document_are_joined() {
         let mut b = Buffer::from_bytes("bir\niki\nüç".into());
@@ -280,6 +324,19 @@ mod tests {
             (i, j) = (h.left.end, h.right.end);
         }
         assert_eq!(x[i..], y[j..]);
+        // Parçalar farkları sırayla, eksiksiz kaplar.
+        let mut parts = d.parts.iter();
+        for h in &d.hunks {
+            let (mut l, mut r) = (h.left.start, h.right.start);
+            while (l, r) != (h.left.end, h.right.end) {
+                let p = parts.next().expect("eksik parça");
+                assert!(!p.left.is_empty() || !p.right.is_empty());
+                assert_eq!((l, r), (p.left.start, p.right.start));
+                (l, r) = (p.left.end, p.right.end);
+                assert!(l <= h.left.end && r <= h.right.end);
+            }
+        }
+        assert!(parts.next().is_none());
         for (side, lines) in [a, b].iter().zip(&d.inner) {
             let text: Vec<_> = side.split('\n').collect();
             for (l, r) in lines {
@@ -354,6 +411,18 @@ mod tests {
             let d = compare(&a, &b, Options::default());
             println!("{name}: {:?}, {} fark", t.elapsed(), d.hunks.len());
         }
+        // Benzer satırlı, uzunluğu farklı bloklar: eşleştirmenin en pahalı hâli.
+        let blocks = |k: usize, extra: usize| -> String {
+            let block = |b: usize| -> String {
+                let rows = (0..400 + extra).map(|i| line(b * 1000 + i * 3 + k));
+                rows.chain([format!("== blok {b}\n")]).collect()
+            };
+            (0..300).map(block).collect()
+        };
+        let (x, y) = (snap(&blocks(0, 0)), snap(&blocks(1, 50)));
+        let t = std::time::Instant::now();
+        let d = compare(&x, &y, Options::default());
+        println!("benzer bloklar: {:?}, {} parça", t.elapsed(), d.parts.len());
         let (x, y) = (snap(&noise(1)), snap(&noise(2)));
         let t = std::time::Instant::now();
         let d = compare(&x, &y, Options::default());

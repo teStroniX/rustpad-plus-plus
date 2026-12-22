@@ -306,6 +306,27 @@ fn a_file_open_under_another_path_is_still_compared() {
     std::fs::remove_dir(&link).unwrap();
 }
 
+/// Silinen satır, altındaki satırın benzerini karşısından itmez.
+#[test]
+fn similar_lines_share_a_row() {
+    let sql = "DECLARE @SQL NVARCHAR(4000), @IMLEC CURSOR";
+    let f = files(
+        &format!("BAS\nDECLARE @TARIH DATETIME\n{sql}\nSON"),
+        &format!("BAS\n{sql};\nSON"),
+    );
+    let mut e = begin(&f);
+    assert_eq!(compared(&mut e), Status::Differs(Some(0), 1));
+    e.h.run_steps(3);
+    let mut want = [rp_editor::DiffLayer::default(), rp_editor::DiffLayer::default()];
+    want[0].mark(1..2, rp_editor::DiffKind::Removed);
+    want[0].mark(2..3, rp_editor::DiffKind::Changed);
+    want[1].gap(1, 1);
+    want[1].mark(1..2, rp_editor::DiffKind::Changed);
+    want[1].set_inner(vec![(1, sql.len()..sql.len() + 1)]);
+    let shown = e.app().compare.as_ref().unwrap().shown.as_ref().unwrap();
+    assert_eq!(shown.layers.each_ref().map(|l| &**l), want.each_ref());
+}
+
 /// Ölçüm: `cargo test --release -p rp-app large_compare -- --ignored --nocapture`
 #[test]
 #[ignore]
