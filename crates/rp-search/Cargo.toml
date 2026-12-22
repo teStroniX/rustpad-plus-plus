@@ -9,7 +9,6 @@ publish.workspace = true
 rp-text.workspace = true
 memchr.workspace = true
 ignore.workspace = true
-thiserror.workspace = true
 # `regex` paketinin kendi motoru. Doğrudan kullanılıyor, çünkü `regex` aramanın bitişini
 # bağlamıyla (`$`, `\b`) sınırlayamıyor ve desenin sözdizim ağacına erişim vermiyor.
 regex-automata = { version = "0.4", default-features = false, features = ["std", "syntax", "perf", "unicode", "meta", "nfa", "hybrid", "dfa-onepass"] }

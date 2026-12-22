@@ -1,9 +1,10 @@
 //! Değiştirme metninin açılması.
+use crate::Replacements;
+use crate::merge::Merger;
 use crate::pattern::Compiled;
 use crate::scan::{CONTEXT, Scan, Source};
 use regex_automata::util::captures::Captures;
 use regex_automata::{Anchored, Input, PatternID};
-use rp_text::Edit;
 use std::ops::Range;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -12,28 +13,63 @@ enum Part {
     Group(usize),
 }
 
-pub(crate) fn replace_all<S: Source>(scan: &Scan<S>, range: Range<usize>, text: &str) -> Option<Vec<Edit>> {
+/// `positions`, belge konumlarını değiştirme sonrasına taşır; sıra aynen korunur.
+pub(crate) fn replace_all<S: Source>(
+    scan: &Scan<S>,
+    range: Range<usize>,
+    text: &str,
+    positions: &[usize],
+    max: usize,
+) -> Option<Replacements> {
     let parts = parse(scan.c, text);
     let mut caps = scan.c.re.create_captures();
-    let mut edits = vec![];
+    let mut out = Merger::new(scan.src, max);
+    let mut insert = vec![];
+    let mut count = 0;
+    let mut mapped = positions.to_vec();
+    let mut order: Vec<usize> = (0..positions.len()).collect();
+    order.sort_unstable_by_key(|&i| positions[i]);
+    let mut order = order.into_iter().peekable();
+    let mut shift = 0isize;
     scan.each(range, &mut |m| {
-        edits.push(Edit {
-            insert: build(scan.c, scan.src, m.clone(), &parts, &mut caps),
-            range: m,
-        });
+        insert.clear();
+        build(scan.c, scan.src, m.clone(), &parts, &mut caps, &mut insert);
+        // Eşleşmenin içindeki konum başına gider; sonundaki konum değiştirmenin sonunda kalır.
+        while let Some(i) = order.next_if(|&i| positions[i] < m.end || positions[i] <= m.start) {
+            mapped[i] = positions[i].min(m.start).saturating_add_signed(shift);
+        }
+        shift += insert.len() as isize - m.len() as isize;
+        count += 1;
+        out.push(m, &insert);
         true
     });
-    (!scan.cancel.is_cancelled()).then_some(edits)
+    for i in order {
+        mapped[i] = positions[i].saturating_add_signed(shift);
+    }
+    (!scan.cancel.is_cancelled()).then(|| Replacements {
+        edits: out.finish(),
+        count,
+        positions: mapped,
+    })
 }
 
 pub(crate) fn expand<S: Source>(c: &Compiled, src: &S, m: Range<usize>, text: &str) -> Vec<u8> {
-    build(c, src, m, &parse(c, text), &mut c.re.create_captures())
+    let mut out = vec![];
+    build(c, src, m, &parse(c, text), &mut c.re.create_captures(), &mut out);
+    out
 }
 
-fn build<S: Source>(c: &Compiled, src: &S, m: Range<usize>, parts: &[Part], caps: &mut Captures) -> Vec<u8> {
+fn build<S: Source>(
+    c: &Compiled,
+    src: &S,
+    m: Range<usize>,
+    parts: &[Part],
+    caps: &mut Captures,
+    out: &mut Vec<u8>,
+) {
     match parts {
-        [] => return vec![],
-        [Part::Text(t)] => return t.clone(),
+        [] => return,
+        [Part::Text(t)] => return out.extend_from_slice(t),
         _ => {}
     }
     let base = m.start.saturating_sub(CONTEXT);
@@ -45,7 +81,6 @@ fn build<S: Source>(c: &Compiled, src: &S, m: Range<usize>, parts: &[Part], caps
             .anchored(Anchored::Yes);
         c.re.search_captures(&input, caps);
     }
-    let mut out = vec![];
     for p in parts {
         match p {
             Part::Text(t) => out.extend_from_slice(t),
@@ -57,7 +92,6 @@ fn build<S: Source>(c: &Compiled, src: &S, m: Range<usize>, parts: &[Part], caps
             }
         }
     }
-    out
 }
 
 fn parse(c: &Compiled, text: &str) -> Vec<Part> {
