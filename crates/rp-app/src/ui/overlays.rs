@@ -15,7 +15,26 @@ use egui::{
 const ROW: f32 = 28.0;
 const VISIBLE: f32 = ROW * 12.0;
 
+fn pick_id() -> Id {
+    Id::unique("pick")
+}
+fn goto_id() -> Id {
+    Id::unique("goto")
+}
+
 impl App {
+    /// Açık pencerede yazının gideceği alan.
+    pub fn input_target(&self) -> Option<Id> {
+        let id = if self.pick.is_some() {
+            pick_id()
+        } else if self.goto_input.is_some() {
+            goto_id()
+        } else {
+            return None;
+        };
+        self.prompts.is_empty().then(|| id.with("input"))
+    }
+
     pub(super) fn overlays(&mut self, ctx: &Context, p: &Palette) {
         self.pick_window(ctx, p);
         self.goto_window(ctx);
@@ -43,7 +62,7 @@ impl App {
             run = i.consume_key(Modifiers::NONE, Key::Enter);
             close = i.key_pressed(Key::Escape);
         });
-        let id = Id::unique("pick");
+        let id = pick_id();
         let hint = self.t(match pick.kind {
             PickKind::Commands => T::PickCommandHint,
             PickKind::Language => T::PickLanguage,
@@ -91,7 +110,7 @@ impl App {
         };
         let enter = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
         let esc = ctx.input(|i| i.key_pressed(Key::Escape));
-        let id = Id::unique("goto");
+        let id = goto_id();
         let lines = self
             .ws
             .active_doc()

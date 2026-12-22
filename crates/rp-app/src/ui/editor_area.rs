@@ -174,6 +174,9 @@ impl App {
         if resp.zoom_steps != 0 {
             self.zoom(resp.zoom_steps);
         }
+        if resp.focused {
+            self.editor_focused = ui.memory(|m| m.focused());
+        }
         if resp.focused && !self.focus_editor {
             self.ws.focused = pane;
         }

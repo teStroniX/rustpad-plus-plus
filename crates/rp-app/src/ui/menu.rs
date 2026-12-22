@@ -28,6 +28,13 @@ fn types_other(next: Option<&Event>, key: Key) -> bool {
     matches!(next, Some(Event::Text(t)) if t.to_uppercase() != key.name())
 }
 
+impl MenuKeys {
+    /// Bir menü açılıyor ya da çubuk odaklanıyor.
+    pub fn is_moving(&self) -> bool {
+        self.open.is_some() || self.focus_item || self.focus_title
+    }
+}
+
 impl App {
     /// Alt ve Alt+harf menüleri açar; açık menüde sağ/sol ok komşusuna geçer.
     pub fn menu_keys(&mut self, ctx: &Context) {

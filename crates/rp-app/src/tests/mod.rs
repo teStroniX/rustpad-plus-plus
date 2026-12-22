@@ -1,5 +1,6 @@
 //! Kabuğun uçtan uca testleri: gerçek `App`, penceresiz egui.
 mod files;
+mod last;
 mod regress;
 mod shell;
 mod ui;

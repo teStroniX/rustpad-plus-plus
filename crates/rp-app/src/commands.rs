@@ -414,7 +414,7 @@ pub fn find(cmd: Cmd) -> Option<&'static Def> {
 }
 
 /// AltGr, Ctrl+Alt olarak da bildirilebilir; metin üreten tuş kısayol değildir.
-fn chord_at(events: &[Event], i: usize) -> Option<(Key, Modifiers)> {
+pub fn chord_at(events: &[Event], i: usize) -> Option<(Key, Modifiers)> {
     let Event::Key {
         key,
         pressed: true,
@@ -427,47 +427,6 @@ fn chord_at(events: &[Event], i: usize) -> Option<(Key, Modifiers)> {
     let typing = m.alt && matches!(events.get(i + 1), Some(Event::Text(_)));
     let known = || COMMANDS.iter().flat_map(|d| d.keys).any(|c| c.matches(*key, *m));
     (!typing && known()).then_some((*key, *m))
-}
-
-/// Tek karede bir kısayoldan önce yazı geldiyse kısayolu ve sonrasını, kısayolla başlıyorsa ondan
-/// sonrakileri ayırıp döndürür. Aynı kısayolun tekrarı (basılı tutma) bölünmez.
-pub fn split_batch(events: &mut Vec<Event>) -> Vec<Event> {
-    let is_input = |e: &Event| {
-        matches!(
-            e,
-            Event::Key { .. }
-                | Event::Text(_)
-                | Event::Ime(_)
-                | Event::Paste(_)
-                | Event::PasteImage(_)
-                | Event::Cut
-                | Event::Copy
-        )
-    };
-    let acts = |e: &Event| {
-        (is_input(e) && !matches!(e, Event::Key { pressed: false, .. }))
-            || matches!(e, Event::PointerButton { .. })
-    };
-    let mut first = None;
-    let cut = (0..events.len()).find(|&i| match (&first, chord_at(events, i)) {
-        (None, None) => {
-            if acts(&events[i]) {
-                first = Some(None);
-            }
-            false
-        }
-        (None, chord) => {
-            first = Some(chord);
-            false
-        }
-        (Some(None), chord) => chord.is_some(),
-        (Some(run), chord) => acts(&events[i]) && chord != *run,
-    });
-    let Some(cut) = cut else { return vec![] };
-    // Fare olayları egui'de zaten bu karede işlendi; yalnızca tuşlar bekler.
-    let (rest, stay) = events.drain(cut..).partition(is_input);
-    events.extend::<Vec<Event>>(stay);
-    rest
 }
 
 /// Olaylardaki kısayolları ayıklar ve sırasıyla komutları döndürür.
@@ -606,43 +565,6 @@ mod tests {
                 assert!(!seen.contains(&c));
                 seen.push(c);
             }
-        }
-    }
-
-    #[test]
-    fn batches_split_around_shortcuts() {
-        let ev = |key, modifiers, pressed| Event::Key {
-            key,
-            physical_key: None,
-            pressed,
-            repeat: false,
-            modifiers,
-        };
-        let text = |s: &str| Event::Text(s.into());
-        let (n, z) = (
-            ev(Key::N, Modifiers::COMMAND, true),
-            ev(Key::Z, Modifiers::COMMAND, true),
-        );
-        let up = ev(Key::A, Modifiers::NONE, false);
-        let mut all = vec![up.clone(), text("a"), up.clone(), n.clone(), text("b"), z.clone()];
-        let mut frames = vec![];
-        while !all.is_empty() {
-            let rest = split_batch(&mut all);
-            frames.push(std::mem::replace(&mut all, rest));
-        }
-        assert_eq!(
-            frames,
-            [
-                vec![up.clone(), text("a"), up.clone()],
-                vec![n],
-                vec![text("b")],
-                vec![z.clone()]
-            ]
-        );
-        // Basılı tutulan kısayol ve AltGr ile yazılan karakter bölünmez.
-        let altgr = ev(Key::Q, Modifiers::COMMAND | Modifiers::ALT, true);
-        for mut one in [vec![z.clone(), up.clone(), z], vec![text("a"), altgr, text("@")]] {
-            assert_eq!(split_batch(&mut one), []);
         }
     }
 
