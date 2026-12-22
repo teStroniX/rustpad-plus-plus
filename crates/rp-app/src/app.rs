@@ -416,6 +416,8 @@ impl App {
 
     /// Yolu açar: klasörse kenar paneline, olmayan dosyaysa yeni belgeye.
     pub fn open_target(&mut self, path: PathBuf, goto: Option<Goto>) {
+        // Ayraçlar ve `..` düzelsin; başlıkta ve son dosyalarda bu yol görünür.
+        let path = std::path::absolute(&path).unwrap_or(path);
         if path.is_dir() {
             self.set_folder(path);
         } else if path.exists() || self.ws.find_path(&path).is_some() {
