@@ -7,7 +7,7 @@ Windows için hafif bir metin editörü. Notepad++ alışkanlıklarını korur, 
 - Sekmeler, bölünmüş görünüm, klasör ağacı, komut paleti, koyu/açık tema, Türkçe/İngilizce arayüz
 - Çoklu imleç, sütun seçimi, yer imleri, satır işlemleri, JSON biçimlendirme
 - Regex destekli bul/değiştir ve klasörde arama
-- İki dosyayı yan yana, hizalı ve düzenlenebilir biçimde karşılaştırma
+- İki dosyayı yan yana, hizalı ve düzenlenebilir biçimde karşılaştırma; farkları bir taraftan diğerine aktarma
 - 191 dil seçeneği, minimap, sözcük kaydırma
 - Kodlama algılama ve dönüştürme (UTF-8, UTF-16, Windows-1254 ve diğerleri)
 - Oturum geri yükleme ve kaydedilmemiş metnin yedeklenmesi
@@ -56,6 +56,7 @@ Uygulama açıksa dosya mevcut pencerede sekme olarak açılır. `-multiInst` ye
 | Alt+sürükle | Sütun seçimi |
 | Ctrl+F7 | Karşılaştırmayı başlat / bitir |
 | F7 / Shift+F7 | Sonraki / önceki fark |
+| F9 / Shift+F9 | Farkı sağa / sola aktar (seçim varsa seçimdeki farkları) |
 | Ctrl+F2 / F2 | Yer imi koy / sonrakine git |
 
 Ayarlar ve yedekler `%APPDATA%\Rustpad++` altındadır. Başka bir konum için `RUSTPAD_DATA_DIR` ortam değişkenini kullanın.

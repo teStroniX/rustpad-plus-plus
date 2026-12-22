@@ -51,6 +51,11 @@ pub enum Cmd {
     Compare,
     NextDiff,
     PrevDiff,
+    /// Farkı veya hepsini karşı tarafa aktarır.
+    CopyDiff {
+        right: bool,
+        all: bool,
+    },
     ReopenEncoding,
     ConvertEncoding,
     Eol(Eol),
@@ -411,9 +416,38 @@ pub static COMMANDS: &[Def] = &[
     def(X, Cmd::Compare, T::Compare, &[ctrl(Key::F7)]),
     def(X, Cmd::NextDiff, T::NextDiff, &[key(Key::F7)]),
     def(X, Cmd::PrevDiff, T::PrevDiff, &[shift(key(Key::F7))]),
+    def(X, COPY_RIGHT, T::CopyDiffRight, &[key(Key::F9)]).sep(),
+    def(X, COPY_LEFT, T::CopyDiffLeft, &[shift(key(Key::F9))]),
+    def(
+        X,
+        Cmd::CopyDiff {
+            right: true,
+            all: true,
+        },
+        T::CopyAllRight,
+        &[],
+    ),
+    def(
+        X,
+        Cmd::CopyDiff {
+            right: false,
+            all: true,
+        },
+        T::CopyAllLeft,
+        &[],
+    ),
     def(X, Cmd::Settings, T::Settings, &[ctrl(Key::Comma)]).sep(),
     def(X, Cmd::About, T::About, &[]).sep(),
 ];
+
+pub const COPY_RIGHT: Cmd = Cmd::CopyDiff {
+    right: true,
+    all: false,
+};
+pub const COPY_LEFT: Cmd = Cmd::CopyDiff {
+    right: false,
+    all: false,
+};
 
 pub fn find(cmd: Cmd) -> Option<&'static Def> {
     COMMANDS.iter().find(|d| d.cmd == cmd)

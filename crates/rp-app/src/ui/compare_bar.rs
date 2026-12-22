@@ -1,6 +1,7 @@
 //! Karşılaştırma çubuğu.
 use super::widgets::{Icon, icon_button, toggle};
 use crate::app::App;
+use crate::commands::{self, COPY_LEFT, COPY_RIGHT};
 use crate::compare::Status;
 use crate::i18n::{T, fill, number};
 use crate::theme;
@@ -21,6 +22,7 @@ impl App {
             ),
             Status::Differs(None, n) => (fill(lang.t(T::DiffCount), &[&number(n)]), p.text, true),
         };
+        let here = matches!(self.compare_status(), Status::Differs(Some(_), _));
         Frame::new()
             .fill(p.panel)
             .inner_margin(Margin::symmetric(8, 4))
@@ -35,6 +37,16 @@ impl App {
                         }
                     });
                     ui.colored_label(color, text);
+                    ui.add_enabled_ui(here, |ui| {
+                        let sides = [(COPY_LEFT, T::ToLeft), (COPY_RIGHT, T::ToRight)];
+                        for (cmd, text) in sides {
+                            let Some(d) = commands::find(cmd) else { continue };
+                            let hint = format!("{} ({})", lang.t(d.name), d.shortcut_text());
+                            if ui.button(lang.t(text)).on_hover_text(hint).clicked() {
+                                self.copy_diff(cmd == COPY_RIGHT, false);
+                            }
+                        }
+                    });
                     ui.add_space(8.0);
                     let on = &mut self.compare_ignore_space;
                     if toggle(ui, on, lang.t(T::IgnoreSpace), lang.t(T::IgnoreSpaceHint)).changed() {

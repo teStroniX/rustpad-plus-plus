@@ -1,4 +1,6 @@
 //! İki belgeyi yan yana karşılaştırma.
+mod transfer;
+
 use crate::app::App;
 use crate::documents::{DocId, DocKey};
 use crate::files::DialogRequest;
@@ -6,7 +8,7 @@ use crate::i18n::T;
 use crate::jobs::Msg;
 use crate::pick::{Item, Pick, PickAction, PickKind};
 use eframe::Frame;
-use rp_diff::{Comparison, Hunk, Options};
+use rp_diff::{Comparison, Hunk, Inner, Options};
 use rp_editor::{DiffKind, DiffLayer};
 use rp_text::{Eol, Selection, Snapshot};
 use std::ops::Range;
@@ -27,6 +29,8 @@ struct Wanted {
 pub struct Shown {
     of: Wanted,
     hunks: Vec<Hunk>,
+    parts: Vec<Hunk>,
+    inner: [Vec<Inner>; 2],
     pub layers: [Arc<DiffLayer>; 2],
     /// Katmanların uyduğu satır sayıları.
     lines: [usize; 2],
@@ -68,9 +72,9 @@ fn side(h: &Hunk, i: usize) -> &Range<usize> {
     if i == 0 { &h.left } else { &h.right }
 }
 
-fn layers(c: Comparison) -> (Vec<Hunk>, [Arc<DiffLayer>; 2]) {
+fn layers(parts: &[Hunk], inner: &[Vec<Inner>; 2]) -> [DiffLayer; 2] {
     let mut l = [DiffLayer::default(), DiffLayer::default()];
-    for h in &c.parts {
+    for h in parts {
         let common = h.left.len().min(h.right.len());
         for (i, only) in [DiffKind::Removed, DiffKind::Added].into_iter().enumerate() {
             let (r, other) = (side(h, i), side(h, 1 - i));
@@ -79,10 +83,10 @@ fn layers(c: Comparison) -> (Vec<Hunk>, [Arc<DiffLayer>; 2]) {
             l[i].gap(r.end, other.len() - common);
         }
     }
-    let [a, b] = c.inner;
-    l[0].set_inner(a);
-    l[1].set_inner(b);
-    (c.hunks, l.map(Arc::new))
+    for (l, inner) in l.iter_mut().zip(inner) {
+        l.set_inner(inner.clone());
+    }
+    l
 }
 
 impl App {
@@ -323,14 +327,14 @@ impl App {
         let Some(c) = &mut self.compare else { return };
         let lines = c.docs.map(|d| self.ws.docs[&d].buffer.snapshot().line_count());
         let first = c.shown.is_none();
-        let eol_differs = comparison.eol_differs;
-        let (hunks, layers) = layers(comparison);
         c.shown = Some(Shown {
             of,
-            hunks,
-            layers,
+            layers: layers(&comparison.parts, &comparison.inner).map(Arc::new),
+            hunks: comparison.hunks,
+            parts: comparison.parts,
+            inner: comparison.inner,
             lines,
-            eol_differs,
+            eol_differs: comparison.eol_differs,
         });
         c.scroll = None;
         c.at = None;

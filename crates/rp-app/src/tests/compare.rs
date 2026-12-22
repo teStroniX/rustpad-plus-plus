@@ -306,6 +306,96 @@ fn a_file_open_under_another_path_is_still_compared() {
     std::fs::remove_dir(&link).unwrap();
 }
 
+fn texts(e: &mut Env) -> [String; 2] {
+    let a = e.app();
+    ["a.txt", "b.txt"].map(|n| {
+        let s = a.ws.docs[&id(a, n)].buffer.snapshot();
+        String::from_utf8(s.read(0..s.len())).unwrap()
+    })
+}
+
+const F9: Key = Key::F9;
+
+#[test]
+fn copies_the_difference_under_the_caret() {
+    let (a, b) = ("1\n2\n3\n4\n5\n", "1\r\n2x\r\n3\r\nyeni\r\n4\r\n");
+    let f = files(a, b);
+    let mut e = begin(&f);
+    assert_eq!(compared(&mut e), Status::Differs(Some(0), 3));
+    // Hedefin satır sonları kullanılır; odak değişen tarafa geçer.
+    e.keys(Modifiers::NONE, F9);
+    assert_eq!(texts(&mut e)[1], "1\r\n2\r\n3\r\nyeni\r\n4\r\n");
+    assert_eq!((e.app().ws.focused, line(&mut e)), (1, 1));
+    assert_eq!(e.app().compare_status(), Status::Differs(None, 2));
+    // İmleç farkta değilken bir şey değişmez.
+    let before = texts(&mut e);
+    e.keys(Modifiers::NONE, F9);
+    assert_eq!(texts(&mut e), before);
+    // Beklemeden sonraki fark: olmayan satırları aktarmak siler.
+    e.keys(F7.0, F7.1);
+    e.keys(Modifiers::NONE, F9);
+    assert_eq!(texts(&mut e)[1], "1\r\n2\r\n3\r\n4\r\n");
+    // Ters yön: sağda olmayan satır soldan da silinir.
+    e.keys(F7.0, F7.1);
+    e.keys(Modifiers::SHIFT, F9);
+    assert_eq!(texts(&mut e)[0], "1\n2\n3\n4\n");
+    assert_eq!(e.app().ws.focused, 0);
+    e.until("güncel", App::compare_is_current);
+    assert_eq!(e.app().compare_status(), Status::OnlyEol);
+    // Geri alma aktarılan tarafta çalışır.
+    e.keys(Modifiers::COMMAND, Key::Z);
+    assert_eq!(texts(&mut e)[0], a);
+    e.until("güncel", App::compare_is_current);
+    assert!(matches!(e.app().compare_status(), Status::Differs(_, 1)));
+}
+
+#[test]
+fn copies_selected_or_all_differences_in_one_step() {
+    let (a, b) = ("1\n2\n3\n4\n5\n6\n7", "1x\n2\n3x\n4\n5x\n6\n7x");
+    let f = files(a, b);
+    let mut e = begin(&f);
+    assert_eq!(compared(&mut e), Status::Differs(Some(0), 4));
+    let sel = rp_text::Selection { anchor: 5, head: 9 };
+    e.app().ws.active_mut().unwrap().0.view.set_selections(vec![sel]);
+    e.keys(Modifiers::NONE, F9);
+    assert_eq!(texts(&mut e)[1], "1x\n2\n3\n4\n5\n6\n7x");
+    e.app().copy_diff(false, true);
+    e.h.run_steps(2);
+    assert_eq!(texts(&mut e)[0], "1x\n2\n3\n4\n5\n6\n7x");
+    e.until("aynı", |x| {
+        x.compare_status() == Status::Same && x.compare_is_current()
+    });
+    e.keys(Modifiers::COMMAND, Key::Z);
+    assert_eq!(texts(&mut e)[0], a);
+}
+
+#[test]
+fn the_bar_copies_the_difference() {
+    let f = files("1\n2", "1\n3");
+    let mut e = begin(&f);
+    compared(&mut e);
+    e.click("Right →");
+    assert_eq!(texts(&mut e), ["1\n2", "1\n2"]);
+}
+
+/// Metin değişmiş, sonuç henüz gelmemişse eski satır numaralarıyla aktarılmaz.
+#[test]
+fn a_stale_result_is_not_copied() {
+    let f = files("1\n2\n3", "1\nx\n3");
+    let mut e = begin(&f);
+    compared(&mut e);
+    let (tab, doc) = e.app().ws.active_mut().unwrap();
+    let new = rp_text::Edit {
+        range: 0..0,
+        insert: b"0\n".to_vec(),
+    };
+    tab.view
+        .apply(&mut doc.buffer, &mut doc.hl, &[new], vec![], false)
+        .unwrap();
+    e.app().copy_diff(true, true);
+    assert_eq!(texts(&mut e)[1], "1\nx\n3");
+}
+
 /// Silinen satır, altındaki satırın benzerini karşısından itmez.
 #[test]
 fn similar_lines_share_a_row() {
@@ -374,6 +464,15 @@ fn large_compare_blocking_time() {
     run(&mut e, "30 kare", &mut |_| {
         n += 1;
         n > 30
+    });
+    let s = Instant::now();
+    e.keys(Modifiers::NONE, F9);
+    println!("tek fark aktarma: {:?}", s.elapsed());
+    let s = Instant::now();
+    e.app().copy_diff(true, true);
+    println!("tüm farkları aktarma: {:?}", s.elapsed());
+    run(&mut e, "aktarma sonrası", &mut |a| {
+        a.compare_status() == Status::Same && a.compare_is_current()
     });
     e.h.event(egui::Event::Text("x".into()));
     e.h.step();

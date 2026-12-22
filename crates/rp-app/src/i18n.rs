@@ -143,6 +143,14 @@ strings! {
     Compare: "Karşılaştır…", "Compare…";
     NextDiff: "Sonraki fark", "Next difference";
     PrevDiff: "Önceki fark", "Previous difference";
+    CopyDiffRight: "Farkı sağa aktar", "Copy difference to the right";
+    CopyDiffLeft: "Farkı sola aktar", "Copy difference to the left";
+    CopyAllRight: "Tüm farkları sağa aktar", "Copy all differences to the right";
+    CopyAllLeft: "Tüm farkları sola aktar", "Copy all differences to the left";
+    ToRight: "Sağa →", "Right →";
+    ToLeft: "← Sola", "← Left";
+    DiffsCopied: "{0} fark aktarıldı", "{0} differences copied";
+    NoDiffHere: "İmleç bir farkın üzerinde değil. F7 ile bir farka gidin.", "The cursor is not on a difference. Press F7 to go to one.";
     CompareWith: "Neyle karşılaştırılsın?", "Compare with…";
     CompareFile: "Dosya seç…", "Choose a file…";
     CompareSelf: "Dosya kendisiyle karşılaştırılamaz.", "A file cannot be compared with itself.";

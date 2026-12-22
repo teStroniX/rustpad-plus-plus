@@ -133,6 +133,7 @@ impl App {
             }
             Cmd::Compare => self.toggle_compare(frame),
             Cmd::NextDiff | Cmd::PrevDiff => self.go_to_diff(cmd == Cmd::NextDiff),
+            Cmd::CopyDiff { right, all } => self.copy_diff(right, all),
             Cmd::PickLanguage => self.open_pick(PickKind::Language),
             Cmd::ReopenEncoding => {
                 if self.ws.active_doc().is_some_and(|d| d.stamp.is_some()) {
@@ -178,7 +179,7 @@ impl App {
             | Cmd::Edit(Command::Cut | Command::Indent | Command::Outdent) => !d.loading,
             Cmd::CopyPath => d.path.is_some(),
             Cmd::Reveal | Cmd::Revert | Cmd::ReopenEncoding => d.stamp.is_some(),
-            Cmd::NextDiff | Cmd::PrevDiff => self.is_comparing(),
+            Cmd::NextDiff | Cmd::PrevDiff | Cmd::CopyDiff { .. } => self.is_comparing(),
             Cmd::FocusOtherView => self.ws.panes.len() > 1,
             Cmd::MoveToOtherView => self.ws.panes.len() > 1 || self.ws.panes[0].tabs.len() > 1,
             Cmd::ReopenClosed => !self.closed.is_empty(),
