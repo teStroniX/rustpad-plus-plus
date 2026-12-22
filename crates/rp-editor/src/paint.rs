@@ -3,14 +3,16 @@ use crate::geo::Row;
 use crate::layout::RowLayout;
 use crate::metrics::Metrics;
 use crate::unit::Kind;
-use crate::{DiffLayer, EditorOptions, EditorTheme, EditorView};
-use egui::{Align2, Color32, Painter, Rect, Stroke, StrokeKind, pos2, vec2};
+use crate::{DiffKind, DiffLayer, EditorOptions, EditorTheme, EditorView};
+use egui::{Align2, Color32, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 use rp_syntax::Span;
 use rp_text::{Selection, Snapshot};
 use std::ops::Range;
 use std::sync::Arc;
 
 pub const MARK_W: f32 = 14.0;
+/// Karşılaştırmada satır numarasının sağındaki fark simgesinin yeri.
+const DIFF_W: f32 = 14.0;
 
 /// Ekrandaki bir görsel satır ve yerleştirilen dilimi.
 pub struct Painted {
@@ -268,10 +270,14 @@ pub fn colors(spans: &[Span], slice: Range<usize>, t: &EditorTheme) -> Vec<(usiz
 impl EditorView {
     pub(crate) fn gutter_width(&self, m: &Metrics, o: &EditorOptions, lines: usize) -> f32 {
         if !o.line_numbers {
-            return MARK_W;
+            return MARK_W + self.diff_width();
         }
         let digits = (lines.max(1).ilog10() + 1).max(3) as f32;
-        MARK_W + digits * m.char_width('0') + 10.0
+        MARK_W + digits * m.char_width('0') + 10.0 + self.diff_width()
+    }
+
+    fn diff_width(&self) -> f32 {
+        if self.diff.is_some() { DIFF_W } else { 0.0 }
     }
 
     pub(crate) fn paint_gutter(
@@ -297,9 +303,30 @@ impl EditorView {
                     t.gutter_foreground
                 };
                 let g = p.layout_no_wrap((r.row.line + 1).to_string(), m.font.clone(), color);
-                p.galley(pos2(rect.right() - 8.0 - g.size().x, r.y), g, color);
+                p.galley(
+                    pos2(rect.right() - 8.0 - self.diff_width() - g.size().x, r.y),
+                    g,
+                    color,
+                );
+            }
+            if let Some(k) = self.diff.as_ref().and_then(|d| d.kind_of(r.row.line)) {
+                let c = pos2(rect.right() - 4.0 - DIFF_W / 2.0, r.y + m.row_h / 2.0);
+                diff_icon(&p, c, (m.row_h * 0.24).min(5.0), k, t.diff.ticks[k as usize]);
             }
         }
+    }
+}
+
+/// Eklenen `+`, silinen `−`, değişen nokta: tür, renk ayırt edilemese de anlaşılır.
+fn diff_icon(p: &Painter, c: Pos2, r: f32, kind: DiffKind, color: Color32) {
+    let s = Stroke::new(2.0, color);
+    if kind == DiffKind::Changed {
+        p.circle_filled(c, r * 0.8, color);
+        return;
+    }
+    p.line_segment([c - vec2(r, 0.0), c + vec2(r, 0.0)], s);
+    if kind == DiffKind::Added {
+        p.line_segment([c - vec2(0.0, r), c + vec2(0.0, r)], s);
     }
 }
 

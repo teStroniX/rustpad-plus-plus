@@ -1027,6 +1027,45 @@ mod compare {
     }
 
     #[test]
+    fn icons_next_to_the_line_numbers_tell_the_kind() {
+        let mut h = pair(200, 2);
+        let mut d = DiffLayer::default();
+        d.mark(1..2, DiffKind::Changed);
+        d.mark(3..5, DiffKind::Removed);
+        d.mark(6..7, DiffKind::Added);
+        h.state_mut().1.v.set_diff(Some(Arc::new(d)));
+        h.run_steps(3);
+        // (çizgi, daire) sayısı; simgeler metnin solunda, kendi satırlarının ortasındadır.
+        let count = |h: &Pair, k: DiffKind| {
+            let color = theme().diff.ticks[k as usize];
+            let left = h.state().1.v.caches.frame.text_left;
+            let (mut lines, mut dots) = (0, 0);
+            for s in &h.output().shapes {
+                match &s.shape {
+                    egui::Shape::LineSegment { points, stroke } if stroke.color == color => {
+                        assert!(points.iter().all(|p| p.x < left && p.x > left - 24.0));
+                        lines += 1;
+                    }
+                    egui::Shape::Circle(c) if c.fill == color => {
+                        assert!(c.center.x < left);
+                        dots += 1;
+                    }
+                    _ => {}
+                }
+            }
+            (lines, dots)
+        };
+        assert_eq!(count(&h, DiffKind::Changed), (0, 1));
+        assert_eq!(count(&h, DiffKind::Removed), (2, 0));
+        assert_eq!(count(&h, DiffKind::Added), (2, 0));
+        // Karşılaştırma bitince yer de kalkar.
+        let left = h.state().1.v.caches.frame.text_left;
+        h.state_mut().1.v.set_diff(None);
+        h.run_steps(3);
+        assert!(h.state().1.v.caches.frame.text_left < left);
+    }
+
+    #[test]
     fn minimap_shows_the_differences() {
         let mut h = pair(200, 7);
         let color = theme().diff.ticks[DiffKind::Added as usize].gamma_multiply(0.6);
