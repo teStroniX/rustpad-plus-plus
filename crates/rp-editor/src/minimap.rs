@@ -16,12 +16,14 @@ struct Key {
     lines: usize,
     rect: Rect,
     color: Color32,
+    tab: usize,
 }
 
 #[derive(Default)]
 pub struct MinimapCache {
     key: Option<Key>,
     mesh: Arc<Mesh>,
+    pub builds: usize,
 }
 
 /// Minimap'in gösterdiği ilk satır.
@@ -76,11 +78,13 @@ impl EditorView {
             lines: (total as usize - first as usize).min(fit as usize + 1),
             rect,
             color: t.foreground.gamma_multiply(0.4),
+            tab: m.tab,
         };
         let c = &mut self.caches.minimap;
         if c.key != Some(key) {
-            c.mesh = Arc::new(build(s, m.tab, &key));
+            c.mesh = Arc::new(build(s, &key));
             c.key = Some(key);
+            c.builds += 1;
         }
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 0.0, t.background);
@@ -92,7 +96,7 @@ impl EditorView {
     }
 }
 
-fn build(s: &Snapshot, tab: usize, k: &Key) -> Mesh {
+fn build(s: &Snapshot, k: &Key) -> Mesh {
     let mut mesh = Mesh::default();
     let max = (k.rect.width() / COL) as usize;
     for i in 0..k.lines {
@@ -113,7 +117,7 @@ fn build(s: &Snapshot, tab: usize, k: &Key) -> Mesh {
             match b {
                 b' ' | b'\t' => {
                     flush(&mut start, col);
-                    col += if b == b'\t' { tab - col % tab } else { 1 };
+                    col += if b == b'\t' { k.tab - col % k.tab } else { 1 };
                 }
                 // UTF-8 devam baytı.
                 0x80..=0xbf => {}

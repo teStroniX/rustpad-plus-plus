@@ -6,6 +6,9 @@ use rp_syntax::Highlighter;
 use rp_text::{Buffer, Edit, EditError, Eol, Selection, Snapshot};
 use std::ops::Range;
 
+/// Girinti komutları bundan büyük seçimde (bayt, satır) uygulamaya devredilir.
+const INLINE_BYTES: usize = 1 << 20;
+const INLINE_LINES: usize = 50_000;
 /// "Sonraki eşi seç" en fazla bu kadar bayt tarar.
 const FIND_LIMIT: usize = 512 << 20;
 
@@ -152,27 +155,62 @@ impl EditorView {
         self.edit_each(b, hl, items, false).unwrap_or(false)
     }
 
-    /// Seçimlerin değdiği satırların başları; boş olmayan seçimin sonundaki satır başı sayılmaz.
-    fn touched_lines(&self, s: &Snapshot) -> Vec<usize> {
-        let mut out: Vec<usize> = vec![];
+    /// Seçimlerin değdiği satırlar için `f(satır başı, satırın ilk baytları)`; boş olmayan seçimin
+    /// sonundaki satır başı sayılmaz. İş satır içi yapılamayacak kadar büyükse `None`.
+    fn line_edits(
+        &self,
+        s: &Snapshot,
+        peek: usize,
+        mut f: impl FnMut(usize, &[u8]) -> Option<Edit>,
+    ) -> Option<Vec<Edit>> {
+        if self.selections.iter().map(|x| x.range().len()).sum::<usize>() > INLINE_BYTES {
+            return None;
+        }
+        let mut out = vec![];
+        let (mut last, mut lines) = (None, 0);
         for sel in &self.selections {
             let r = sel.range();
             let end = if r.is_empty() { r.end } else { r.end - 1 };
-            let start = nav::line_at(s, r.start).1.start;
-            if out.last().is_none_or(|l| *l < start) {
-                out.push(start);
-            }
-            let mut at = start;
-            for c in s.chunks(start..end) {
-                for i in memchr::memchr_iter(b'\n', c) {
-                    if out.last().is_none_or(|l| at + i + 1 > *l) {
-                        out.push(at + i + 1);
-                    }
+            let first = nav::line_at(s, r.start).1.start;
+            // Seçim tek okumayla taranır; satır başına belgeye dönülmez.
+            let body = s.read(r.start..end + 1 + peek);
+            let head = s.read(first..first + peek);
+            let starts = memchr::memchr_iter(b'\n', &body[..(end - r.start).min(body.len())]).map(|i| i + 1);
+            for (at, text) in std::iter::once((first, &head[..]))
+                .chain(starts.map(|i| (r.start + i, &body[i..(i + peek).min(body.len())])))
+            {
+                if last.is_none_or(|l| at > l) {
+                    last = Some(at);
+                    lines += 1;
+                    out.extend(f(at, text));
                 }
-                at += c.len();
+            }
+            if lines > INLINE_LINES {
+                return None;
             }
         }
-        out
+        Some(out)
+    }
+
+    /// Satır başı düzenlemelerini uygular ya da komutu uygulamaya devreder.
+    fn run_line_edits(
+        &mut self,
+        b: &mut Buffer,
+        hl: &mut Highlighter,
+        cmd: Command,
+        edits: Option<Vec<Edit>>,
+    ) -> bool {
+        match edits {
+            Some(e) => self.edit_lines(b, hl, e),
+            None if b.snapshot().index_ready() => {
+                self.state.deferred = Some(cmd);
+                false
+            }
+            None => {
+                self.state.rejected = true;
+                false
+            }
+        }
     }
 
     /// Seçimleri koruyarak satır başı düzenlemelerini uygular.
@@ -200,35 +238,36 @@ impl EditorView {
         } else {
             b"\t".to_vec()
         };
-        let lines = self.touched_lines(&s);
-        let single = lines.len() == 1;
-        let edits = lines
-            .into_iter()
-            .filter(|p| single || !matches!(s.byte_at(*p), None | Some(b'\r' | b'\n')))
-            .map(|p| Edit {
+        // Boş satır girintilenmez; tek satırsa istenerek yapılmıştır.
+        let mut blank = vec![];
+        let mut edits = self.line_edits(&s, 1, |p, text| {
+            let e = Edit {
                 range: p..p,
                 insert: insert.clone(),
-            })
-            .collect();
-        self.edit_lines(b, hl, edits)
+            };
+            if matches!(text, [] | [b'\r' | b'\n', ..]) {
+                blank.push(e);
+                return None;
+            }
+            Some(e)
+        });
+        if let Some(list) = edits.as_mut().filter(|l| l.is_empty() && blank.len() == 1) {
+            list.append(&mut blank);
+        }
+        self.run_line_edits(b, hl, Command::Indent, edits)
     }
 
     pub(crate) fn outdent(&mut self, b: &mut Buffer, hl: &mut Highlighter, o: &EditorOptions) -> bool {
         let s = b.snapshot();
-        let edits = self
-            .touched_lines(&s)
-            .into_iter()
-            .filter_map(|p| {
-                let head = s.read(p..p + o.tab_width.max(1));
-                let spaces = head.iter().take_while(|c| **c == b' ').count();
-                let n = spaces + (head.get(spaces) == Some(&b'\t')) as usize;
-                (n > 0).then(|| Edit {
-                    range: p..p + n,
-                    insert: vec![],
-                })
+        let edits = self.line_edits(&s, o.tab_width.max(1), |p, head| {
+            let spaces = head.iter().take_while(|c| **c == b' ').count();
+            let n = spaces + (head.get(spaces) == Some(&b'\t')) as usize;
+            (n > 0).then(|| Edit {
+                range: p..p + n,
+                insert: vec![],
             })
-            .collect();
-        self.edit_lines(b, hl, edits)
+        });
+        self.run_line_edits(b, hl, Command::Outdent, edits)
     }
 
     pub(crate) fn paste_impl(
@@ -600,7 +639,7 @@ pub(crate) mod tests {
         fn tab(&mut self) -> bool {
             self.v.tab(&mut self.b, &mut self.hl, &self.o)
         }
-        fn paste(&mut self, x: &str) -> bool {
+        pub fn paste(&mut self, x: &str) -> bool {
             self.v.paste(&mut self.b, &mut self.hl, x).is_ok()
         }
     }
@@ -670,6 +709,70 @@ pub(crate) mod tests {
             seen.push(a.text());
         }
         assert_eq!(seen, ["merhaba\nxy", "merhaba\n", "merhaba", ""]);
+    }
+
+    #[test]
+    fn huge_indent_is_deferred() {
+        for (text, all, want) in [
+            ("ab\n".repeat(400_000), true, Some(Command::Indent)),
+            ("\t\n".repeat(60_000), true, Some(Command::Outdent)),
+            ("ab\n".repeat(400_000), false, None),
+            ("ab\n".repeat(30_000), true, None),
+        ] {
+            let mut a = t("|");
+            a.b = Buffer::from_bytes(text.clone().into_bytes());
+            if all {
+                a.exec(Command::SelectAll);
+            }
+            let cmd = want.unwrap_or(Command::Indent);
+            assert_eq!(a.exec(cmd), want.is_none());
+            assert_eq!(a.v.take_deferred(), want);
+            assert_eq!(a.v.take_deferred(), None);
+            assert_eq!(a.b.can_undo(), want.is_none());
+            assert_eq!(a.text() == text, want.is_some());
+        }
+    }
+
+    #[test]
+    fn outdent_without_indentation_is_a_no_op() {
+        let mut a = t("|");
+        a.b = Buffer::from_bytes("a\n\n".repeat(20_000).into_bytes());
+        a.exec(Command::SelectAll);
+        let rev = a.b.snapshot().revision();
+        let time = std::time::Instant::now();
+        assert!(!a.exec(Command::Outdent));
+        assert!(time.elapsed().as_millis() < 50, "{:?}", time.elapsed());
+        assert!(!a.b.can_undo() && a.v.take_deferred().is_none());
+        assert_eq!(a.b.snapshot().revision(), rev);
+    }
+
+    #[test]
+    fn edit_log_is_optional_and_light() {
+        let mut a = t("ab|\ncd|");
+        a.typed("x");
+        assert!(a.v.take_edits().is_empty() && a.v.state.log.is_none());
+        a.v.track_edits(true);
+        a.exec(Command::ToggleBookmark);
+        let (mut full, mut light) = (a.v.clone(), a.v.clone());
+        a.paste("uzun\nmetin\n");
+        a.exec(Command::Undo);
+        a.exec(Command::Redo);
+        let steps = a.v.clone().take_edits();
+        let spans = a.v.take_edit_spans();
+        assert!(a.v.take_edits().is_empty());
+        assert_eq!(steps[0][1].insert, b"metin");
+        assert_eq!(
+            (steps[1][0].insert.len(), steps[2][0].insert.as_slice()),
+            (0, &b"uzun"[..])
+        );
+        assert_eq!(spans[0][1].inserted, 5);
+        steps.iter().for_each(|e| full.rebase(e));
+        spans.iter().for_each(|e| light.rebase_spans(e));
+        assert_eq!(full.selections(), light.selections());
+        assert_eq!(full.bookmarks(), light.bookmarks());
+        a.v.track_edits(false);
+        a.typed("y");
+        assert!(a.v.take_edit_spans().is_empty());
     }
 
     #[test]
