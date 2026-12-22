@@ -1,6 +1,6 @@
 ﻿# Rustpad++'ı kullanıcı klasörüne kopyalar ve dosyaların sağ tık menüsüne ekler. Yönetici izni gerekmez.
 #   .\scripts\install.ps1               kurar veya günceller
-#   .\scripts\install.ps1 -Language tr  menü yazısının dilini seçer (tr, en); verilmezse Windows'un dili
+#   .\scripts\install.ps1 -Language tr  menü yazısının ve mesajların dilini seçer (tr, en); verilmezse Windows'un dili
 #   .\scripts\install.ps1 -Uninstall    menüyü ve kopyayı kaldırır; ayarlara dokunmaz
 param(
     [string]$Source,
@@ -9,6 +9,24 @@ param(
     [switch]$Uninstall
 )
 $ErrorActionPreference = 'Stop'
+$lang = if ($Language) { $Language } else { [Globalization.CultureInfo]::CurrentUICulture.TwoLetterISOLanguageName }
+$text = if ($lang -eq 'tr') {
+    @{
+        Menu     = 'Rustpad++ ile aç'
+        Done     = 'Kuruldu:'
+        Removed  = 'Kaldırıldı.'
+        NotFound = 'rustpad.exe bulunamadı. Önce: cargo build --release -p rp-app'
+        Locked   = 'Kopyalanamadı; Rustpad++ açıksa kapatıp yeniden deneyin.'
+    }
+} else {
+    @{
+        Menu     = 'Open with Rustpad++'
+        Done     = 'Installed:'
+        Removed  = 'Removed.'
+        NotFound = 'rustpad.exe not found. First run: cargo build --release -p rp-app'
+        Locked   = 'Could not copy; if Rustpad++ is running, close it and try again.'
+    }
+}
 $exe = Join-Path $Target 'rustpad.exe'
 # PowerShell'in kayıt sürücüsü '*' adını joker sayar; bu yüzden .NET kullanılır.
 $key = 'Software\Classes\*\shell\RustpadPlusPlus'
@@ -17,7 +35,7 @@ $user = [Microsoft.Win32.Registry]::CurrentUser
 if ($Uninstall) {
     $user.DeleteSubKeyTree($key, $false)
     if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe }
-    Write-Output 'Kaldırıldı.'
+    Write-Output $text.Removed
     return
 }
 
@@ -28,19 +46,17 @@ if (-not $Source) {
         Where-Object { Test-Path -LiteralPath $_ } |
         Sort-Object { (Get-Item -LiteralPath $_).LastWriteTime } -Descending |
         Select-Object -First 1
-    if (-not $Source) { throw 'rustpad.exe bulunamadı. Önce: cargo build --release -p rp-app' }
+    if (-not $Source) { throw $text.NotFound }
 }
 New-Item -ItemType Directory -Force -Path $Target | Out-Null
 try { Copy-Item -LiteralPath $Source -Destination $exe -Force }
-catch [System.IO.IOException] { throw "Kopyalanamadı; Rustpad++ açıksa kapatıp yeniden deneyin. $_" }
+catch [System.IO.IOException] { throw "$($text.Locked) $_" }
 
-$lang = if ($Language) { $Language } else { [Globalization.CultureInfo]::CurrentUICulture.TwoLetterISOLanguageName }
-$label = if ($lang -eq 'tr') { 'Rustpad++ ile aç' } else { 'Open with Rustpad++' }
 $menu = $user.CreateSubKey($key)
-$menu.SetValue('', $label)
+$menu.SetValue('', $text.Menu)
 $menu.SetValue('Icon', "`"$exe`",0")
 $command = $menu.CreateSubKey('command')
 $command.SetValue('', "`"$exe`" `"%1`"")
 $command.Close()
 $menu.Close()
-Write-Output "Kuruldu: $exe"
+Write-Output "$($text.Done) $exe"
