@@ -1,3 +1,6 @@
+use crate::adds::{AddStore, AddWriter};
+use crate::source::{Data, SourceHandle};
+use crate::tree::{self, Ctx, Op, Piece, Tree};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -48,23 +51,42 @@ pub struct UndoOutcome {
 /// Belgenin değişmez, ucuz kopyalanan görüntüsü.
 #[derive(Clone)]
 pub struct Snapshot {
-    data: Arc<Vec<u8>>,
-    line_starts: Arc<Vec<usize>>,
+    src: Arc<SourceHandle>,
+    adds: Arc<AddStore>,
+    root: Root,
     revision: u64,
 }
 
+#[derive(Clone)]
+enum Root {
+    /// Hiç düzenlenmemiş belge: doğrudan kaynak. İndeks ilerlemesi canlı görünür.
+    Whole,
+    Tree(Tree),
+}
+
 impl Snapshot {
-    fn new(data: Vec<u8>, revision: u64) -> Self {
-        let mut line_starts = vec![0];
-        line_starts.extend(memchr::memchr_iter(b'\n', &data).map(|i| i + 1));
-        Self {
-            data: Arc::new(data),
-            line_starts: Arc::new(line_starts),
-            revision,
+    fn cx(&self) -> Ctx<'_> {
+        Ctx {
+            src: &self.src,
+            adds: &self.adds,
+        }
+    }
+    #[cfg(test)]
+    pub(crate) fn finish_index(&self) {
+        self.src.scan_rest();
+    }
+    /// Ağaç değişmezlerini doğrular.
+    #[cfg(test)]
+    pub(crate) fn check_tree(&self) {
+        if let Root::Tree(t) = &self.root {
+            tree::check(t);
         }
     }
     pub fn len(&self) -> usize {
-        self.data.len()
+        match &self.root {
+            Root::Whole => self.src.bytes().len(),
+            Root::Tree(t) => t.as_ref().map_or(0, |n| n.bytes),
+        }
     }
     pub fn is_empty(&self) -> bool {
         self.len() == 0
@@ -78,39 +100,73 @@ impl Snapshot {
     pub fn chunks(&self, range: Range<usize>) -> impl Iterator<Item = &[u8]> + '_ {
         let end = range.end.min(self.len());
         let start = range.start.min(end);
-        std::iter::once(&self.data[start..end]).filter(|c| !c.is_empty())
+        let (whole, tree) = match &self.root {
+            Root::Whole => (&self.src.bytes()[start..end], None),
+            Root::Tree(t) => (&[][..], Some(tree::chunks(self.cx(), t, start..end))),
+        };
+        std::iter::once(whole)
+            .filter(|c| !c.is_empty())
+            .chain(tree.into_iter().flatten())
     }
     pub fn read(&self, range: Range<usize>) -> Vec<u8> {
-        self.chunks(range).flatten().copied().collect()
+        let end = range.end.min(self.len());
+        let mut out = Vec::with_capacity(end.saturating_sub(range.start));
+        self.chunks(range).for_each(|c| out.extend_from_slice(c));
+        out
     }
     pub fn byte_at(&self, pos: usize) -> Option<u8> {
-        self.data.get(pos).copied()
+        self.chunks(pos..pos.checked_add(1)?).next().map(|c| c[0])
     }
     /// İndeks tamamlandı mı? `false` iken satır sayısı yalnızca şimdiye kadar bilinendir.
     pub fn index_ready(&self) -> bool {
-        true
+        self.src.ready()
     }
     /// İndeksleme ilerlemesi, 0.0..=1.0.
     pub fn index_progress(&self) -> f32 {
-        1.0
+        self.src.progress()
     }
     /// Bilinen satır sayısı; en az 1. Satırlar `\n` ile ayrılır (CR-only dosyalar açılışta LF'e çevrilir).
     pub fn line_count(&self) -> usize {
-        self.line_starts.len()
+        1 + match &self.root {
+            Root::Whole => self.src.known_prefix().1,
+            Root::Tree(t) => t.as_ref().map_or(0, |n| n.newlines),
+        }
     }
     /// Satırın başlangıç ofseti; satır yoksa veya henüz indekslenmediyse `None`.
     pub fn line_start(&self, line: usize) -> Option<usize> {
-        self.line_starts.get(line).copied()
+        if line == 0 {
+            return Some(0);
+        }
+        match &self.root {
+            Root::Whole => (line <= self.src.known_prefix().1).then(|| self.src.select(line)),
+            Root::Tree(t) => tree::after_newline(self.cx(), t, line),
+        }
     }
     /// Ofseti içeren satır (0 tabanlı). Henüz indekslenmeyen konumda bilinen son satır.
     pub fn line_of(&self, offset: usize) -> usize {
-        self.line_starts.partition_point(|&s| s <= offset) - 1
+        match &self.root {
+            Root::Whole => {
+                let (known, newlines) = self.src.known_prefix();
+                if offset >= known {
+                    newlines
+                } else {
+                    self.src.rank(offset)
+                }
+            }
+            Root::Tree(t) => tree::newlines_before(self.cx(), t, offset),
+        }
     }
-    /// Satırın içeriği; sondaki `\n` veya `\r\n` hariç.
+    /// Satırın içeriği; sondaki `\n` veya `\r\n` hariç. İndeks sürerken bilinen son satır,
+    /// indekslenmiş bölümün sonunda biter.
     pub fn line_range(&self, line: usize) -> Option<Range<usize>> {
+        // Bilinen önek bu sırada büyüyebilir; son satırın sonu için eski değer okunur.
+        let known_end = match &self.root {
+            Root::Whole => self.src.known_prefix().0,
+            Root::Tree(_) => self.len(),
+        };
         let start = self.line_start(line)?;
         let Some(next) = self.line_start(line + 1) else {
-            return Some(start..self.len());
+            return Some(start..known_end.max(start));
         };
         let mut end = next - 1;
         if end > start && self.byte_at(end - 1) == Some(b'\r') {
@@ -120,21 +176,52 @@ impl Snapshot {
     }
 }
 
+/// `before` koordinatlarında bir değişiklik. Metin kopyalanmaz; silinen `before`,
+/// eklenen `after` görüntüsünden okunur.
+#[derive(Clone, Copy)]
+struct Change {
+    start: usize,
+    end: usize,
+    inserted: usize,
+}
+
+/// Adımın birleştirme türü.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Other,
+    Typing,
+    /// Tek silmede yön belli değildir.
+    Delete(Option<Direction>),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Direction {
+    Backspace,
+    Forward,
+}
+
 struct UndoStep {
     before: Snapshot,
     after: Snapshot,
-    forward: Vec<Edit>,
+    changes: Vec<Change>,
     sel_before: Vec<Selection>,
     sel_after: Vec<Selection>,
+    kind: Kind,
 }
+
+/// Tek karakter silme sayılan en büyük uzunluk (birleşik emoji dahil).
+const MAX_TYPED_DELETE: usize = 64;
 
 /// Düzenlenebilir belge ve geri alma geçmişi.
 pub struct Buffer {
     snap: Snapshot,
+    adds: AddWriter,
     undo: Vec<UndoStep>,
     redo: Vec<UndoStep>,
     saved_revision: u64,
     next_revision: u64,
+    /// Geri al/yinele sonrası yeni yazma önceki adıma katılmaz.
+    sealed: bool,
 }
 
 impl Default for Buffer {
@@ -145,12 +232,23 @@ impl Default for Buffer {
 
 impl Buffer {
     pub fn from_bytes(data: Vec<u8>) -> Self {
+        Self::from_source(SourceHandle::indexed(Data::Mem(data)))
+    }
+    pub(crate) fn from_source(src: SourceHandle) -> Self {
+        let adds = AddWriter::new();
         Self {
-            snap: Snapshot::new(data, 0),
+            snap: Snapshot {
+                src: Arc::new(src),
+                adds: adds.store().clone(),
+                root: Root::Whole,
+                revision: 0,
+            },
+            adds,
             undo: vec![],
             redo: vec![],
             saved_revision: 0,
             next_revision: 1,
+            sealed: false,
         }
     }
     pub fn snapshot(&self) -> Snapshot {
@@ -166,7 +264,9 @@ impl Buffer {
         sel_after: &[Selection],
         coalesce: bool,
     ) -> Result<(), EditError> {
-        let _ = coalesce;
+        if !self.snap.index_ready() {
+            return Err(EditError::NotReady);
+        }
         let mut last = 0;
         for e in edits {
             if e.range.start < last || e.range.end < e.range.start || e.range.end > self.snap.len() {
@@ -177,40 +277,102 @@ impl Buffer {
         if edits.is_empty() {
             return Ok(());
         }
-        let mut out = Vec::with_capacity(self.snap.len());
-        let mut pos = 0;
-        for e in edits {
-            out.extend_from_slice(&self.snap.data[pos..e.range.start]);
-            out.extend_from_slice(&e.insert);
-            pos = e.range.end;
+        let kind = match edits {
+            [e] if coalesce => self.kind_of(e),
+            _ => Kind::Other,
+        };
+
+        let mut pieces: Vec<Piece> = Vec::new();
+        let mut ops: Vec<Op> = Vec::with_capacity(edits.len());
+        for (i, e) in edits.iter().enumerate() {
+            // Tümünü değiştirmede aynı metin depoya bir kez yazılır.
+            let ins = if i > 0 && edits[i - 1].insert == e.insert {
+                ops[i - 1].ins.clone()
+            } else {
+                let from = pieces.len();
+                self.adds.append(&e.insert, &mut pieces);
+                from..pieces.len()
+            };
+            ops.push(Op {
+                start: e.range.start,
+                end: e.range.end,
+                ins,
+            });
         }
-        out.extend_from_slice(&self.snap.data[pos..]);
-        let after = Snapshot::new(out, self.next_revision);
+        let whole;
+        let old = match &self.snap.root {
+            Root::Tree(t) => t,
+            Root::Whole => {
+                whole = tree::whole(&self.snap.src);
+                &whole
+            }
+        };
+        let root = tree::apply(self.snap.cx(), old, &ops, &pieces);
+        let after = Snapshot {
+            root: Root::Tree(root),
+            revision: self.next_revision,
+            ..self.snap.clone()
+        };
         self.next_revision += 1;
         let before = std::mem::replace(&mut self.snap, after.clone());
+        self.redo.clear();
+
+        if let ([e], false, Some(step)) = (edits, self.sealed, self.undo.last_mut())
+            // Sonucu kaydedilmiş sürüm olan adım büyütülmez; yoksa o sürüme dönülemez.
+            && step.after.revision != self.saved_revision
+            && step.sel_after == sel_before
+            && let Some(kind) = merge(&mut step.changes, step.kind, e, kind)
+        {
+            step.kind = kind;
+            step.after = after;
+            step.sel_after = sel_after.to_vec();
+            return Ok(());
+        }
+        self.sealed = false;
         self.undo.push(UndoStep {
             before,
             after,
-            forward: edits.to_vec(),
+            changes: edits
+                .iter()
+                .map(|e| Change {
+                    start: e.range.start,
+                    end: e.range.end,
+                    inserted: e.insert.len(),
+                })
+                .collect(),
             sel_before: sel_before.to_vec(),
             sel_after: sel_after.to_vec(),
+            kind,
         });
-        self.redo.clear();
         Ok(())
+    }
+    fn kind_of(&self, e: &Edit) -> Kind {
+        let has_eol = |b: &[u8]| memchr::memchr2(b'\n', b'\r', b).is_some();
+        if !e.insert.is_empty() {
+            if has_eol(&e.insert) {
+                Kind::Other
+            } else {
+                Kind::Typing
+            }
+        } else if e.range.is_empty()
+            || e.range.len() > MAX_TYPED_DELETE
+            || has_eol(&self.snap.read(e.range.clone()))
+        {
+            Kind::Other
+        } else {
+            Kind::Delete(None)
+        }
     }
     pub fn undo(&mut self) -> Option<UndoOutcome> {
         let step = self.undo.pop()?;
-        let mut delta = 0isize;
+        self.sealed = true;
+        let mut shift = Shift::default();
         let edits = step
-            .forward
+            .changes
             .iter()
-            .map(|e| {
-                let start = (e.range.start as isize + delta) as usize;
-                delta += e.insert.len() as isize - e.range.len() as isize;
-                Edit {
-                    range: start..start + e.insert.len(),
-                    insert: step.before.read(e.range.clone()),
-                }
+            .map(|c| Edit {
+                range: shift.after(c),
+                insert: step.before.read(c.start..c.end),
             })
             .collect();
         self.snap = step.before.clone();
@@ -220,13 +382,20 @@ impl Buffer {
     }
     pub fn redo(&mut self) -> Option<UndoOutcome> {
         let step = self.redo.pop()?;
+        self.sealed = true;
+        let mut shift = Shift::default();
+        let edits = step
+            .changes
+            .iter()
+            .map(|c| Edit {
+                range: c.start..c.end,
+                insert: step.after.read(shift.after(c)),
+            })
+            .collect();
         self.snap = step.after.clone();
-        let out = UndoOutcome {
-            edits: step.forward.clone(),
-            selections: step.sel_after.clone(),
-        };
+        let selections = step.sel_after.clone();
         self.undo.push(step);
-        Some(out)
+        Some(UndoOutcome { edits, selections })
     }
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
@@ -240,6 +409,52 @@ impl Buffer {
     /// Verilen sürümü "kaydedilmiş" sayar. Kaydetme sürerken yapılan düzenlemeler kirli kalır.
     pub fn mark_saved(&mut self, revision: u64) {
         self.saved_revision = revision;
+    }
+}
+
+/// Önceki değişikliklerin toplam kayması.
+#[derive(Default)]
+struct Shift {
+    inserted: usize,
+    removed: usize,
+}
+
+impl Shift {
+    /// Eklenen metnin sonraki görüntüdeki aralığı. Değişiklikler sırayla verilmelidir.
+    fn after(&mut self, c: &Change) -> Range<usize> {
+        let start = c.start + self.inserted - self.removed;
+        self.inserted += c.inserted;
+        self.removed += c.end - c.start;
+        start..start + c.inserted
+    }
+}
+
+/// Yeni düzenleme önceki adımın devamıysa değişikliğe katar ve yeni türü verir.
+fn merge(changes: &mut [Change], old: Kind, e: &Edit, new: Kind) -> Option<Kind> {
+    let [c] = changes else { return None };
+    match (old, new) {
+        (Kind::Typing, Kind::Typing) if e.range.is_empty() && e.range.start == c.start + c.inserted => {
+            c.inserted += e.insert.len();
+            Some(old)
+        }
+        (Kind::Delete(dir), Kind::Delete(_)) => {
+            let now = if e.range.end == c.start {
+                Direction::Backspace
+            } else if e.range.start == c.start {
+                Direction::Forward
+            } else {
+                return None;
+            };
+            if dir.is_some_and(|d| d != now) {
+                return None;
+            }
+            match now {
+                Direction::Backspace => c.start = e.range.start,
+                Direction::Forward => c.end += e.range.len(),
+            }
+            Some(Kind::Delete(Some(now)))
+        }
+        _ => None,
     }
 }
 
