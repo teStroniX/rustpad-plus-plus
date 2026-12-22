@@ -1,7 +1,10 @@
-//! Kendi koyu/açık teması ve editör renkleri.
-use egui::{Color32, CornerRadius, FontId, Margin, Shadow, Stroke, Style, TextStyle, Theme, Visuals, vec2};
+//! Tema seçimi, kendi koyu/açık temamız ve egui biçemi.
+use crate::settings::ThemePref;
+use crate::themes;
+use egui::{Color32, CornerRadius, FontId, Margin, Shadow, Stroke, Style, TextStyle, Visuals, vec2};
 use rp_editor::{DiffColors, EditorTheme};
 use rp_syntax::TokenKind;
+use std::sync::LazyLock;
 
 pub struct Palette {
     /// Editör zemini; etkin sekmeyle aynı.
@@ -22,11 +25,11 @@ pub struct Palette {
     pub warn: Color32,
 }
 
-const fn rgb(v: u32) -> Color32 {
+pub const fn rgb(v: u32) -> Color32 {
     Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
-static DARK: Palette = Palette {
+const DARK: Palette = Palette {
     base: rgb(0x1c1e24),
     panel: rgb(0x16181d),
     raised: rgb(0x23262e),
@@ -42,7 +45,7 @@ static DARK: Palette = Palette {
     warn: rgb(0xe5bd6b),
 };
 
-static LIGHT: Palette = Palette {
+const LIGHT: Palette = Palette {
     base: rgb(0xffffff),
     panel: rgb(0xf3f4f6),
     raised: rgb(0xffffff),
@@ -58,25 +61,80 @@ static LIGHT: Palette = Palette {
     warn: rgb(0x8a5a00),
 };
 
-pub fn palette(dark: bool) -> &'static Palette {
-    if dark { &DARK } else { &LIGHT }
+pub struct Theme {
+    pub pref: ThemePref,
+    /// Kendi temalarımızda boş; adı dile göre değişir.
+    pub name: &'static str,
+    pub dark: bool,
+    pub palette: Palette,
+    pub editor: EditorTheme,
+}
+
+/// Önce kendi koyu ve açık temamız, sonra hazır temalar.
+static THEMES: LazyLock<Vec<Theme>> = LazyLock::new(|| {
+    let own = |pref, dark, palette| Theme {
+        pref,
+        name: "",
+        dark,
+        editor: own_editor(&palette, dark),
+        palette,
+    };
+    let own = [
+        own(ThemePref::Dark, true, DARK),
+        own(ThemePref::Light, false, LIGHT),
+    ];
+    own.into_iter().chain(themes::all()).collect()
+});
+
+pub fn all() -> &'static [Theme] {
+    &THEMES
+}
+
+/// Bir pencerenin koyu ve açık durumda kullandığı temalar.
+type Pair = [&'static Theme; 2];
+
+fn pair(pref: ThemePref) -> Pair {
+    let mut pair = [&THEMES[0], &THEMES[1]];
+    if let Some(t) = THEMES.iter().find(|t| t.pref == pref) {
+        pair[usize::from(!t.dark)] = t;
+    }
+    pair
+}
+
+/// Bu `Ui`'nin teması.
+pub fn current(ui: &egui::Ui) -> &'static Theme {
+    let set = ui.ctx().data(|d| d.get_temp::<Pair>(egui::Id::NULL));
+    set.unwrap_or_else(|| pair(ThemePref::System))[usize::from(!ui.visuals().dark_mode)]
 }
 
 /// Bu `Ui`'nin temasına ait palet.
 pub fn of(ui: &egui::Ui) -> &'static Palette {
-    palette(ui.visuals().dark_mode)
+    &current(ui).palette
 }
 
-pub fn install(ctx: &egui::Context) {
-    for (theme, dark) in [(Theme::Dark, true), (Theme::Light, false)] {
-        ctx.set_style_of(theme, style(dark));
-    }
+pub fn install(ctx: &egui::Context, pref: ThemePref) {
+    apply(ctx, pref);
     // Yakınlaştırma yalnızca editör yazısını etkiler; bunu komutlar yapar.
     ctx.options_mut(|o| o.zoom_with_keyboard = false);
 }
 
-fn style(dark: bool) -> Style {
-    let p = palette(dark);
+/// Temayı uygular; pencere başlığının koyu, açık veya sisteme bağlı olacağını döndürür.
+pub fn apply(ctx: &egui::Context, pref: ThemePref) -> egui::SystemTheme {
+    let pair = pair(pref);
+    ctx.data_mut(|d| d.insert_temp(egui::Id::NULL, pair));
+    ctx.set_style_of(egui::Theme::Dark, style(pair[0]));
+    ctx.set_style_of(egui::Theme::Light, style(pair[1]));
+    let (egui_pref, window) = match all().iter().find(|t| t.pref == pref) {
+        None => (egui::ThemePreference::System, egui::SystemTheme::SystemDefault),
+        Some(t) if t.dark => (egui::ThemePreference::Dark, egui::SystemTheme::Dark),
+        Some(_) => (egui::ThemePreference::Light, egui::SystemTheme::Light),
+    };
+    ctx.set_theme(egui_pref);
+    window
+}
+
+fn style(t: &Theme) -> Style {
+    let (p, dark) = (&t.palette, t.dark);
     let mut v = if dark { Visuals::dark() } else { Visuals::light() };
     let radius = CornerRadius::same(5);
     let set = |w: &mut egui::style::WidgetVisuals, fill, stroke, text| {
@@ -156,8 +214,7 @@ pub fn menu_style(s: &mut Style) {
     w.inactive.weak_bg_fill = Color32::TRANSPARENT;
 }
 
-pub fn editor_theme(dark: bool) -> EditorTheme {
-    let p = palette(dark);
+fn own_editor(p: &Palette, dark: bool) -> EditorTheme {
     EditorTheme {
         background: p.base,
         foreground: p.text,
@@ -191,7 +248,7 @@ pub fn editor_theme(dark: bool) -> EditorTheme {
                 ticks: [rgb(0x2f9e58), rgb(0xe03e4c), rgb(0x4a7fd0)],
             }
         },
-        token: if dark { token_dark } else { token_light },
+        tokens: TokenKind::ALL.map(if dark { token_dark } else { token_light }),
     }
 }
 
@@ -240,53 +297,15 @@ fn token_light(k: TokenKind) -> Color32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn luminance(c: Color32) -> f32 {
-        let f = |v: u8| {
-            let v = v as f32 / 255.0;
-            if v <= 0.04045 {
-                v / 12.92
-            } else {
-                ((v + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * f(c.r()) + 0.7152 * f(c.g()) + 0.0722 * f(c.b())
-    }
-    fn contrast(a: Color32, b: Color32) -> f32 {
-        let (a, b) = (luminance(a), luminance(b));
-        (a.max(b) + 0.05) / (a.min(b) + 0.05)
-    }
+    use crate::themes::contrast;
 
     #[test]
     fn readable_contrast() {
-        use TokenKind::*;
-        for dark in [true, false] {
-            let (t, p) = (editor_theme(dark), palette(dark));
-            for k in [
-                Text,
-                Comment,
-                String,
-                Escape,
-                Number,
-                Constant,
-                Keyword,
-                Operator,
-                Punctuation,
-                Function,
-                Type,
-                Variable,
-                Property,
-                Tag,
-                Attribute,
-                Macro,
-                Heading,
-                Link,
-                Inserted,
-                Deleted,
-                Invalid,
-            ] {
-                let c = contrast((t.token)(k), t.background);
-                assert!(c >= 4.5, "{k:?} koyu={dark}: {c:.2}");
+        for theme in all() {
+            let (t, p, name) = (&theme.editor, &theme.palette, format!("{:?}", theme.pref));
+            for k in TokenKind::ALL {
+                let c = contrast(t.token(k), t.background);
+                assert!(c >= 4.5, "{name} {k:?}: {c:.2}");
             }
             for (fg, bg) in [
                 (p.text, p.panel),
@@ -298,10 +317,38 @@ mod tests {
                 (p.text, t.match_background),
                 (p.text, t.match_active),
                 (p.on_accent, p.accent),
+                (p.accent, p.panel),
             ] {
-                assert!(contrast(fg, bg) >= 4.5, "{fg:?} {bg:?} {:.2}", contrast(fg, bg));
+                let c = contrast(fg, bg);
+                assert!(c >= 4.5, "{name} {fg:?} {bg:?} {c:.2}");
             }
             assert!(contrast(t.gutter_foreground, t.gutter_background) >= 3.0);
+        }
+    }
+
+    #[test]
+    fn themes_are_distinct_and_complete() {
+        for (i, t) in all().iter().enumerate() {
+            assert!(!all()[..i].iter().any(|o| o.pref == t.pref), "{:?}", t.pref);
+            assert_eq!(
+                t.dark,
+                contrast(t.palette.base, Color32::WHITE) > 4.5,
+                "{:?}",
+                t.pref
+            );
+            assert_eq!(t.name.is_empty(), i < 2);
+            assert_ne!(t.editor.match_background, t.editor.match_active);
+            // Karşılaştırma satırları zeminden ve birbirinden ayrılır.
+            let d = &t.editor.diff;
+            let rows = [t.palette.base, d.added, d.removed, d.changed, d.inner];
+            for (a, x) in rows.iter().enumerate() {
+                assert!(contrast(t.palette.text, *x) >= 4.5, "{:?} {x:?}", t.pref);
+                assert!(!rows[..a].contains(x), "{:?}", t.pref);
+            }
+        }
+        // Tablo sırası tür sırasıyla aynıdır.
+        for (i, k) in TokenKind::ALL.into_iter().enumerate() {
+            assert_eq!(k as usize, i);
         }
     }
 }

@@ -71,11 +71,14 @@ impl App {
             PickKind::Eol => T::PickEol,
             PickKind::Recent => T::RecentFiles,
             PickKind::Compare => T::CompareWith,
+            PickKind::Theme => T::PickTheme,
         });
+        // Denenen tema gölgesiz görünsün.
+        let shade = if pick.kind == PickKind::Theme { 0 } else { 40 };
         let modal = Modal::new(id)
             .area(Modal::default_area(id).anchor(Align2::CENTER_TOP, vec2(0.0, 48.0)))
             .frame(Frame::popup(&ctx.global_style()).inner_margin(Margin::same(8)))
-            .backdrop_color(Color32::from_black_alpha(40));
+            .backdrop_color(Color32::from_black_alpha(shade));
         let resp = modal.show(ctx, |ui| {
             ui.set_width((ctx.content_rect().width() - 40.0).clamp(240.0, 580.0));
             let input = ui.add(

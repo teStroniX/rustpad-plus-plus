@@ -204,6 +204,7 @@ strings! {
     AboutText: "Büyük dosyalar için hafif metin editörü.", "A lightweight text editor for large files.";
     Version: "Sürüm {0}", "Version {0}";
     UiLanguage: "Arayüz dili", "Interface language";
+    PickTheme: "Tema seç…", "Choose theme…";
     ThemeLabel: "Tema", "Theme";
     ThemeLight: "Açık", "Light";
     ThemeDark: "Koyu", "Dark";

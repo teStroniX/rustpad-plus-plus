@@ -118,7 +118,7 @@ impl App {
         let diff = self.compare_layer(pane);
         // Satırlar ancak kaydırılmadan karşılıklı durabilir.
         options.word_wrap &= !self.is_comparing();
-        let theme = theme::editor_theme(ui.visuals().dark_mode);
+        let theme = &theme::current(ui).editor;
         let Some(doc) = self.ws.docs.get_mut(&id) else {
             return;
         };
@@ -165,7 +165,7 @@ impl App {
         let resp = ui
             .scope_builder(builder, |ui| {
                 ui.set_clip_rect(rect.intersect(ui.clip_rect()));
-                tab.view.ui(ui, &mut doc.buffer, &mut doc.hl, &theme, &options)
+                tab.view.ui(ui, &mut doc.buffer, &mut doc.hl, theme, &options)
             })
             .inner;
         let deferred = tab.view.take_deferred();

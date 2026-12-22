@@ -27,12 +27,26 @@ impl LanguagePref {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "kebab-case")]
 pub enum ThemePref {
     #[default]
     System,
     Light,
     Dark,
+    Dracula,
+    OneDark,
+    Monokai,
+    Nord,
+    TokyoNight,
+    CatppuccinMocha,
+    GruvboxDark,
+    SolarizedDark,
+    GithubDark,
+    GithubLight,
+    OneLight,
+    CatppuccinLatte,
+    GruvboxLight,
+    SolarizedLight,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -201,7 +215,7 @@ mod tests {
         let p = dir.path().join("settings.toml");
         let s = Settings {
             zoom: 3,
-            theme: ThemePref::Dark,
+            theme: ThemePref::TokyoNight,
             language: LanguagePref::Turkish,
             ..Default::default()
         };

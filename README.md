@@ -6,7 +6,8 @@ Rustpad++ is an independent project. It is not affiliated with or endorsed by No
 
 ## Features
 
-- Tabs, toolbar, split view, folder tree, command palette, dark/light theme, Turkish and English interface
+- Tabs, toolbar, split view, folder tree, command palette, Turkish and English interface
+- 16 themes with live preview: our own dark and light, Dracula, One Dark, One Light, Monokai, Nord, Tokyo Night, Catppuccin Mocha and Latte, Gruvbox and Solarized in dark and light, GitHub Dark and Light (some colors are adjusted for readability)
 - Multiple cursors, column selection, bookmarks, line operations, JSON formatting
 - Find and replace with regex support, and search in folders
 - Side-by-side file comparison: aligned, editable on both sides (`+` added, `−` removed and `●` changed next to the line numbers), with copying of differences from one side to the other

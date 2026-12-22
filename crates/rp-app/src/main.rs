@@ -28,6 +28,7 @@ mod sidebar;
 #[cfg(test)]
 mod tests;
 mod theme;
+mod themes;
 mod toasts;
 mod ui;
 

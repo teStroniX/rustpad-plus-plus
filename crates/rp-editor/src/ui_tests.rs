@@ -24,7 +24,7 @@ pub fn theme() -> EditorTheme {
             gap: Color32::from_gray(30),
             ticks: [Color32::GREEN, Color32::RED, Color32::BLUE],
         },
-        token: |k| Color32::from_rgb(90, 150, 40 + 7 * k as u8),
+        tokens: std::array::from_fn(|k| Color32::from_rgb(90, 150, 40 + 7 * k as u8)),
     }
 }
 

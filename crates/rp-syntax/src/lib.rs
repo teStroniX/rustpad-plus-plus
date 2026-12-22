@@ -35,6 +35,33 @@ pub enum TokenKind {
     Invalid,
 }
 
+impl TokenKind {
+    /// Bildirim sırasıyla bütün türler; tema tabloları bu sırayı kullanır.
+    pub const ALL: [Self; 21] = [
+        Self::Text,
+        Self::Comment,
+        Self::String,
+        Self::Escape,
+        Self::Number,
+        Self::Constant,
+        Self::Keyword,
+        Self::Operator,
+        Self::Punctuation,
+        Self::Function,
+        Self::Type,
+        Self::Variable,
+        Self::Property,
+        Self::Tag,
+        Self::Attribute,
+        Self::Macro,
+        Self::Heading,
+        Self::Link,
+        Self::Inserted,
+        Self::Deleted,
+        Self::Invalid,
+    ];
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Language {
     pub name: &'static str,

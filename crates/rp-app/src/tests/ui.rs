@@ -546,3 +546,36 @@ fn status_bar_changes_the_indentation() {
     e.click("✓  Width: 6");
     assert_eq!(e.app().settings.tab_width, 6);
 }
+
+#[test]
+fn theme_list_previews_and_escape_restores() {
+    use crate::settings::ThemePref;
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("settings.toml"), "theme = \"one-dark\"\n").unwrap();
+    let mut e = start(&data, &[]);
+    let panel = |e: &Env| e.h.ctx.global_style().visuals.panel_fill;
+    let of = |p: ThemePref| {
+        let t = crate::theme::all().iter().find(|t| t.pref == p).unwrap();
+        t.palette.panel
+    };
+    assert_eq!(panel(&e), of(ThemePref::OneDark));
+    // Aşağı ok bir sonraki temayı dener, ayar değişmez.
+    e.app().queue.push(Cmd::Theme);
+    e.h.run_steps(3);
+    e.keys(Modifiers::NONE, Key::ArrowDown);
+    assert_eq!(panel(&e), of(ThemePref::Monokai));
+    assert_eq!(e.app().settings.theme, ThemePref::OneDark);
+    e.keys(Modifiers::NONE, Key::Escape);
+    assert_eq!(panel(&e), of(ThemePref::OneDark));
+    // Aranıp seçilen açık tema uygulanır ve kaydedilir.
+    e.app().queue.push(Cmd::Theme);
+    e.h.run_steps(3);
+    e.type_text("solarized light");
+    e.keys(Modifiers::NONE, Key::Enter);
+    assert_eq!(panel(&e), of(ThemePref::SolarizedLight));
+    assert!(!e.h.ctx.global_style().visuals.dark_mode);
+    let saved = std::fs::read_to_string(data.join("settings.toml")).unwrap();
+    assert!(saved.contains("theme = \"solarized-light\""), "{saved}");
+}

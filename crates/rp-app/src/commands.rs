@@ -60,6 +60,7 @@ pub enum Cmd {
     ReopenEncoding,
     ConvertEncoding,
     Eol(Eol),
+    Theme,
     Settings,
     About,
 }
@@ -388,6 +389,7 @@ pub static COMMANDS: &[Def] = &[
     .sep(),
     def(V, Cmd::ZoomOut, T::ZoomOut, &[ctrl(Key::Minus)]),
     def(V, Cmd::ZoomReset, T::ZoomReset, &[ctrl(Key::Num0)]),
+    def(V, Cmd::Theme, T::PickTheme, &[]).sep(),
     def(V, Cmd::Split, T::Split, &[]).sep(),
     def(V, Cmd::MoveToOtherView, T::MoveToOtherView, &[]),
     def(V, Cmd::FocusOtherView, T::FocusOtherView, &[key(Key::F8)]),

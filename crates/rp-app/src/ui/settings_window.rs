@@ -1,7 +1,7 @@
 //! Ayarlar penceresi. Değişiklikler anında uygulanır ve kaydedilir.
 use crate::app::App;
 use crate::i18n::T;
-use crate::settings::{LanguagePref, Settings, ThemePref};
+use crate::settings::{LanguagePref, Settings};
 use egui::{Align2, ComboBox, Context, Grid, Id, Key, Slider, Ui, Window};
 
 impl App {
@@ -10,6 +10,7 @@ impl App {
             return;
         }
         let mut open = true;
+        let themes = self.theme_names();
         let lang = self.lang;
         let t = |k| lang.t(k);
         Window::new(t(T::Settings).trim_end_matches('…'))
@@ -34,11 +35,7 @@ impl App {
                     choice(ui, "lang", &mut s.language, &languages);
                     ui.end_row();
                     ui.label(t(T::ThemeLabel));
-                    let themes = [
-                        (ThemePref::System, system),
-                        (ThemePref::Light, t(T::ThemeLight)),
-                        (ThemePref::Dark, t(T::ThemeDark)),
-                    ];
+                    let themes: Vec<_> = themes.iter().map(|(p, n)| (*p, n.as_str())).collect();
                     choice(ui, "theme", &mut s.theme, &themes);
                     ui.end_row();
                     ui.label(t(T::FontSize));

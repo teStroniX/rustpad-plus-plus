@@ -49,7 +49,14 @@ pub struct EditorTheme {
     pub whitespace: Color32,
     pub bookmark: Color32,
     pub diff: DiffColors,
-    pub token: fn(TokenKind) -> Color32,
+    /// `TokenKind::ALL` sırasıyla.
+    pub tokens: [Color32; TokenKind::ALL.len()],
+}
+
+impl EditorTheme {
+    pub fn token(&self, k: TokenKind) -> Color32 {
+        self.tokens[k as usize]
+    }
 }
 
 /// Karşılaştırma renkleri; satır zeminleri ve satır içi farklar.

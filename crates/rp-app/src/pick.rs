@@ -3,6 +3,7 @@ use crate::commands::{COMMANDS, Cmd};
 use crate::documents::{DocId, Document, eol_name};
 use crate::fuzzy;
 use crate::i18n::{Lang, T};
+use crate::settings::ThemePref;
 use rp_syntax::Language;
 use rp_text::{Encoding, Eol};
 use std::path::PathBuf;
@@ -16,6 +17,7 @@ pub enum PickKind {
     Eol,
     Recent,
     Compare,
+    Theme,
 }
 
 #[derive(Clone, Debug)]
@@ -25,6 +27,7 @@ pub enum PickAction {
     Reopen(Encoding),
     Convert(Encoding, bool),
     Eol(Eol),
+    Theme(ThemePref),
     Open(PathBuf),
     Compare(DocId),
     CompareFile,
@@ -186,7 +189,7 @@ impl Pick {
                 })
                 .collect(),
             // Belgeleri bilen uygulama kurar.
-            PickKind::Compare => vec![],
+            PickKind::Compare | PickKind::Theme => vec![],
         };
         Self::from_items(kind, items)
     }

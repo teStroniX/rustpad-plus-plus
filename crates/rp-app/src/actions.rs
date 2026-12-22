@@ -5,8 +5,10 @@ use crate::documents::{DiskAlert, DocId, DocKey, Document, Goto, IfMissing};
 use crate::files::{self, DialogRequest};
 use crate::i18n::{Lang, T, fill};
 use crate::jobs::Msg;
-use crate::pick::{Pick, PickAction, PickKind};
+use crate::pick::{Item, Pick, PickAction, PickKind};
 use crate::prompts::Prompt;
+use crate::settings::ThemePref;
+use crate::theme;
 use eframe::Frame;
 use egui::{Context, ViewportCommand};
 use rp_editor::Command;
@@ -145,6 +147,7 @@ impl App {
             }
             Cmd::ConvertEncoding => self.open_pick(PickKind::Convert),
             Cmd::Eol(e) => self.convert_eol(e),
+            Cmd::Theme => self.open_theme_pick(),
             Cmd::Settings => self.settings_open = true,
             Cmd::About => self.about_open = true,
         }
@@ -225,6 +228,34 @@ impl App {
         ));
     }
 
+    /// Ayarlarda ve listede gösterilen temalar ve adları.
+    pub fn theme_names(&self) -> Vec<(ThemePref, String)> {
+        let own = [
+            (ThemePref::System, T::FollowSystem),
+            (ThemePref::Dark, T::ThemeDark),
+            (ThemePref::Light, T::ThemeLight),
+        ];
+        let named = theme::all().iter().filter(|t| !t.name.is_empty());
+        own.map(|(p, t)| (p, self.t(t).to_owned()))
+            .into_iter()
+            .chain(named.map(|t| (t.pref, t.name.to_owned())))
+            .collect()
+    }
+
+    fn open_theme_pick(&mut self) {
+        let items = self.theme_names().into_iter().map(|(pref, name)| {
+            let theme = theme::all().iter().find(|t| t.pref == pref);
+            let kind = theme.filter(|t| !t.name.is_empty()).map(|t| {
+                let kind = if t.dark { T::ThemeDark } else { T::ThemeLight };
+                self.t(kind).to_owned()
+            });
+            let mut item = Item::new(name, PickAction::Theme(pref)).detail(kind.unwrap_or_default());
+            item.current = pref == self.settings.theme;
+            item
+        });
+        self.pick = Some(Pick::from_items(PickKind::Theme, items.collect()));
+    }
+
     pub fn run_pick(&mut self, a: PickAction) {
         self.focus_editor = true;
         match a {
@@ -245,6 +276,7 @@ impl App {
                 }
             }
             PickAction::Eol(e) => self.convert_eol(e),
+            PickAction::Theme(t) => self.settings.theme = t,
             PickAction::Compare(other) => {
                 if let Some(id) = self.ws.active_id() {
                     self.start_compare(id, other);

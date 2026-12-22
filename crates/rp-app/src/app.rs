@@ -11,7 +11,7 @@ use crate::input::KeyOrder;
 use crate::instance::{Request, Server};
 use crate::jobs::{Jobs, Msg};
 use crate::lifecycle::{Backup, Quit};
-use crate::pick::Pick;
+use crate::pick::{Pick, PickAction};
 use crate::prompts::{Answer, Prompt};
 use crate::relocate::{Item, Relocations, Step, Target};
 use crate::search::{Find, SearchMsg};
@@ -125,7 +125,7 @@ impl App {
         let state = settings::load::<MachineState>(&cfg.data_dir.join("state.toml"));
         let lang = settings.language.resolve();
         fonts::install(ctx);
-        theme::install(ctx);
+        theme::install(ctx, settings.theme);
         ctx.add_plugin(KeyOrder::default());
         let (session, manifest, session_error) = match Session::open(&cfg.data_dir.join("backup")) {
             Ok((s, m)) => (Some(s), m, None),
@@ -564,15 +564,16 @@ impl App {
     }
 
     fn sync_settings(&mut self, ctx: &Context) {
-        if self.applied_theme != Some(self.settings.theme) {
-            let (pref, window) = match self.settings.theme {
-                ThemePref::System => (egui::ThemePreference::System, egui::SystemTheme::SystemDefault),
-                ThemePref::Light => (egui::ThemePreference::Light, egui::SystemTheme::Light),
-                ThemePref::Dark => (egui::ThemePreference::Dark, egui::SystemTheme::Dark),
-            };
-            ctx.set_theme(pref);
+        // Tema listesinde gezinirken seçili satır denenir; vazgeçilince ayardaki geri gelir.
+        let theme = match self.pick.as_ref().and_then(Pick::action) {
+            Some(PickAction::Theme(t)) => t,
+            _ => self.settings.theme,
+        };
+        if self.applied_theme != Some(theme) {
+            let window = theme::apply(ctx, theme);
             ctx.send_viewport_cmd(ViewportCommand::SetTheme(window));
-            self.applied_theme = Some(self.settings.theme);
+            self.applied_theme = Some(theme);
+            ctx.request_repaint();
         }
         // Kaydırıcı sürüklenirken sürekli yazma.
         if self.settings != self.saved_settings && !ctx.input(|i| i.pointer.any_down()) {
@@ -729,6 +730,6 @@ impl eframe::App for App {
     }
 
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
-        theme::palette(visuals.dark_mode).panel.to_normalized_gamma_f32()
+        visuals.panel_fill.to_normalized_gamma_f32()
     }
 }

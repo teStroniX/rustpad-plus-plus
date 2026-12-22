@@ -259,7 +259,7 @@ pub fn colors(spans: &[Span], slice: Range<usize>, t: &EditorTheme) -> Vec<(usiz
             push(s.range.start - slice.start, t.foreground);
         }
         at = s.range.end.min(slice.end).max(at);
-        push(at - slice.start, (t.token)(s.kind));
+        push(at - slice.start, t.token(s.kind));
     }
     if at < slice.end {
         push(slice.len(), t.foreground);
@@ -346,7 +346,7 @@ mod tests {
                 kind: TokenKind::Keyword,
             })
             .collect();
-        let (f, k) = (t.foreground, (t.token)(TokenKind::Keyword));
+        let (f, k) = (t.foreground, t.token(TokenKind::Keyword));
         assert_eq!(colors(&spans, 0..10, &t), [(2, f), (5, k), (7, f), (10, k)]);
         assert_eq!(colors(&spans, 3..6, &t), [(2, k), (3, f)]);
         assert_eq!(colors(&[], 0..4, &t), [(4, f)]);
