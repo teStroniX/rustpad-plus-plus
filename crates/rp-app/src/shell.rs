@@ -55,6 +55,8 @@ struct Shared {
     code: Mutex<Option<i32>>,
     /// F5 ile çalışan program bitti, kabuk tuş bekliyor.
     finished: AtomicBool,
+    /// Kabuktan ilk çıktı geldi.
+    ready: AtomicBool,
 }
 
 #[derive(Clone)]
@@ -68,7 +70,12 @@ impl EventListener for Proxy {
                     let _ = tx.send(Msg::Input(text.into_bytes().into()));
                 }
             }
-            TermEvent::Wakeup if self.0.visible.load(Ordering::Relaxed) => self.0.ctx.request_repaint(),
+            TermEvent::Wakeup => {
+                self.0.ready.store(true, Ordering::Relaxed);
+                if self.0.visible.load(Ordering::Relaxed) {
+                    self.0.ctx.request_repaint();
+                }
+            }
             TermEvent::ChildExit(status) => {
                 *self.0.code.lock().unwrap_or_else(PoisonError::into_inner) = status.code();
             }
@@ -133,6 +140,7 @@ impl Session {
             visible: AtomicBool::new(true),
             code: Mutex::new(None),
             finished: AtomicBool::new(false),
+            ready: AtomicBool::new(false),
         });
         let env = [
             ("TERM", "xterm-256color"),
@@ -208,8 +216,11 @@ impl Session {
         self.shared.visible.store(on, Ordering::Relaxed);
     }
 
+    /// Her karede çağrılır. Windows, kabuk açılırken verilen boyutu kaybedebilir; bu yüzden ilk
+    /// çıktı beklenir.
     pub fn resize(&mut self, size: Size) {
-        if size != self.size && size.cols > 1 && size.rows > 0 {
+        let ready = self.shared.ready.load(Ordering::Relaxed);
+        if ready && size != self.size && size.cols > 1 && size.rows > 0 {
             self.size = size;
             self.term.lock().resize(size);
             let _ = self.tx.send(Msg::Resize(size.window()));
@@ -483,5 +494,39 @@ mod tests {
         }
         assert!(s.ended());
         assert_eq!(s.exit_code(), Some(7));
+    }
+
+    /// Kabuk açılırken değişen boyut kaybolursa kabuk ile panel farklı boyutta kalır; `cls`
+    /// sonrasında istem ekranın dışına kayar.
+    #[test]
+    #[cfg(windows)]
+    fn size_set_while_starting_reaches_the_shell() {
+        let run = || {
+            let plan = Plan {
+                program: system("cmd.exe"),
+                args: "/d /q".into(),
+                dir: system(""),
+            };
+            let size = Size { cols: 100, rows: 14 };
+            let mut s = Session::start(&egui::Context::default(), &plan, vec![], "cmd".into(), size).unwrap();
+            // Panel boyutu her karede bildirir.
+            let mut wait = |what: &str| {
+                for _ in 0..1000 {
+                    s.resize(Size { cols: 120, rows: 12 });
+                    if screen(&s).contains(what) {
+                        return s.write("mode con\r");
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                panic!("{what}: {}", screen(&s));
+            };
+            wait(">");
+            wait("Columns:        120");
+        };
+        std::thread::scope(|scope| {
+            for _ in 0..12 {
+                scope.spawn(run);
+            }
+        });
     }
 }
