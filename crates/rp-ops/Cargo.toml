@@ -8,7 +8,6 @@ publish.workspace = true
 [dependencies]
 rp-text.workspace = true
 memchr.workspace = true
-thiserror.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

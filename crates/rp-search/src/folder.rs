@@ -3,7 +3,7 @@ use crate::scan::{Source, inside_char};
 use crate::{Cancel, FolderHit, FolderQuery, Matcher, SearchError};
 use ignore::overrides::{Override, OverrideBuilder};
 use ignore::{WalkBuilder, WalkState};
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{self, Read, Seek};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -20,7 +20,8 @@ type Sink<'a> = &'a (dyn Fn(FolderHit) + Sync);
 /// Klasörü paralel tarar. İkili dosyaları atlar. `sink` birden çok iş parçacığından çağrılır.
 ///
 /// Nokta ile başlayan dosyalar da aranır; `.git`, `.hg` ve `.svn` klasörleri hiç açılmaz.
-/// Süzgeçte `!` ile başlayan kalıp dışlar. Okunamayan dosya ve klasörler sessizce atlanır.
+/// Süzgeçte `!` ile başlayan kalıp dışlar. Okunamayan dosya ve alt klasörler sessizce atlanır;
+/// `root` açılamıyorsa `MissingRoot` döner.
 pub fn search_folder(
     q: &FolderQuery,
     c: &Cancel,
@@ -32,6 +33,10 @@ pub fn search_folder(
 pub(crate) fn search_with(q: &FolderQuery, c: &Cancel, sink: Sink, large: u64) -> Result<(), SearchError> {
     let matcher = Matcher::new(&q.query)?;
     let globs = parse_globs(q)?;
+    let missing = |_| SearchError::MissingRoot(q.root.clone());
+    if fs::metadata(&q.root).map_err(missing)?.is_dir() {
+        fs::read_dir(&q.root).map_err(missing)?;
+    }
     let mut walk = WalkBuilder::new(&q.root);
     walk.hidden(false)
         .parents(q.respect_gitignore)
@@ -82,7 +87,7 @@ pub(crate) fn search_with(q: &FolderQuery, c: &Cancel, sink: Sink, large: u64) -
 }
 
 fn parse_globs(q: &FolderQuery) -> Result<Override, SearchError> {
-    let bad = |g: &str| SearchError::BadPattern(format!("dosya süzgeci \"{g}\""));
+    let bad = |g: &str| SearchError::BadGlob(g.to_string());
     let mut b = OverrideBuilder::new(&q.root);
     b.case_insensitive(true).map_err(|_| bad(&q.globs))?;
     for g in q.globs.split(';').map(str::trim).filter(|g| !g.is_empty()) {

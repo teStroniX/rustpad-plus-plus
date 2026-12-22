@@ -55,13 +55,14 @@ fn ctx() -> OpContext<'static> {
         tab_width: 4,
         eol: Eol::Lf,
         line_comment: Some("//"),
+        insert_spaces: true,
     }
 }
 
 /// Belgeyi tek tek eklemelerle kurar; piece tree'de çok parça oluşur.
-fn fragmented(doc: &[u8]) -> Buffer {
+fn fragmented(doc: &[u8], size: usize) -> Buffer {
     let mut b = Buffer::from_bytes(vec![]);
-    for c in doc.chunks(3).rev() {
+    for c in doc.chunks(size).rev() {
         let edit = Edit {
             range: 0..0,
             insert: c.to_vec(),
@@ -79,7 +80,7 @@ fn run(
     ctx: &OpContext,
 ) -> Result<(Vec<u8>, Vec<Selection>), OpError> {
     let mut b = if doc.len() < 500 {
-        fragmented(doc)
+        fragmented(doc, 3)
     } else {
         Buffer::from_bytes(doc.to_vec())
     };
@@ -387,6 +388,10 @@ fn comments() {
         apply(ToggleLineComment, &s, &[], &none),
         Err(OpError::NoComment)
     ));
+    assert_eq!(
+        OpError::NoComment.message(false),
+        "no line comment is defined for this language"
+    );
 }
 
 #[test]
@@ -434,6 +439,12 @@ fn json() {
         err("{\n \"ş\": x}"),
         "geçersiz JSON: satır 2, sütun 7: değer bekleniyordu"
     );
+    let e = run(JsonMinify, "{\n \"ş\": x}".as_bytes(), &[], &ctx()).unwrap_err();
+    assert_eq!(
+        e.message(false),
+        "invalid JSON: line 2, column 7: expected a value"
+    );
+    assert!(matches!(e, OpError::Json(j) if (j.line, j.column) == (2, 7)));
     assert!(err("[1,]").contains("sütun 4"));
     assert!(err("").contains("bitiyor"));
     // Derin iç içelik yığını taşırmaz.
@@ -458,6 +469,76 @@ fn invalid_utf8_is_preserved() {
 }
 
 #[test]
+fn indent() {
+    check(
+        Indent,
+        &[
+            ("a|b\nc", "    a|b\nc"),
+            ("|a", "    |a"),
+            ("a\n|", "a\n    |"),
+            ("|", "    |"),
+            ("|\r\na", "    |\r\na"),
+            ("‹a\n\n  b\n›c", "‹    a\n\n      b\n›c"),
+            ("x‹a\r\n\r\nb›", "    x‹a\r\n\r\n    b›"),
+            ("|a\n|\nb", "    |a\n|\nb"),
+            ("a|b|\nc", "    a|b|\nc"),
+            ("›a\nb‹", "›    a\n    b‹"),
+        ],
+    );
+    let tabs = OpContext {
+        insert_spaces: false,
+        ..ctx()
+    };
+    check_with(&tabs, Indent, &[("‹a\nb›", "‹\ta\n\tb›")]);
+    check(
+        Outdent,
+        &[
+            ("      a|", "  a|"),
+            ("  \ta|", "a|"),
+            ("    \ta|", "\ta|"),
+            ("\t\t|a", "\t|a"),
+            (" | a", "|a"),
+            ("a|", "a|"),
+            ("‹  a\n\n\tb\n›  c", "‹a\n\nb\n›  c"),
+        ],
+    );
+}
+
+/// rp-editor'daki girinti kuralının birebir yazımı; iki yol aynı sonucu vermelidir.
+fn editor_indent(doc: &str, sels: &[Selection], width: usize, unit: Option<&str>) -> String {
+    let mut starts = vec![];
+    for x in sels {
+        let r = x.range();
+        let end = if r.is_empty() { r.end } else { r.end - 1 };
+        let start = doc[..r.start].rfind('\n').map_or(0, |i| i + 1);
+        starts.push(start);
+        starts.extend(
+            (start..end)
+                .filter(|&i| doc.as_bytes()[i] == b'\n')
+                .map(|i| i + 1),
+        );
+    }
+    starts.sort_unstable();
+    starts.dedup();
+    let mut out = doc.to_string();
+    for &p in starts.iter().rev() {
+        match unit {
+            Some(u) => {
+                if starts.len() == 1 || !matches!(doc.as_bytes().get(p), None | Some(b'\r' | b'\n')) {
+                    out.insert_str(p, u);
+                }
+            }
+            None => {
+                let head = &doc.as_bytes()[p..doc.len().min(p + width)];
+                let spaces = head.iter().take_while(|&&c| c == b' ').count();
+                out.replace_range(p..p + spaces + usize::from(head.get(spaces) == Some(&b'\t')), "");
+            }
+        }
+    }
+    out
+}
+
+#[test]
 fn many_edits_are_coalesced() {
     let doc = "a \n".repeat(50_000);
     let s = Buffer::from_bytes(doc.clone().into_bytes()).snapshot();
@@ -467,6 +548,25 @@ fn many_edits_are_coalesced() {
     let (out, sels) = run(TrimTrailing, doc.as_bytes(), &caret, &ctx()).unwrap();
     assert_eq!(out, "a\n".repeat(50_000).as_bytes());
     assert_eq!(sels, [Selection::caret(100_000)]);
+
+    let doc = format!(
+        "{}{}{}",
+        "a\n".repeat(30_000),
+        "z".repeat(5_000_000),
+        "\nb".repeat(30_000)
+    );
+    let all = [Selection {
+        anchor: 0,
+        head: doc.len(),
+    }];
+    let s = Buffer::from_bytes(doc.clone().into_bytes()).snapshot();
+    let c = apply(Indent, &s, &all, &ctx()).unwrap();
+    // El değmemiş uzun metin düzenlemeye kopyalanmaz.
+    assert_eq!(c.edits.len(), 2);
+    assert!(c.edits.iter().map(|e| e.insert.len()).sum::<usize>() < 500_000);
+    let (out, sels) = run(Indent, doc.as_bytes(), &all, &ctx()).unwrap();
+    assert_eq!(out, editor_indent(&doc, &all, 4, Some("    ")).as_bytes());
+    assert_eq!(sels[0].range(), 0..out.len());
 }
 
 const OPS: &[Op] = &[
@@ -492,6 +592,8 @@ const OPS: &[Op] = &[
     ToggleLineComment,
     ConvertEol(Eol::Lf),
     ConvertEol(Eol::CrLf),
+    Indent,
+    Outdent,
 ];
 
 /// Sıralama testinin satır parçaları; tek başına geçersiz baytlar da var.
@@ -539,6 +641,12 @@ proptest! {
             .collect();
         let (out, after) = run(op, doc.as_bytes(), &sels, &ctx()).unwrap();
         let out = String::from_utf8(out).unwrap();
+        if op == Indent || op == Outdent {
+            let unit = (op == Indent).then_some("    ");
+            prop_assert_eq!(&out, &editor_indent(&doc, &sels, 4, unit));
+            prop_assert_eq!(after.is_empty(), sels.is_empty());
+            return Ok(());
+        }
         prop_assert!(!after.is_empty());
         for x in &after {
             prop_assert!(out.is_char_boundary(x.anchor) && out.is_char_boundary(x.head));
@@ -610,6 +718,37 @@ proptest! {
         }
     }
 
+    /// Birleştirme eşiği sonucu değiştirmez.
+    #[test]
+    fn merging_keeps_the_result(
+        gaps in proptest::collection::vec((0usize..600, 0usize..4, 0usize..4), 0..30), max in 0usize..5,
+    ) {
+        let (mut pos, mut edits) = (0, vec![]);
+        for (i, (gap, del, ins)) in gaps.iter().enumerate() {
+            pos += gap;
+            edits.push(Edit { range: pos..pos + del, insert: vec![b'A' + i as u8; *ins] });
+            pos += del;
+        }
+        let doc: Vec<u8> = (0..pos + 10).map(|i| b'a' + (i % 26) as u8).collect();
+        let apply = |edits: &[Edit]| {
+            let mut b = fragmented(&doc, 97);
+            b.edit(edits, &[], &[], false).unwrap();
+            let s = b.snapshot();
+            s.read(0..s.len())
+        };
+        let b = fragmented(&doc, 97);
+        let s = b.snapshot();
+        let mut m = merge::Merger::new(&s, max);
+        for e in &edits {
+            m.push(e.range.clone(), &e.insert);
+        }
+        let merged = m.finish();
+        if edits.len() > max {
+            prop_assert!(merged.windows(2).all(|w| w[1].range.start - w[0].range.end > merge::MERGE_GAP));
+        }
+        prop_assert_eq!(apply(&merged), apply(&edits));
+    }
+
     #[test]
     fn visit_is_chunk_independent(
         d in proptest::collection::vec(proptest::sample::select(&b"ab\r\n\n"[..]), 0..40), size in 1usize..6,
@@ -643,5 +782,53 @@ proptest! {
                 prop_assert_eq!(serde_json::to_string(&v).unwrap(), String::from_utf8(min).unwrap());
             }
         }
+    }
+}
+
+/// Elle çalıştırılır; 5 milyon satırda düzenleme üretme ve uygulama süresi.
+#[test]
+#[ignore = "başarım ölçümü"]
+fn bulk_edit_throughput() {
+    let data = "    kayıt: işlem tamam \t\n".repeat(5_000_000).into_bytes();
+    let all = [Selection {
+        anchor: 0,
+        head: data.len(),
+    }];
+    // Karşılaştırma: satır başına ayrı düzenleme.
+    let mut b = Buffer::from_bytes(data.clone());
+    let t = std::time::Instant::now();
+    let line = data.len() / 5_000_000;
+    let edits: Vec<Edit> = (0..5_000_000)
+        .map(|i| Edit {
+            range: i * line..i * line,
+            insert: vec![b' '; 4],
+        })
+        .collect();
+    let made = t.elapsed();
+    let t = std::time::Instant::now();
+    b.edit(&edits, &all, &all, false).unwrap();
+    println!(
+        "birleştirmesiz Indent: üretme {made:?}, uygulama {:?}",
+        t.elapsed()
+    );
+    for op in [
+        ConvertEol(Eol::CrLf),
+        ToggleLineComment,
+        TabsToSpaces,
+        TrimTrailing,
+        Indent,
+        Outdent,
+    ] {
+        let mut b = Buffer::from_bytes(data.clone());
+        let t = std::time::Instant::now();
+        let c = apply(op, &b.snapshot(), &all, &ctx()).unwrap();
+        let made = t.elapsed();
+        let t = std::time::Instant::now();
+        b.edit(&c.edits, &all, &c.selections, false).unwrap();
+        println!(
+            "{op:?}: üretme {made:?}, uygulama {:?}, {} düzenleme",
+            t.elapsed(),
+            c.edits.len()
+        );
     }
 }

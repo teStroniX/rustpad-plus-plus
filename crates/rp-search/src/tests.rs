@@ -156,6 +156,32 @@ proptest! {
         prop_assert_eq!(all(&m, &Tiny { data: d.into_bytes(), size }, r), want);
     }
 
+    /// Eşik ne olursa olsun sonuç, sayı ve konumlar tek tek uygulamayla aynıdır.
+    #[test]
+    fn merged_replacements_equal_plain(
+        d in doc(), p in proptest::sample::select(PATTERNS), size in 1usize..9, max in 0usize..4,
+        with in proptest::sample::select(&["", "yeni", "<$0>"][..]),
+    ) {
+        let m = matcher(p, "rc");
+        let c = Cancel::default();
+        let src = Tiny { data: d.clone().into_bytes(), size };
+        let all_pos: Vec<usize> = (0..=d.len()).collect();
+        let run = |max| replace::replace_all(&m.scan(&src, &c), 0..d.len(), with, &all_pos, max).unwrap();
+        let (plain, merged) = (run(usize::MAX), run(max));
+        prop_assert_eq!(plain.count, plain.edits.len());
+        prop_assert_eq!(merged.count, plain.count);
+        prop_assert_eq!(&merged.positions, &plain.positions);
+        let apply = |e: &[Edit]| {
+            let mut b = Buffer::from_bytes(d.clone().into_bytes());
+            b.edit(e, &[], &[], false).unwrap();
+            let s = b.snapshot();
+            s.read(0..s.len())
+        };
+        let text = apply(&plain.edits);
+        prop_assert_eq!(&apply(&merged.edits), &text);
+        prop_assert!(plain.positions.is_sorted() && plain.positions.iter().all(|&p| p <= text.len()));
+    }
+
     /// Bozuk UTF-8 içinde boş olmayan eşleşmeler bayt regex'iyle aynıdır.
     #[test]
     fn invalid_utf8(
@@ -418,6 +444,34 @@ fn throughput() {
 }
 
 #[test]
+fn many_replacements_are_merged() {
+    let doc = format!(
+        "{}{}{}",
+        "ab ".repeat(30_000),
+        "z".repeat(3_000_000),
+        " ab".repeat(30_000)
+    );
+    let mut b = Buffer::from_bytes(doc.clone().into_bytes());
+    let s = b.snapshot();
+    let c = Cancel::default();
+    let m = matcher("a(b)", "rc");
+    let last = doc.len() - 2;
+    // Ters sırada istenen konumlar aynı sırada döner.
+    let r = m
+        .replace_all_mapped(&s, 0..s.len(), "$1$1x", &[doc.len(), last, last + 1, 0, 3], &c)
+        .unwrap();
+    assert_eq!((r.count, r.edits.len()), (60_000, 2));
+    assert!(r.edits.iter().map(|e| e.insert.len()).sum::<usize>() < 500_000);
+    b.edit(&r.edits, &[], &[], false).unwrap();
+    let after = b.snapshot();
+    assert_eq!(after.read(0..after.len()), doc.replace("ab", "bbx").as_bytes());
+    let n = after.len();
+    assert_eq!(r.positions, [n, n - 3, n - 3, 0, 4]);
+    b.undo().unwrap();
+    assert_eq!(b.snapshot().read(0..doc.len()), doc.as_bytes());
+}
+
+#[test]
 fn cancellation() {
     let s = snap(&b"a".repeat(1000));
     let c = Cancel::default();
@@ -444,6 +498,14 @@ fn bad_patterns() {
             .unwrap_or_default()
     };
     assert_eq!(err("(a"), "geçersiz ifade: parantez kapatılmamış (1. karakter)");
+    let e = Matcher::new(&query("ş(a", "r")).err().unwrap();
+    assert_eq!(
+        e.message(false),
+        "invalid pattern: unclosed parenthesis (character 2)"
+    );
+    assert!(
+        matches!(e, SearchError::BadPattern(p) if p.message(true) == "parantez kapatılmamış (2. karakter)")
+    );
     assert!(err(r"(a)\1").contains("geri başvuru"));
     assert!(err(r"\p{Yok}").contains("Unicode"));
     assert!(err(r"\w{1000}{100}").contains("çok büyük"));
@@ -515,7 +577,9 @@ fn folder_filters() {
         globs: "{a".into(),
         respect_gitignore: true,
     };
-    assert!(search_folder(&bad, &Cancel::default(), &|_| {}).is_err());
+    let e = search_folder(&bad, &Cancel::default(), &|_| {}).unwrap_err();
+    assert_eq!(e.to_string(), "geçersiz dosya süzgeci: {a");
+    assert_eq!(e.message(false), "invalid file filter: {a");
 }
 
 #[test]
@@ -581,5 +645,35 @@ fn folder_cancel_stops() {
         root: dir.path().join("yok"),
         ..q
     };
-    search_folder(&missing, &Cancel::default(), &|_| panic!()).unwrap();
+    let e = search_folder(&missing, &Cancel::default(), &|_| panic!()).unwrap_err();
+    assert_eq!(e, SearchError::MissingRoot(missing.root.clone()));
+    assert!(e.message(false).starts_with("folder not found"));
+    assert!(e.message(true).starts_with("klasör bulunamadı"));
+}
+
+/// Elle çalıştırılır; 5 milyon eşleşmede üretme ve uygulama süresi.
+#[test]
+#[ignore = "başarım ölçümü"]
+fn replace_throughput() {
+    for (name, line) in [
+        ("yoğun", "bir hedef daha\n".to_string()),
+        ("seyrek", format!("hedef{}\n", "x".repeat(300))),
+    ] {
+        for with in ["yeni", "$1$0"] {
+            let mut b = Buffer::from_bytes(line.repeat(5_000_000).into_bytes());
+            let s = b.snapshot();
+            let t = std::time::Instant::now();
+            let e = matcher("(h)edef", "rc")
+                .replace_all(&s, 0..s.len(), with, &Cancel::default())
+                .unwrap();
+            let made = t.elapsed();
+            let t = std::time::Instant::now();
+            b.edit(&e, &[], &[], false).unwrap();
+            println!(
+                "{name} {with}: üretme {made:?}, uygulama {:?}, {} düzenleme",
+                t.elapsed(),
+                e.len()
+            );
+        }
+    }
 }
