@@ -3,7 +3,7 @@ use crate::{Language, PLAIN_TEXT};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::OnceLock;
-use syntect::parsing::{SyntaxDefinition, SyntaxReference, SyntaxSet};
+use syntect::parsing::{SyntaxReference, SyntaxSet};
 
 /// Bir dilin ayrıştırılması için gerekenler.
 #[derive(Clone, Copy)]
@@ -26,21 +26,13 @@ fn bundled() -> &'static SyntaxSet {
     SET.get_or_init(two_face::syntax::extra_newlines)
 }
 
-/// two-face'in saf Rust kümesinde bulunmayan diller.
+/// two-face'in saf Rust kümesinde bulunmayan diller. YAML derlemek ~60 ms sürdüğü için hazır
+/// döküm yüklenir; kaynakları `assets/*.sublime-syntax` (yenileme: `tests::custom_dump_is_current`).
 fn custom() -> &'static SyntaxSet {
     static SET: OnceLock<SyntaxSet> = OnceLock::new();
     SET.get_or_init(|| {
-        let mut builder = SyntaxSet::new().into_builder();
-        for source in [
-            include_str!("../assets/PowerShell.sublime-syntax"),
-            include_str!("../assets/VisualBasic.sublime-syntax"),
-        ] {
-            // Gömülü tanımlar testle doğrulanır; hata olursa dil yalnızca listede görünmez.
-            if let Ok(definition) = SyntaxDefinition::load_from_str(source, true, None) {
-                builder.add(definition);
-            }
-        }
-        builder.build()
+        // Döküm testle doğrulanır; yüklenemezse yalnızca bu diller listede görünmez.
+        syntect::dumps::from_reader(&include_bytes!("../assets/custom.packdump")[..]).unwrap_or_default()
     })
 }
 
@@ -224,6 +216,8 @@ fn line_comment(name: &str) -> Option<&'static str> {
 fn extension_override(ext: &str) -> Option<&'static str> {
     Some(match ext {
         "h" => "C++",
+        "fs" => "F#",
+        "tfstate" => "JSON",
         "mjs" | "cjs" | "es6" | "jsm" => "JavaScript",
         "jsx" => "TypeScript JSX",
         "jsonc" | "json5" | "jsonl" | "ndjson" | "geojson" | "webmanifest" | "har" | "map"
@@ -293,27 +287,23 @@ fn by_path(path: &Path, first_line: &str) -> Option<Language> {
     // En uzun uzantıdan kısaya: "a.html.twig" → "html.twig", "twig".
     let mut suffixes = lower.match_indices('.').map(|(i, _)| (i, &lower[i + 1..]));
     let last_ext = lower.rfind('.').map(|i| &lower[i + 1..]);
-    // Tam dosya adı `.txt` gibi genel uzantılardan önce gelir (CMakeLists.txt, robots.txt değil).
-    if last_ext != Some("txt")
-        || lower == "cmakelists.txt"
-        || lower == "requirements.txt"
-        || lower == "todo.txt"
+    // Tam ad: "Makefile", ".bashrc", "Cargo.lock". `.txt` dosyaları kümeyi yüklemeden düz metindir;
+    // bilinen birkaç ad ayrıktır. Kısa ad ("c", "h") uzantı sanılmasın.
+    let known_txt = ["cmakelists.txt", "requirements.txt", "todo.txt"].contains(&lower.as_str());
+    if name.len() > 2
+        && (last_ext != Some("txt") || known_txt)
+        && let Some(found) = by_extension(&name)
     {
-        if let Some(found) = by_extension(&name) {
-            // "Makefile", ".bashrc", "Cargo.lock"; "c" adlı uzantısız dosya hariç.
-            if name.len() > 2 {
-                return Some(found);
-            }
-        }
+        return Some(found);
     }
     if last_ext == Some("config") && !first_line.is_empty() && !first_line.trim_start().starts_with('<') {
         return named("INI");
     }
     // Döndürülmüş günlükler: "app.log.1", "app.log.2024-01-01".
-    if let Some((_, rotated)) = lower.rsplit_once(".log.") {
-        if rotated.starts_with(|c: char| c.is_ascii_digit()) {
-            return named("Log");
-        }
+    if let Some((_, rotated)) = lower.rsplit_once(".log.")
+        && rotated.starts_with(|c: char| c.is_ascii_digit())
+    {
+        return named("Log");
     }
     suffixes.find_map(|(at, ext)| {
         if let Some(found) = extension_override(ext) {
@@ -335,7 +325,11 @@ fn by_first_line(line: &str) -> Option<Language> {
     if trimmed.starts_with("<?xml") {
         return named("XML");
     }
-    if trimmed.starts_with("<?php") {
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("<!doctype html") || lower.starts_with("<html") {
+        return named("HTML");
+    }
+    if lower.starts_with("<?php") {
         return named("PHP");
     }
     if trimmed.starts_with("{\"") || trimmed.starts_with("[{") || trimmed == "{" {
@@ -384,3 +378,7 @@ pub fn detect(path: Option<&Path>, first_line: &str) -> Language {
         .or_else(|| by_first_line(first_line))
         .unwrap_or(PLAIN_TEXT)
 }
+
+#[cfg(test)]
+#[path = "lang_tests.rs"]
+mod tests;

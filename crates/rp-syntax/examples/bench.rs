@@ -44,7 +44,7 @@ fn main() {
         ("a.ps1", PS),
     ] {
         let language = detect(Some(Path::new(file)), "");
-        let s = snapshot(sample, 2 * 1024 * 1024);
+        let s = snapshot(sample, 512 * 1024);
         let mut h = Highlighter::new(language);
         let t = Instant::now();
         h.highlight(&s, 0..60, Duration::MAX);
@@ -66,8 +66,8 @@ fn main() {
         );
     }
 
-    // 4 ms bütçeyle 10 MB dosyanın sonuna atlama ve başa yazma.
-    let mut buffer = Buffer::from_bytes(RUST.repeat(10 * 1024 * 1024 / RUST.len()).into_bytes());
+    // 4 ms bütçeyle 3 MB dosyanın sonuna atlama ve başa yazma.
+    let mut buffer = Buffer::from_bytes(RUST.repeat(3 * 1024 * 1024 / RUST.len()).into_bytes());
     let s = buffer.snapshot();
     let mut h = Highlighter::new(detect(Some(Path::new("a.rs")), ""));
     let end = s.line_count() - 60;
@@ -77,7 +77,7 @@ fn main() {
     let t = Instant::now();
     let (calls, worst) = until_done(&mut h, &s, end, Duration::from_millis(4));
     println!(
-        "10 MB sona atlama: ilk kare {first:.1?}, kesin sonuç {:.1?} ({calls} çağrı, en uzun {worst:.1?})",
+        "3 MB sona atlama: ilk kare {first:.1?}, kesin sonuç {:.1?} ({calls} çağrı, en uzun {worst:.1?})",
         t.elapsed()
     );
     for (name, insert) in [("harf", "x"), ("blok yorum açma", "/*")] {
@@ -115,10 +115,41 @@ fn main() {
     h.edited(&s, &edits, &after);
     println!("1 milyon düzenleme: edited {:.1?}", t.elapsed());
 
-    let s = snapshot(RUST, 65 * 1024 * 1024);
+    // 200 MB dosya: indeksleme arkada sürerken açılış ve ortaya atlama.
+    let path = std::env::temp_dir().join(format!("rp-syntax-bench-{}.rs", std::process::id()));
+    std::fs::write(&path, RUST.repeat(200 * 1024 * 1024 / RUST.len())).unwrap();
+    let file = rp_text::open(&path, None).unwrap();
     let mut h = Highlighter::new(h.language());
+    let t = Instant::now();
+    let s = file.buffer.snapshot();
+    let (_, worst) = until_done(&mut h, &s, 0, Duration::from_millis(4));
+    println!(
+        "200 MB ilk ekran: {:.1?} (en uzun çağrı {worst:.1?}, indeks hazır: {})",
+        t.elapsed(),
+        s.index_ready()
+    );
+    while !file.buffer.snapshot().index_ready() {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let s = file.buffer.snapshot();
     let middle = s.line_count() / 2;
     let t = Instant::now();
     let (_, worst) = until_done(&mut h, &s, middle, Duration::from_millis(4));
-    println!("65 MB ortası: {:.1?} (en uzun çağrı {worst:.1?})", t.elapsed());
+    println!("200 MB ortası: {:.1?} (en uzun çağrı {worst:.1?})", t.elapsed());
+    let t = Instant::now();
+    for i in 1..=200 {
+        until_done(&mut h, &s, middle + 3 * i, Duration::from_millis(4));
+    }
+    println!(
+        "200 MB içinde 3 satırlık kaydırma: {:.1?}/adım",
+        t.elapsed() / 200
+    );
+    drop((s, file));
+    let _ = std::fs::remove_file(path);
+
+    // Tek satırda geri izlemeyi patlatan girdi arayüzü bekletmemeli.
+    let s = Buffer::from_bytes(" ".repeat(16_000).into_bytes()).snapshot();
+    let mut h = Highlighter::new(detect(Some(Path::new("a.less")), ""));
+    let (calls, worst) = until_done(&mut h, &s, 0, Duration::from_millis(4));
+    println!("zor uzun satır: {calls} çağrı, en uzun {worst:.1?}");
 }

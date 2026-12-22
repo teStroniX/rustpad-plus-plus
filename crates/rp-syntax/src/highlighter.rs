@@ -296,7 +296,7 @@ impl Highlighter {
         let last = lines.end.min(s.line_count());
         let done = match s.line_start(lines.start) {
             Some(byte) if lines.start < last => self.fill(s, lines.start..last, byte, started, budget),
-            _ => true,
+            _ => s.index_ready(),
         };
         let pending = !done || (last < lines.end && !s.index_ready());
         let spans = lines
@@ -338,8 +338,10 @@ impl Highlighter {
             // İndeks bitmemiş küçük belgede kesin sonuç sonraki çağrılarda gelir.
             self.fill_nearby(s, &view, byte, &mut clock, &mut from) && large
         } else {
-            let known = self.checkpoints[self.last_valid(0, view.start)].byte;
-            if byte.saturating_sub(known) > self.limits.far {
+            let known = self.last_valid(0, view.start);
+            // Kesin nokta yakınsa yaklaşık sonuç üretilmez; yoksa ikisi önbellekte birbirini ezer.
+            let far = byte.saturating_sub(self.checkpoints[known].byte) > self.limits.far;
+            if far && !self.within_reach(known, view.start) {
                 let mut first = Clock::new(started, budget / 2);
                 self.fill_nearby(s, &view, byte, &mut first, &mut from);
             }
@@ -368,15 +370,23 @@ impl Highlighter {
         i
     }
 
+    /// `i` ile `target` arasında onarılacak nokta yok ve uzaklık bir iki aralığı geçmiyor.
+    fn within_reach(&self, i: usize, target: usize) -> bool {
+        self.checkpoints.get(i + 1).is_none_or(|next| next.line > target)
+            && target - self.checkpoints[i].line < 2 * self.spacing
+    }
+
     /// `target` yakınına kadar kesin denetim noktası üretir. Süre yetmezse `None`; ilerleme saklanır.
     fn reach(&mut self, s: &Snapshot, target: usize, clock: &mut Clock) -> Option<usize> {
         let mut i = 0;
         let mut thinned = self.thinned;
         loop {
             i = self.last_valid(i, target);
+            if self.within_reach(i, target) {
+                return Some(i);
+            }
             let end = match self.checkpoints.get(i + 1) {
                 Some(next) if next.line <= target => next.line,
-                _ if target - self.checkpoints[i].line < 2 * self.spacing => return Some(i),
                 _ => target,
             };
             if clock.expired() || !self.walk(s, i, end, false, clock) {
@@ -455,7 +465,10 @@ impl Highlighter {
             return None;
         }
         let info = read_line(s, line, pos, &mut self.line_buf)?;
-        let (end, spans) = self.parser.as_mut()?.line(state, &self.line_buf);
+        let (end, spans) = self
+            .parser
+            .as_mut()?
+            .line(state, &self.line_buf, clock.deadline)?;
         clock.progressed = true;
         if keep {
             self.cache_grew = true;
@@ -529,14 +542,19 @@ impl Highlighter {
         clock: &mut Clock,
         from: &mut usize,
     ) -> bool {
-        // Kesintisiz önbellek varsa oradan sürer: kaydırırken renkler sabit kalır.
-        let mut line = view.start;
-        while line > 0 && view.start - line < MAX_LEAD_LINES && self.cache.contains_key(&(line - 1)) {
-            line -= 1;
-        }
-        let (mut pos, mut state);
-        if let Some(c) = self.cache.get(&line) {
-            (pos, state) = (c.byte, c.start.clone());
+        // Hemen üstte önbellek varsa oradan sürer: kaydırırken renkler sabit kalır, aradaki
+        // düzenlemenin etkisi aşağı yayılır.
+        let lead = view.start.saturating_sub(MAX_LEAD_LINES);
+        let known = self
+            .cache
+            .range(lead..=view.start)
+            .find(|(_, c)| c.byte + MAX_LEAD_BYTES >= byte);
+        let (mut line, mut pos, mut state);
+        if view.start <= MAX_LEAD_LINES && byte <= MAX_LEAD_BYTES {
+            // Belge başı yakınsa sonuç her zaman kesindir.
+            (line, pos, state) = (0, 0, self.checkpoints[0].state.clone());
+        } else if let Some((&first, c)) = known {
+            (line, pos, state) = (first, c.byte, c.start.clone());
         } else {
             let i = self.checkpoints.partition_point(|cp| cp.line <= view.start) - 1;
             let cp = &self.checkpoints[i];
