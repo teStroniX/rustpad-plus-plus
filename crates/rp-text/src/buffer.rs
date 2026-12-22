@@ -277,9 +277,10 @@ impl Buffer {
         if edits.is_empty() {
             return Ok(());
         }
-        let kind = match edits {
-            [e] if coalesce => self.kind_of(e),
-            _ => Kind::Other,
+        let kind = if coalesce {
+            self.kind_of(edits)
+        } else {
+            Kind::Other
         };
 
         let mut pieces: Vec<Piece> = Vec::new();
@@ -317,11 +318,11 @@ impl Buffer {
         let before = std::mem::replace(&mut self.snap, after.clone());
         self.redo.clear();
 
-        if let ([e], false, Some(step)) = (edits, self.sealed, self.undo.last_mut())
+        if let (false, Some(step)) = (self.sealed, self.undo.last_mut())
             // Sonucu kaydedilmiş sürüm olan adım büyütülmez; yoksa o sürüme dönülemez.
             && step.after.revision != self.saved_revision
             && step.sel_after == sel_before
-            && let Some(kind) = merge(&mut step.changes, step.kind, e, kind)
+            && let Some(kind) = merge(&mut step.changes, step.kind, edits, kind)
         {
             step.kind = kind;
             step.after = after;
@@ -346,21 +347,21 @@ impl Buffer {
         });
         Ok(())
     }
-    fn kind_of(&self, e: &Edit) -> Kind {
+    /// Tüm imleçlerde aynı iş (yazma veya silme) yapılıyorsa o tür, değilse `Other`.
+    fn kind_of(&self, edits: &[Edit]) -> Kind {
         let has_eol = |b: &[u8]| memchr::memchr2(b'\n', b'\r', b).is_some();
-        if !e.insert.is_empty() {
-            if has_eol(&e.insert) {
-                Kind::Other
-            } else {
-                Kind::Typing
-            }
-        } else if e.range.is_empty()
-            || e.range.len() > MAX_TYPED_DELETE
-            || has_eol(&self.snap.read(e.range.clone()))
-        {
-            Kind::Other
-        } else {
+        let typing = |e: &Edit| !e.insert.is_empty() && !has_eol(&e.insert);
+        let delete = |e: &Edit| {
+            e.insert.is_empty()
+                && (1..=MAX_TYPED_DELETE).contains(&e.range.len())
+                && !self.snap.chunks(e.range.clone()).any(has_eol)
+        };
+        if edits.iter().all(typing) {
+            Kind::Typing
+        } else if edits.iter().all(delete) {
             Kind::Delete(None)
+        } else {
+            Kind::Other
         }
     }
     pub fn undo(&mut self) -> Option<UndoOutcome> {
@@ -397,6 +398,10 @@ impl Buffer {
         self.undo.push(step);
         Some(UndoOutcome { edits, selections })
     }
+    #[cfg(test)]
+    pub(crate) fn undo_len(&self) -> usize {
+        self.undo.len()
+    }
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }
@@ -429,30 +434,47 @@ impl Shift {
     }
 }
 
-/// Yeni düzenleme önceki adımın devamıysa değişikliğe katar ve yeni türü verir.
-fn merge(changes: &mut [Change], old: Kind, e: &Edit, new: Kind) -> Option<Kind> {
-    let [c] = changes else { return None };
+/// Her düzenleme önceki adımdaki karşılığının devamıysa hepsini değişikliklere katar ve yeni
+/// türü verir; biri bile değilse hiçbir şeye dokunmaz. Doğrusal zamanlıdır.
+fn merge(changes: &mut [Change], old: Kind, edits: &[Edit], new: Kind) -> Option<Kind> {
+    if changes.len() != edits.len() {
+        return None;
+    }
+    // Her değişikliğin güncel belgedeki yeri, öncekilerin kaymasıyla bulunur.
+    let mut shift = Shift::default();
+    let mut pairs = changes.iter().map(|c| shift.after(c)).zip(edits);
     match (old, new) {
-        (Kind::Typing, Kind::Typing) if e.range.is_empty() && e.range.start == c.start + c.inserted => {
-            c.inserted += e.insert.len();
+        (Kind::Typing, Kind::Typing) => {
+            if !pairs.all(|(at, e)| e.range == (at.end..at.end)) {
+                return None;
+            }
+            for (c, e) in changes.iter_mut().zip(edits) {
+                c.inserted += e.insert.len();
+            }
             Some(old)
         }
         (Kind::Delete(dir), Kind::Delete(_)) => {
-            let now = if e.range.end == c.start {
-                Direction::Backspace
-            } else if e.range.start == c.start {
-                Direction::Forward
-            } else {
-                return None;
-            };
-            if dir.is_some_and(|d| d != now) {
-                return None;
+            // Silmede eklenen metin yoktur: `at` boş aralıktır. Yön tüm imleçlerde aynı olmalı.
+            let mut now = dir;
+            for (at, e) in pairs {
+                let d = if e.range.end == at.start {
+                    Direction::Backspace
+                } else if e.range.start == at.start {
+                    Direction::Forward
+                } else {
+                    return None;
+                };
+                if *now.get_or_insert(d) != d {
+                    return None;
+                }
             }
-            match now {
-                Direction::Backspace => c.start = e.range.start,
-                Direction::Forward => c.end += e.range.len(),
+            for (c, e) in changes.iter_mut().zip(edits) {
+                match now {
+                    Some(Direction::Backspace) => c.start -= e.range.len(),
+                    _ => c.end += e.range.len(),
+                }
             }
-            Some(Kind::Delete(Some(now)))
+            Some(Kind::Delete(now))
         }
         _ => None,
     }
