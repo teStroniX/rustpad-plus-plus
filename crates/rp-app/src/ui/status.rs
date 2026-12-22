@@ -1,11 +1,12 @@
 //! Durum çubuğu.
 use crate::app::App;
-use crate::commands::Cmd;
+use crate::commands::{self, Cmd};
 use crate::documents::eol_name;
 use crate::i18n::{T, fill, number};
 use crate::pick::{PickKind, encoding_name};
 use crate::theme;
 use egui::{Align, Button, Layout, RichText, Ui};
+use rp_ops::Op;
 use rp_text::{Selection, Snapshot};
 
 /// Bundan uzun seçimde karakter yerine bayt gösterilir.
@@ -66,6 +67,13 @@ impl App {
                 if link(ui, &zoom, t(T::ZoomReset)).clicked() {
                     self.queue.push(Cmd::ZoomReset);
                 }
+                let spaces = self.settings.insert_spaces;
+                let kind = if spaces { T::IndentSpaces } else { T::IndentTab };
+                let indent = fill(t(kind), &[&tab_width.to_string()]);
+                let r = link(ui, &indent, t(T::Indentation));
+                egui::Popup::menu(&r)
+                    .style(theme::menu_style)
+                    .show(|ui| self.indent_menu(ui));
                 let encoding = encoding_name(format.encoding, format.bom);
                 let r = link(ui, &encoding, t(T::Encoding));
                 egui::Popup::menu(&r).style(theme::menu_style).show(|ui| {
@@ -87,6 +95,45 @@ impl App {
                 }
             });
         });
+    }
+
+    /// Girintinin türü, genişliği ve açık belgeyi ona çevirme.
+    fn indent_menu(&mut self, ui: &mut Ui) {
+        let (spaces, width) = (self.settings.insert_spaces, self.settings.tab_width);
+        let mut choice = |ui: &mut Ui, on: bool, text: &str| {
+            let mark = if on { "✓  " } else { "      " };
+            let clicked = ui.button(format!("{mark}{text}")).clicked();
+            if clicked {
+                self.focus_editor = true;
+                ui.close();
+            }
+            clicked
+        };
+        let lang = self.lang;
+        for (value, name) in [(false, T::IndentWithTab), (true, T::IndentWithSpaces)] {
+            if choice(ui, spaces == value, lang.t(name)) {
+                self.settings.insert_spaces = value;
+            }
+        }
+        ui.separator();
+        let mut widths = vec![2, 3, 4, 8];
+        // Ayarlardan başka bir genişlik seçilmiş olabilir.
+        if !widths.contains(&width) {
+            widths.push(width);
+            widths.sort_unstable();
+        }
+        for n in widths {
+            let name = fill(lang.t(T::IndentWidth), &[&n.to_string()]);
+            if choice(ui, width == n, &name) {
+                self.settings.tab_width = n;
+            }
+        }
+        ui.separator();
+        for op in [Op::TabsToSpaces, Op::SpacesToTabs] {
+            if let Some(d) = commands::find(Cmd::Op(op)) {
+                self.menu_entry(ui, d, false);
+            }
+        }
     }
 }
 

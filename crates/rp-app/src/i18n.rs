@@ -209,6 +209,12 @@ strings! {
     ThemeDark: "Koyu", "Dark";
     FollowSystem: "Sistemle aynı", "Follow system";
     FontSize: "Yazı boyutu", "Font size";
+    Indentation: "Girinti", "Indentation";
+    IndentTab: "TAB: {0}", "TAB: {0}";
+    IndentSpaces: "Boşluk: {0}", "Spaces: {0}";
+    IndentWithTab: "TAB ile girinti", "Indent with tabs";
+    IndentWithSpaces: "Boşluk ile girinti", "Indent with spaces";
+    IndentWidth: "Genişlik: {0}", "Width: {0}";
     TabWidth: "Sekme genişliği", "Tab width";
     InsertSpaces: "Sekme yerine boşluk ekle", "Insert spaces instead of tabs";
     RespectGitignore: "Klasör aramasında .gitignore kurallarına uy", "Respect .gitignore when searching folders";

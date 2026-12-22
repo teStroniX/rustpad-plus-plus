@@ -518,3 +518,31 @@ fn narrow_toolbar_moves_the_rest_into_a_menu() {
     e.h.run_steps(3);
     assert!(e.h.query_by_label("New (Ctrl+N)").is_none());
 }
+
+#[test]
+fn status_bar_changes_the_indentation() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let mut e = start(&data, &[]);
+    e.click("Spaces: 4");
+    e.click("      Width: 2");
+    e.keys(Modifiers::NONE, Key::Tab);
+    assert_eq!(e.text(), "  ");
+    e.click("Spaces: 2");
+    e.click("      Indent with tabs");
+    e.keys(Modifiers::NONE, Key::Tab);
+    assert_eq!(e.text(), "  \t");
+    // Çevirme komutu açık belgeye uygulanır.
+    e.click("TAB: 2");
+    use egui_kittest::kittest::Queryable;
+    e.h.get_by_label_contains("Convert tabs to spaces").click();
+    e.h.run_steps(4);
+    e.until("çevirme", |a| !a.op_running);
+    assert_eq!(e.text(), "    ");
+    // Ayarlardan gelen alışılmadık genişlik de listede durur.
+    e.app().settings.tab_width = 6;
+    e.h.run_steps(3);
+    e.click("TAB: 6");
+    e.click("✓  Width: 6");
+    assert_eq!(e.app().settings.tab_width, 6);
+}
