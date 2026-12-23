@@ -62,9 +62,11 @@ jobs:
           Remove-Item "stage/$name/PACKAGE.md"
           Compress-Archive "stage/$name" "dist/$name.zip"
           Copy-Item target/release/rustpad.exe dist
-          Get-ChildItem dist/*.zip, dist/*.exe | ForEach-Object {
-            "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
-          } | Set-Content dist/SHA256SUMS.txt
+          # sha256sum -c accepts only LF line endings.
+          $sums = Get-ChildItem dist/*.zip, dist/*.exe | ForEach-Object {
+            "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)`n"
+          }
+          Set-Content dist/SHA256SUMS.txt (-join $sums) -NoNewline
           # The text of this version in CHANGELOG.md becomes the release notes.
           $log = Get-Content CHANGELOG.md -Raw
           $match = [regex]::Match($log, '(?ms)^## ' + [regex]::Escape($env:VERSION) + '\s*$(.*?)(?=^## |\z)')

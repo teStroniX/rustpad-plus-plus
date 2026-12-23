@@ -15,7 +15,7 @@
   <files>
     <file src="rustpad.exe" target="tools" />
     <file src="install.ps1" target="tools" />
-    <file src="LICENSE" target="tools\LICENSE.txt" />
+    <file src="LICENSE" target="tools" />
     <file src="THIRD-PARTY-LICENSES.txt" target="tools" />
     <file src="PACKAGE.md" target="README.md" />
   </files>
