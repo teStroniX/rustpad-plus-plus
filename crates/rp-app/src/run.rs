@@ -558,14 +558,19 @@ mod tests {
         let file = dir.join("a & b.txt");
         std::fs::write(&file, "satir").unwrap();
         std::fs::copy(system("where.exe"), dir.join("a & b.exe")).unwrap();
-        std::fs::write(dir.join("findstr.bat"), "@echo sahte").unwrap();
-        let run = |command: &str| {
-            let p = custom(command, &file);
+        let run_on = |command: &str, file: &Path| {
+            let p = custom(command, file);
             let out = shell(&p, &p.line).output().unwrap();
             String::from_utf8_lossy(&out.stdout).trim().to_owned()
         };
-        // Klasördeki sahte `findstr.bat` değil, sistemdeki çalışır.
-        assert_eq!(run("findstr satir"), "satir");
+        let run = |command: &str| run_on(command, &file);
+        // Klasördeki sahte `findstr.bat` değil, sistemdeki çalışır. `findstr` yolu ANSI okur;
+        // "ş" her Windows'un kod sayfasında yoktur.
+        let ascii = dir.with_file_name("s & calc %PATH% !x! ^(1)");
+        std::fs::create_dir(&ascii).unwrap();
+        std::fs::write(ascii.join("findstr.bat"), "@echo sahte").unwrap();
+        std::fs::write(ascii.join("a & b.txt"), "satir").unwrap();
+        assert_eq!(run_on("findstr satir", &ascii.join("a & b.txt")), "satir");
         assert_eq!(run("type {file} & echo !tamam!"), "satir!tamam!");
         assert!(run("{dir}\\{name}.exe cmd").to_lowercase().ends_with("cmd.exe"));
     }
