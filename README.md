@@ -58,6 +58,8 @@ To make it the default app for a file type, select a file in Finder, choose File
 
 ## Features
 
+> Log following, line filtering, folding, word suggestions, macros, Git marks, the Markdown preview, the CSV table and the JSON tree are newer than version 0.2.0. They will be in the next release; until then, [build](#building) the program to use them.
+
 ### Large files
 
 - The text of a 1 GB UTF-8 file appears in about a quarter of a second, and its lines are indexed in the background. The whole program then uses about 61 MB of private memory. ([Measurements](docs/PROJECT_PLAN.md))
@@ -71,13 +73,48 @@ To make it the default app for a file type, select a file in Finder, choose File
 - **Line operations:** duplicate, delete, move, join and reverse lines; remove duplicate or empty lines; sort ascending, descending or naturally (`a2` before `a10`).
 - **Text operations:** upper, lower, title and inverted case; trim leading or trailing spaces; convert between tabs and spaces; toggle comments with the syntax of the language.
 - **Typing help:** automatic indentation, automatic closing of brackets and quotes, matching bracket highlighting and jumping.
-- **Word suggestions** while you write code, from the open documents and the keywords of the language. Tab accepts; Ctrl+Space opens the list anywhere.
-- **Macros:** record what you type, your cursor movements, searches and line operations, then replay them once, any number of times or to the end of the document. One undo takes back the whole replay.
-- **Folding** closes and opens blocks with the arrows next to the line numbers.
-- **Git marks** show the lines added, changed or removed since the last commit, next to the text and on the scroll bar. Git must be installed.
 - **Indent guides** in a different color for each level. The block around the cursor stands out, so you can see where it starts and ends. The step is detected from the file. A toolbar button turns them on or off.
 - **Bookmarks** on lines, which move with the text.
 - Undo and redo for all of these, including operations on the whole document.
+
+### Code folding
+
+![Two folded blocks in a TypeScript file](docs/images/folding.png)
+
+- Point at the line numbers and an arrow appears next to every line that opens a block. Click it to close or open the block, or press Ctrl+M with the cursor inside.
+- A closed block leaves a small `···` box behind; click it to open the block again.
+- View > Folding closes or opens all blocks at once.
+- Blocks are found from the indentation, so folding works in every language.
+
+### Word suggestions
+
+![Suggestions for the letters tot in a TypeScript file](docs/images/completion.png)
+
+- After two letters, a list of matching words appears while you write code. The words come from the open documents and the keywords of the language.
+- Tab accepts the suggestion, ↑ and ↓ choose another one, and Esc closes the list.
+- Ctrl+Space opens the list anywhere, also in plain text. The automatic list can be turned off in the settings.
+
+### Macros
+
+![A macro that has changed three lines, and the list for repeating it](docs/images/macro.png)
+
+Record a change once and let Rustpad++ repeat it. For example, to put `python ` in front of every line:
+
+1. Press Ctrl+Shift+R to start recording.
+2. Type `python `, then press ↓ and Home to go to the start of the next line.
+3. Press Ctrl+Shift+R to stop.
+4. Press Ctrl+R to play it once, or choose Tools > Macro > Repeat macro to play it any number of times or to the end of the document.
+
+Typing, cursor movements, searches and line operations are recorded. One undo takes back the whole replay, however many times it ran.
+
+### Git marks
+
+![Added, changed and removed lines marked next to the line numbers](docs/images/git.png)
+
+- In a file that belongs to a Git repository, the lines you changed since the last commit are marked next to the text: green for added, blue for changed, and a small red arrow where lines were removed.
+- The scroll bar shows the same marks for the whole file. F7 and Shift+F7 go to the next and previous change.
+- The marks follow your typing, and disappear when you commit, also from another program.
+- Git must be installed. The marks can be turned off in the settings.
 
 ### Search
 
@@ -88,9 +125,21 @@ To make it the default app for a file type, select a file in Finder, choose File
 
 ### Log files
 
-- **Follow** a file that is still being written: new lines appear by themselves and the view stays at the end. The document is read-only meanwhile.
-- Error, warning and debug lines have their own colors.
-- **Show only matching lines** hides every line that does not contain the text or regular expression you type. It works in any file and keeps up with a log you follow.
+![A log file being followed, with errors in red and warnings in yellow](docs/images/follow.png)
+
+**Follow a file while another program writes to it.** Turn it on from the toolbar or with View > Follow file live.
+
+- New lines appear by themselves and the view stays at the end. Scroll up to read, and the view stays where you are.
+- The document is read-only while you follow it, so your typing never mixes with the program's output.
+- Error, warning and debug lines have their own colors, so problems stand out.
+
+![Only the lines that contain the word error, with their original line numbers](docs/images/filter.png)
+
+**Show only the lines you need** with Ctrl+Shift+L.
+
+- Type a text and all other lines are hidden. The line numbers stay the original ones, and the number of matching lines is shown.
+- Match case, whole word and regular expressions are available.
+- It works in any file, and keeps up with a log you are following. The file itself does not change.
 
 ### Files, tabs and panels
 
@@ -105,15 +154,37 @@ To make it the default app for a file type, select a file in Finder, choose File
 
 ### Markdown
 
+![A Markdown file next to its preview](docs/images/markdown.png)
+
 - **Preview** a Markdown file on its own or next to the text. Side by side, the preview follows your typing and scrolling.
 - Headings, lists, task lists, tables, quotes, notes and highlighted code blocks, in the colors of the theme. Images are shown as links.
 - Links to other files open in a tab, and web links open in the browser.
 
-### CSV and JSON
+### CSV as a table
 
-- **CSV as a table**, on its own or next to the text: aligned columns, a fixed header, sorting by number, date or text, and filtering in all columns or one. The delimiter is detected. Sorting and filtering change only the view, not the file.
-- **JSON as a tree**, on its own or next to the text: open and close branches, search fields and values, and copy a value or the path of a field, such as `$.orders[3].total`.
-- Double-click a cell or a value to go to it in the text.
+![A CSV file as a table, sorted by total and filtered to one product](docs/images/table.png)
+
+Open a CSV or TSV file and choose the table with the buttons above it or with Ctrl+Shift+M: on its own, or next to the text.
+
+- Columns are aligned and the header stays in view while you scroll.
+- **Sort** by clicking a header. Numbers, dates and text are each sorted correctly, including numbers such as `1.234,56`.
+- **Filter** the rows by a text, in all columns or in one.
+- The delimiter (comma, semicolon, tab or `|`) is detected, and can be changed from the menu.
+- Copy a cell or a row, or double-click a cell to go to it in the text.
+
+Sorting and filtering change only the view; the file stays as it is.
+
+### JSON as a tree
+
+![A JSON file as a tree of fields and values](docs/images/tree.png)
+
+Open a JSON file and choose the tree with the same buttons or with Ctrl+Shift+M: on its own, or next to the text.
+
+- Open and close branches, one at a time or all together. Every object and list shows how many items it has.
+- **Search** in field names and values.
+- **Copy the path** of a field, such as `$.orders[1].customer.city`, or copy its value.
+- Double-click a value to go to it in the text. Open branches stay open while you edit.
+- Comments, trailing commas and files with one JSON value per line are accepted. If there is an error, its line is shown and the tree is drawn up to that point.
 
 ### Safety of your work
 
