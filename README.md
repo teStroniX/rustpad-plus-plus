@@ -37,7 +37,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 The menu text and messages follow the Windows display language; choose one yourself with `-Language tr` or `-Language en`. To update, close Rustpad++ and run the script of the new version. `-Uninstall` removes the program, the menu entries and the file types, and keeps your settings and backups.
 
-The script also asks whether Rustpad++ should be the **default app** for text and code files; `-Default` and `-NoDefault` answer in advance. File types that you gave to another app earlier can only be changed by you, because Windows does not let programs do it: the script lists them and opens the Default apps page of Settings.
+The script also asks whether Rustpad++ should be the **default app** for text and code files; `-Default` and `-NoDefault` answer in advance. File types that you gave to another app earlier can only be changed by you, because Windows does not let programs do it: the script lists them and opens the Default apps page of Settings. You can change the choice for each type later in Rustpad++ under Settings > File types.
 
 The same files are also available as the NuGet package `RustpadPlusPlus` in [Packages](https://github.com/teStroniX/rustpad-plus-plus/pkgs/nuget/RustpadPlusPlus). GitHub asks for an account and a token with the `read:packages` permission to download NuGet packages.
 
@@ -152,6 +152,7 @@ To make it the default app for a file type, select a file in Finder, choose File
 
 - 16 themes with live preview, or follow the system: our own dark and light, Dracula, One Dark, One Light, Monokai, Nord, Tokyo Night, Catppuccin Mocha and Latte, Gruvbox and Solarized in dark and light, GitHub Dark and Light. Some colors are adjusted for readability.
 - A full-screen settings page for the font, line height, ruler, cursor, whitespace marks, word wrap, defaults for new files and more. Changes apply immediately.
+- **File types:** choose which types open with Rustpad++ when you double-click them. A type you turn off returns to its previous app (Windows; on Linux, all text and code types are set together).
 - Every shortcut can be changed.
 
 ## Shortcuts

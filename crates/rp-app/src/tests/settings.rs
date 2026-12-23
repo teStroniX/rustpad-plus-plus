@@ -485,3 +485,24 @@ fn interrupted_run_keeps_its_output_until_a_key() {
     e.keys(Modifiers::NONE, Key::Enter);
     e.until("kapanma", |a| a.terminals.list.is_empty() && !a.terminals.open);
 }
+
+#[cfg(windows)]
+#[test]
+fn file_types_are_turned_on_and_off() {
+    // Testler sistemin değil, sürece özel kayıt bölümünü değiştirir.
+    use crate::filetypes::{Store, TEXT};
+    let (_d, data, file) = setup("a.txt", "x");
+    let mut e = start(&data, &[&file]);
+    open(&mut e, Page::Types);
+    let on = |name: &str| {
+        let rows = Store::system().rows(TEXT);
+        rows.iter().find(|r| r.family.types == name).unwrap().on
+    };
+    e.click("Plain text");
+    assert!(on(".txt") && !on(".log"));
+    e.click("Open text and code with Rustpad++");
+    assert!(on(".txt") && on(".log"));
+    e.click("Turn all off");
+    assert!(!on(".txt") && !on(".log"));
+    Store::system().forget();
+}

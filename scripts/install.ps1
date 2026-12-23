@@ -27,7 +27,7 @@ $text = if ($lang -eq 'tr') {
         About    = 'Hafif metin düzenleyici'
         Ask      = 'Rustpad++ metin ve kod dosyalarının varsayılan uygulaması olsun mu? (e/h)'
         Yes      = '^(e|y)'
-        Set      = 'Varsayılan uygulama yapıldı: {0} dosya türü.'
+        Set      = 'Varsayılan uygulama yapıldı: {0} dosya türü. Tek tek değiştirmek için: Rustpad++ > Ayarlar > Dosya türleri.'
         Chosen   = "Şu türler için daha önce başka bir uygulama seçmişsiniz; Windows bunu yalnızca size değiştirtir:`n  {0}"
         Settings = 'Açılan Ayarlar sayfasında Rustpad++ için bu türleri seçin.'
     }
@@ -42,7 +42,7 @@ $text = if ($lang -eq 'tr') {
         About    = 'Lightweight text editor'
         Ask      = 'Make Rustpad++ the default app for text and code files? (y/n)'
         Yes      = '^y'
-        Set      = 'Made the default app for {0} file types.'
+        Set      = 'Made the default app for {0} file types. To change them one by one: Rustpad++ > Settings > File types.'
         Chosen   = "You chose another app for these types earlier, and Windows lets only you change that:`n  {0}"
         Settings = 'Choose them for Rustpad++ on the Settings page that opens.'
     }
@@ -59,15 +59,15 @@ $shortcut = Join-Path $Programs 'Rustpad++.lnk'
 $progId = 'RustpadPlusPlus.File'
 $own = "$RegistryRoot\RustpadPlusPlus"
 $registered = "$RegistryRoot\RegisteredApplications"
-# Varsayılan yapılabilen türler.
+# Varsayılan yapılan türler; uygulamadaki liste (filetypes.rs) ile aynı.
 $types = -split @'
-.txt .log .md .markdown .csv .tsv .ini .cfg .conf .config .properties .env .editorconfig .gitignore .gitattributes
+.txt .log .md .markdown .tsv .ini .cfg .conf .config .properties .env .editorconfig .gitignore .gitattributes
 .json .jsonc .json5 .xml .xsd .xsl .yaml .yml .toml .sql .css .scss .less .js .mjs .cjs .jsx .ts .tsx .vue .svelte
 .rs .go .c .h .cpp .cc .cxx .hpp .cs .csproj .vb .java .kt .kts .gradle .swift .dart .rb .php .pl .pm .lua .r .jl
 .sh .bash .zsh .fish .ps1 .psm1 .psd1 .diff .patch .tex .srt .proto .graphql .tf .cmake .mk .age
 '@
-# Çift tıklanınca çalışan ya da tarayıcıda açılan türler: yalnızca "Birlikte aç" listesine girer.
-$offered = -split '.html .htm .svg .py .pyw .bat .cmd .reg .vbs'
+# Çift tıklanınca çalışan ya da başka programda açılan türler: yalnızca "Birlikte aç" listesine girer.
+$offered = -split '.csv .html .htm .svg .py .pyw .bat .cmd .reg .vbs'
 
 function Set-Value([string]$Path, [string]$Name, [string]$Value) {
     $k = $user.CreateSubKey($Path)

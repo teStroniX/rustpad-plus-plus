@@ -9,6 +9,8 @@ pub enum Lang {
 macro_rules! strings {
     ($($key:ident: $tr:literal, $en:literal;)*) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        // Kullanılmayan yazıyı Windows derlemesi bulur; ötekilerde yalnızca Windows'a özgü olanlar vardır.
+        #[cfg_attr(not(windows), allow(dead_code))]
         pub enum T { $($key),* }
 
         #[cfg(test)]
@@ -288,7 +290,26 @@ strings! {
     PageLook: "Görünüm", "Appearance";
     PageEditor: "Editör", "Editor";
     PageFiles: "Dosyalar", "Files";
+    PageTypes: "Dosya türleri", "File types";
     PageFormat: "Biçimlendirme", "Formatting";
+    TypesHelp: "Çift tıklayınca Rustpad++ ile açılacak dosya türleri. Kapatılan tür önceki uygulamasına döner.", "The file types that open with Rustpad++ when you double-click them. A type you turn off returns to its previous app.";
+    TypesHelpLocked: "Daha önce Windows'ta uygulama seçtiğiniz türleri yalnızca siz, Windows Ayarları'nda değiştirebilirsiniz.", "Types you have already chosen an app for in Windows can only be changed by you, in Windows Settings.";
+    TypesText: "Metin ve kod", "Text and code";
+    TypesOther: "Genellikle başka programla açılan veya çalıştırılan türler", "Types that usually open or run with another program";
+    TypesAll: "Metin ve kod türlerini Rustpad++ ile aç", "Open text and code with Rustpad++";
+    TypesNone: "Tümünü bırak", "Turn all off";
+    TypesLocked: "Windows'ta seçilmiş: {0}", "Chosen in Windows: {0}";
+    TypesWindows: "Windows'ta değiştir", "Change in Windows";
+    TypesLinuxOn: "Metin ve kod dosyaları Rustpad++ ile açılıyor. Değiştirmek için masaüstünüzün varsayılan uygulama ayarını kullanın.", "Text and code files open with Rustpad++. To change this, use the default app settings of your desktop.";
+    TypesLinuxOff: "Metin ve kod dosyaları şu anda başka bir uygulamayla açılıyor. Rustpad++'ın kurulum betiğiyle kurulmuş olması gerekir.", "Text and code files currently open with another app. Rustpad++ must have been installed with its installation script.";
+    TypesMac: "Finder'da bu türden bir dosya seçin, Dosya > Bilgi Ver'i açın, \"Birlikte aç\" altında Rustpad++'ı seçip \"Tümünü Değiştir\"e tıklayın.", "In Finder, select a file of that type and choose File > Get Info. Select Rustpad++ under \"Open with\" and click \"Change All\".";
+    TypeText: "Düz metin", "Plain text";
+    TypeLog: "Günlük dosyaları", "Log files";
+    TypeConfig: "Ayar dosyaları", "Configuration files";
+    TypeSubtitles: "Altyazı", "Subtitles";
+    TypeSealed: "Şifreli dosyalar", "Encrypted files";
+    TypeOwn: "Metin dosyası", "Text file";
+    TypeAbout: "Hafif metin düzenleyici", "Lightweight text editor";
     PageKeys: "Kısayollar", "Shortcuts";
     PageRun: "Çalıştırma", "Running files";
     EditorText: "Editör yazısı", "Editor text";

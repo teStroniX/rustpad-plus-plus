@@ -8,6 +8,7 @@ mod compare;
 mod diff;
 mod documents;
 mod files;
+mod filetypes;
 mod folder_search;
 mod fonts;
 mod fsutil;

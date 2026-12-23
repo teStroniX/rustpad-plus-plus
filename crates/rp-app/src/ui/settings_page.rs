@@ -28,6 +28,7 @@ pub enum Page {
     Look,
     Editor,
     Files,
+    Types,
     Format,
     Keys,
     Run,
@@ -35,11 +36,12 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [(Self, T); 8] = [
+    pub const ALL: [(Self, T); 9] = [
         (Self::General, T::PageGeneral),
         (Self::Look, T::PageLook),
         (Self::Editor, T::PageEditor),
         (Self::Files, T::PageFiles),
+        (Self::Types, T::PageTypes),
         (Self::Format, T::PageFormat),
         (Self::Keys, T::PageKeys),
         (Self::Run, T::PageRun),
@@ -54,6 +56,9 @@ pub struct SettingsUi {
     /// Yeni kısayolu beklenen komut.
     pub capture: Option<super::keys_page::Capture>,
     pub filter: String,
+    /// Dosya türlerinin sistemdeki durumu.
+    #[cfg(any(windows, target_os = "linux"))]
+    pub(super) types: Option<super::types_page::Types>,
     fonts: Vec<&'static str>,
     terminals: Vec<(Terminal, &'static str)>,
     /// "Otomatik" seçiminin uygulama içinde ve ayrı pencerede açtığı.
@@ -73,6 +78,10 @@ impl App {
         self.settings_ui.page = page;
         self.settings_ui.capture = None;
         self.run_rows = None;
+        #[cfg(any(windows, target_os = "linux"))]
+        {
+            self.settings_ui.types = None;
+        }
         if page == Page::Terminal {
             let path = crate::platform::search_path();
             self.settings_ui.terminals = terminal::installed(&path);
@@ -156,6 +165,7 @@ impl App {
                                 Page::Look => self.look_page(ui, p),
                                 Page::Editor => self.editor_page(ui, p),
                                 Page::Files => self.files_page(ui, p),
+                                Page::Types => self.types_page(ui, p),
                                 Page::Format => self.format_page(ui, p),
                                 Page::Keys => self.keys_page(ui, p),
                                 Page::Run => self.run_page(ui),

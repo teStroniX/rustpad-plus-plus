@@ -17,6 +17,7 @@ mod tabbar;
 pub(crate) mod terminal_panel;
 mod toolbar;
 mod tools;
+mod types_page;
 mod widgets;
 
 pub use menu::MenuKeys;
