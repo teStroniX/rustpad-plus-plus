@@ -40,6 +40,10 @@ pub enum Cmd {
     MarkAll,
     FindInFolder,
     GoToLine,
+    /// Markdown önizlemesini açıp kapatır.
+    Preview,
+    /// Önizlemeyi editörün yanında gösterir.
+    PreviewSide,
     /// Dosyanın diskteki adını değiştirir.
     Rename,
     Palette,
@@ -507,6 +511,8 @@ pub static COMMANDS: &[Def] = &[
     def(V, Cmd::ZoomOut, T::ZoomOut, &[ctrl(Key::Minus)]),
     def(V, Cmd::ZoomReset, T::ZoomReset, &[ctrl(Key::Num0)]),
     def(V, Cmd::Theme, T::PickTheme, &[]).sep(),
+    def(V, Cmd::Preview, T::MdPreview, &[shift(ctrl(Key::M))]).sep(),
+    def(V, Cmd::PreviewSide, T::PreviewSide, &[]),
     def(V, Cmd::Split, T::Split, &[]).sep(),
     def(V, Cmd::MoveToOtherView, T::MoveToOtherView, &[]),
     def(V, Cmd::FocusOtherView, T::FocusOtherView, &[key(Key::F8)]),

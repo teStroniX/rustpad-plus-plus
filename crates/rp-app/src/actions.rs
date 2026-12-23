@@ -12,6 +12,7 @@ use crate::settings::{SidebarView, ThemePref};
 use crate::shell::Session;
 use crate::terminal::{self, StartIn, Terminal};
 use crate::theme;
+use crate::ui::preview::Mode;
 use crate::ui::settings_page::Page;
 use eframe::Frame;
 use egui::{Context, ViewportCommand};
@@ -27,7 +28,32 @@ const INLINE_OP: usize = 1024 * 1024;
 impl App {
     pub fn run(&mut self, cmd: Cmd, ctx: &Context, frame: &Frame) {
         self.backup.touch();
+        if self.preview_mode() == Mode::Preview {
+            match cmd {
+                // Önizlemede seçilen yazıyı egui kopyalar.
+                Cmd::Edit(Command::Copy | Command::SelectAll) => return,
+                // Görünmeyen metin sessizce değişmesin.
+                Cmd::Edit(_)
+                | Cmd::Paste
+                | Cmd::Op(_)
+                | Cmd::Find
+                | Cmd::Replace
+                | Cmd::FindNext
+                | Cmd::FindPrev
+                | Cmd::GoToLine => self.set_preview(Mode::Edit),
+                _ => {}
+            }
+        }
         match cmd {
+            Cmd::Preview | Cmd::PreviewSide => {
+                let to = if cmd == Cmd::Preview {
+                    Mode::Preview
+                } else {
+                    Mode::Both
+                };
+                let on = self.preview_mode() == to;
+                self.set_preview(if on { Mode::Edit } else { to });
+            }
             Cmd::New => {
                 self.ws.new_untitled();
                 self.show_active();
@@ -421,6 +447,8 @@ impl App {
             Cmd::WordWrap => s.word_wrap,
             Cmd::Whitespace => s.show_whitespace,
             Cmd::IndentGuides => s.indent_guides,
+            Cmd::Preview => self.preview_mode() == Mode::Preview,
+            Cmd::PreviewSide => self.preview_mode() == Mode::Both,
             Cmd::LineNumbers => s.line_numbers,
             Cmd::Minimap => s.minimap,
             Cmd::Toolbar => s.toolbar,
@@ -446,6 +474,7 @@ impl App {
             | Cmd::Edit(Command::Cut | Command::Indent | Command::Outdent) => !d.loading,
             Cmd::CopyPath | Cmd::AddQuick => d.path.is_some(),
             Cmd::Rename => self.can_rename(d.id),
+            Cmd::Preview | Cmd::PreviewSide => self.has_preview(d.id),
             Cmd::Encrypt => d.stamp.is_some() && d.secret.is_none() && !d.loading,
             Cmd::Decrypt => d.stamp.is_some() && d.secret.is_some() && !d.loading,
             Cmd::Reveal | Cmd::Revert | Cmd::ReopenEncoding => d.stamp.is_some(),

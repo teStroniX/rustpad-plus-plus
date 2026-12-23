@@ -149,6 +149,18 @@ strings! {
     ZoomOut: "Uzaklaştır", "Zoom out";
     ZoomReset: "Yakınlaştırmayı sıfırla", "Reset zoom";
     Zoom: "%{0}", "{0}%";
+    MdPreview: "Markdown önizlemesi", "Markdown preview";
+    PreviewSide: "Yan yana Markdown önizlemesi", "Markdown preview to the side";
+    PreviewEdit: "Düzenle", "Edit";
+    PreviewBoth: "Yan yana", "Side by side";
+    PreviewOnly: "Önizleme", "Preview";
+    PreviewEmpty: "Önizlenecek bir şey yok", "Nothing to preview";
+    PreviewTooLarge: "Belge önizleme için çok büyük", "The document is too large to preview";
+    NoteNote: "Not", "Note";
+    NoteTip: "İpucu", "Tip";
+    NoteImportant: "Önemli", "Important";
+    NoteWarning: "Uyarı", "Warning";
+    NoteCaution: "Dikkat", "Caution";
     Split: "Bölünmüş görünüm", "Split view";
     MoveToOtherView: "Diğer bölmeye taşı", "Move to other view";
     Run: "Dosyayı çalıştır", "Run file";

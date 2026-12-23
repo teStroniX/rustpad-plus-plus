@@ -123,6 +123,20 @@ const OWN: [&[&str]; 3] = [
     &["NotoSansSymbols2-Regular.ttf", "DejaVuSans.ttf"],
 ];
 
+/// Önizlemedeki kalın yazının ailesi; kalın yazı tipi yoksa arayüzünkü kullanılır.
+pub const BOLD: &str = "bold";
+const BOLD_FILES: &[&str] = if cfg!(windows) {
+    &["segoeuib.ttf"]
+} else if cfg!(target_os = "macos") {
+    &["Arial Bold.ttf", "Verdana Bold.ttf"]
+} else {
+    &[
+        "NotoSans-Bold.ttf",
+        "DejaVuSans-Bold.ttf",
+        "LiberationSans-Bold.ttf",
+    ]
+};
+
 /// Bilgisayarda kurulu olanlar.
 pub fn installed() -> Vec<&'static str> {
     let names = EDITOR.iter().map(|f| f.0);
@@ -165,6 +179,10 @@ fn definitions(file: impl Fn(&str) -> Option<PathBuf>) -> FontDefinitions {
     for f in [FontFamily::Proportional, FontFamily::Monospace] {
         add(f, OWN[2], false);
     }
+    add(FontFamily::Name(BOLD.into()), BOLD_FILES, true);
+    let rest = defs.families[&FontFamily::Proportional].clone();
+    let bold = defs.families.entry(FontFamily::Name(BOLD.into())).or_default();
+    bold.extend(rest);
     defs
 }
 
@@ -174,7 +192,10 @@ mod tests {
 
     #[test]
     fn missing_fonts_fall_back_to_bundled() {
-        let d = definitions(|_| None);
+        let mut d = definitions(|_| None);
+        // Tanımsız aile egui'yi çökertir; kalın yazı da her zaman bir aileye bağlıdır.
+        let bold = d.families.remove(&FontFamily::Name(BOLD.into()));
+        assert_eq!(bold.as_ref(), d.families.get(&FontFamily::Proportional));
         assert_eq!(d.families, FontDefinitions::default().families);
     }
 }

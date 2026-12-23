@@ -2,6 +2,7 @@
 mod compare;
 mod files;
 mod last;
+mod preview;
 mod regress;
 mod sealed;
 mod settings;

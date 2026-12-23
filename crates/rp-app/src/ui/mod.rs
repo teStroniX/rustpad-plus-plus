@@ -7,6 +7,7 @@ pub(crate) mod keys_page;
 mod menu;
 mod open_panel;
 pub(crate) mod overlays;
+pub(crate) mod preview;
 pub(crate) mod quick_panel;
 pub(crate) mod run_page;
 pub(crate) mod settings_page;

@@ -346,6 +346,8 @@ pub struct Tab {
     pub matches_seen: u64,
     /// İçerik hazır olunca konacak yer imleri.
     pub marks: Option<Marks>,
+    /// Markdown önizlemesi.
+    pub preview: crate::ui::preview::Preview,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -366,6 +368,7 @@ impl Tab {
             goto: None,
             matches_seen: 0,
             marks: None,
+            preview: Default::default(),
         }
     }
     fn resolve_marks(&mut self, s: &Snapshot) {
@@ -672,6 +675,7 @@ impl Workspace {
                 goto: None,
                 matches_seen: 0,
                 marks: t.marks.clone(),
+                preview: Default::default(),
             };
             self.panes.push(Pane {
                 tabs: vec![copy],

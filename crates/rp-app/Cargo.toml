@@ -20,6 +20,7 @@ rfd.workspace = true
 age.workspace = true
 alacritty_terminal.workspace = true
 arboard.workspace = true
+pulldown-cmark.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true

@@ -197,7 +197,7 @@ impl Canvas<'_> {
                     continue;
                 }
                 let active = scope.is_some_and(|s| s.col == col && s.lines.contains(&line));
-                let (width, strength) = if active { (2.0, 1.0) } else { (1.0, 0.38) };
+                let (width, strength) = if active { (2.0, 1.0) } else { (1.0, 0.6) };
                 let x = (x * self.m.ppp).round() / self.m.ppp + width / 2.0;
                 let color = self.t.guide(level).gamma_multiply(strength);
                 let y = r.y..=r.y + self.m.row_h;

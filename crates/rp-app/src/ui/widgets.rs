@@ -172,6 +172,18 @@ pub fn primary_button(ui: &mut Ui, text: &str) -> Response {
     )
 }
 
+/// Görev listesindeki kutu; tıklanmaz.
+pub fn paint_check(g: &egui::Painter, r: Rect, on: bool, p: &theme::Palette) {
+    if !on {
+        g.rect_stroke(r, 3.0, Stroke::new(1.3, p.weak), StrokeKind::Inside);
+        return;
+    }
+    g.rect_filled(r, 3.0, p.accent);
+    let at = |x: f32, y: f32| r.min + r.size() * vec2(x, y);
+    let mark = vec![at(0.22, 0.52), at(0.43, 0.73), at(0.79, 0.29)];
+    g.add(Shape::line(mark, Stroke::new(r.width() * 0.13, p.on_accent)));
+}
+
 /// Tam genişlikte liste satırı; metni çağıran çizer.
 pub fn row(ui: &mut Ui, height: f32, selected: bool, name: &str) -> (Rect, Response) {
     let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());

@@ -5,6 +5,7 @@ use crate::documents::{DiskAlert, DocId};
 use crate::i18n::T;
 use crate::prompts::Prompt;
 use crate::theme;
+use crate::ui::preview::Mode;
 use egui::{CursorIcon, Frame, Id, Margin, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 use rp_editor::Command;
 use rp_ops::Op;
@@ -82,7 +83,27 @@ impl App {
                 return;
             };
             self.alert_bar(ui, id);
-            self.editor(ui, pane, id);
+            let mode = self.preview_bar(ui, pane, id);
+            // Kip düğmesi başka belgeye dokunmaz ama sekme bu arada kapanmış olabilir.
+            if mode == Mode::Edit {
+                self.editor(ui, pane, id);
+                return;
+            }
+            let rect = ui.available_rect_before_wrap();
+            let mut right = rect;
+            if mode == Mode::Both {
+                let x = rect.center().x.round();
+                right.min.x = x + 1.0;
+                let left = UiBuilder::new().max_rect(rect.with_max_x(x));
+                ui.scope_builder(left.id_salt("source"), |ui| self.editor(ui, pane, id));
+                let line = Stroke::new(1.0, theme::of(ui).border);
+                ui.painter().vline(x + 0.5, rect.y_range(), line);
+            }
+            let right = UiBuilder::new().max_rect(right).id_salt("preview");
+            ui.scope_builder(right, |ui| {
+                ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
+                self.preview(ui, pane, id, mode);
+            });
         });
     }
 
