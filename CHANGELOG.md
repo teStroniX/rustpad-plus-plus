@@ -8,6 +8,7 @@
 - A question when another program changes the file you are looking at: reload it or keep your version
 - The installation scripts can make Rustpad++ the default app for text and code files
 - Settings > File types: choose which file types open with Rustpad++
+- Larger and sharper toolbar icons
 - Fixed: dragging the horizontal scroll bar selected text
 
 ## 0.2.0

@@ -29,8 +29,8 @@ const PAUSE: Duration = Duration::from_millis(300);
 const MEASURE: Duration = Duration::from_millis(6);
 const MAX_WIDTH: f32 = 880.0;
 /// Kip çubuğunun ve düğmelerinin yüksekliği.
-const BAR: f32 = 37.0;
-const MODE: f32 = 26.0;
+const BAR: f32 = 39.0;
+const MODE: f32 = 28.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
@@ -596,7 +596,7 @@ impl App {
             } else {
                 p.text.gamma_multiply(0.9)
             };
-            tools::paint(ui, icon, at.center(), 17.0, color);
+            tools::paint(ui, icon, at.center(), 20.0, color);
             if r.clicked() {
                 chosen = Some(m);
             }

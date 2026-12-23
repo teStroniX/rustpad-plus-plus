@@ -55,12 +55,19 @@ pub fn paint(ui: &Ui, tool: Tool, center: Pos2, size: f32, color: Color32) {
     let origin = pos2((origin.x * ppp).round() / ppp, (origin.y * ppp).round() / ppp);
     let p = |x: f32, y: f32| pos2(snap(origin.x + x * k), snap(origin.y + y * k));
     let s = Stroke::new(width, color);
+    // Eğik ve kavisli çizgiler piksellere yayılıp solar; biraz kalın çizilir ve ızgaraya
+    // oturtulmaz, yoksa açıları bozulup basamaklanır.
+    let soft = Stroke::new(width.max(1.3), color);
+    let free = |x: f32, y: f32| origin + vec2(x, y) * k;
     let g = ui.painter();
+    let slant = |pts: &[(f32, f32)]| {
+        g.add(Shape::line(pts.iter().map(|&(x, y)| free(x, y)).collect(), soft));
+    };
     let line = |pts: &[(f32, f32)]| {
         g.add(Shape::line(pts.iter().map(|&(x, y)| p(x, y)).collect(), s));
     };
     let circle = |x: f32, y: f32, r: f32| {
-        g.circle_stroke(p(x, y), (r * k * ppp).round() / ppp, s);
+        g.circle_stroke(free(x, y), r * k, soft);
     };
     // (x, y0) ile (x, y1) arasında sağa (1) veya sola (-1) bakan yarım daire.
     let bend = |x: f32, y0: f32, y1: f32, side: f32| {
@@ -70,7 +77,7 @@ pub fn paint(ui: &Ui, tool: Tool, center: Pos2, size: f32, color: Color32) {
             let t = i as f32 / 12.0 * std::f32::consts::PI;
             pos2(c.x + side * r * t.sin(), c.y - r * t.cos())
         };
-        g.add(Shape::line((0..=12).map(at).collect(), s));
+        g.add(Shape::line((0..=12).map(at).collect(), soft));
     };
     let half = vec2(width, width) / 2.0;
     let frame = |x0: f32, y0: f32, x1: f32, y1: f32| {
@@ -92,7 +99,7 @@ pub fn paint(ui: &Ui, tool: Tool, center: Pos2, size: f32, color: Color32) {
     };
     let lens = || {
         circle(6.5, 6.5, 4.5);
-        line(&[(10.0, 10.0), (14.0, 14.0)]);
+        slant(&[(9.8, 9.8), (14.0, 14.0)]);
     };
     match tool {
         Tool::Run => line(&[(4.5, 2.5), (13.0, 8.0), (4.5, 13.5), (4.5, 2.5)]),
@@ -108,8 +115,8 @@ pub fn paint(ui: &Ui, tool: Tool, center: Pos2, size: f32, color: Color32) {
         }
         Tool::CloseFile => {
             page();
-            line(&[(6.0, 7.0), (10.0, 11.0)]);
-            line(&[(10.0, 7.0), (6.0, 11.0)]);
+            slant(&[(6.0, 7.0), (10.0, 11.0)]);
+            slant(&[(10.0, 7.0), (6.0, 11.0)]);
         }
         Tool::OpenFolder => {
             line(&[
@@ -156,8 +163,8 @@ pub fn paint(ui: &Ui, tool: Tool, center: Pos2, size: f32, color: Color32) {
         Tool::Cut => {
             circle(4.3, 12.0, 2.0);
             circle(11.7, 12.0, 2.0);
-            line(&[(5.4, 10.3), (11.0, 1.5)]);
-            line(&[(10.6, 10.3), (5.0, 1.5)]);
+            slant(&[(5.4, 10.3), (11.0, 1.5)]);
+            slant(&[(10.6, 10.3), (5.0, 1.5)]);
         }
         Tool::Copy => {
             frame(5.5, 5.0, 13.5, 14.5);
@@ -208,7 +215,7 @@ pub fn paint(ui: &Ui, tool: Tool, center: Pos2, size: f32, color: Color32) {
                 (14.0, 6.5),
             ]);
             circle(10.0, 9.5, 2.8);
-            line(&[(12.0, 11.5), (14.8, 14.3)]);
+            slant(&[(12.0, 11.5), (14.8, 14.3)]);
         }
         Tool::Indent | Tool::Outdent => {
             line(&[(2.0, 2.5), (14.0, 2.5)]);
@@ -223,8 +230,8 @@ pub fn paint(ui: &Ui, tool: Tool, center: Pos2, size: f32, color: Color32) {
             line(&[(a, 5.3), (b, 8.0), (a, 10.7)]);
         }
         Tool::Comment => {
-            line(&[(3.5, 13.5), (7.5, 2.5)]);
-            line(&[(8.5, 13.5), (12.5, 2.5)]);
+            slant(&[(3.5, 13.5), (7.5, 2.5)]);
+            slant(&[(8.5, 13.5), (12.5, 2.5)]);
         }
         Tool::Bookmark => line(&[
             (4.0, 2.0),
@@ -283,34 +290,31 @@ pub fn paint(ui: &Ui, tool: Tool, center: Pos2, size: f32, color: Color32) {
             line(&[(8.0, 2.5), (8.0, 13.5)]);
         }
         Tool::Pencil => {
-            line(&[
-                (2.5, 13.5),
-                (3.3, 10.2),
-                (11.0, 2.5),
-                (13.5, 5.0),
-                (5.8, 12.7),
-                (2.5, 13.5),
-            ]);
-            line(&[(9.2, 4.3), (11.7, 6.8)]);
+            // Kenarları tam 45 derece.
+            let body = [(2.2, 13.8), (3.0, 10.4), (10.9, 2.5), (13.5, 5.1), (5.6, 13.0)];
+            let body = body.iter().map(|&(x, y)| free(x, y)).collect();
+            g.add(Shape::closed_line(body, soft));
+            slant(&[(8.8, 4.6), (11.4, 7.2)]);
         }
         Tool::TextAndPreview => {
             frame(1.5, 2.5, 14.5, 13.5);
             line(&[(8.0, 2.5), (8.0, 13.5)]);
-            for (y, x) in [(5.5, 12.5), (8.0, 12.5), (10.5, 11.5)] {
+            for (y, x) in [(5.6, 12.5), (8.0, 12.5), (10.4, 11.5)] {
                 line(&[(10.0, y), (x, y)]);
             }
         }
         Tool::Eye => {
-            // Kapaklar eğridir; ızgaraya oturtulursa basamaklanır.
-            for side in [-1.0, 1.0] {
-                let at = |i: i32| {
-                    let t = i as f32 / 16.0;
-                    let y = 8.0 + side * 4.6 * (t * std::f32::consts::PI).sin();
-                    origin + vec2(1.2 + 13.6 * t, y) * k
-                };
-                g.add(Shape::line((0..=16).map(at).collect(), s));
-            }
-            g.circle_stroke(origin + vec2(8.0, 8.0) * k, 2.1 * k, s);
+            let lid = |i: i32, side: f32| {
+                let t = i as f32 / 20.0;
+                free(
+                    1.0 + 14.0 * t,
+                    8.0 + side * 4.7 * (t * std::f32::consts::PI).sin(),
+                )
+            };
+            let up = (0..=20).map(|i| lid(i, -1.0));
+            let down = (1..20).rev().map(|i| lid(i, 1.0));
+            g.add(Shape::closed_line(up.chain(down).collect(), soft));
+            g.circle_filled(free(8.0, 8.0), 2.3 * k, color);
         }
         Tool::Compare => {
             frame(1.5, 2.0, 6.5, 14.0);

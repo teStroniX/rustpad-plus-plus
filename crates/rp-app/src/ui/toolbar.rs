@@ -9,8 +9,8 @@ use egui::{Popup, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use rp_editor::Command as C;
 use rp_ops::Op;
 
-const BUTTON: f32 = 28.0;
-const ICON: f32 = 18.0;
+const BUTTON: f32 = 30.0;
+const ICON: f32 = 20.0;
 const GAP: f32 = 9.0;
 
 /// Ayraçlarla ayrılan gruplar.
