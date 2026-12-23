@@ -48,6 +48,7 @@ const GROUPS: &[&[(Cmd, Tool)]] = &[
         (Cmd::Sidebar, Tool::Sidebar),
         (Cmd::WordWrap, Tool::WordWrap),
         (Cmd::Whitespace, Tool::Whitespace),
+        (Cmd::IndentGuides, Tool::Guides),
         (Cmd::Minimap, Tool::Minimap),
     ],
     &[(Cmd::Split, Tool::Split), (Cmd::Compare, Tool::Compare)],

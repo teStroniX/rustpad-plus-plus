@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Colored indent guides, with the block around the cursor highlighted
+- Colored indent guides, with the block around the cursor highlighted; turn them on or off from the toolbar, the View menu or the settings
 - Markdown preview, on its own or next to the text
 - Rename the open file from the context menu of its tab
 - A question when another program changes the file you are looking at: reload it or keep your version

@@ -71,7 +71,7 @@ To make it the default app for a file type, select a file in Finder, choose File
 - **Line operations:** duplicate, delete, move, join and reverse lines; remove duplicate or empty lines; sort ascending, descending or naturally (`a2` before `a10`).
 - **Text operations:** upper, lower, title and inverted case; trim leading or trailing spaces; convert between tabs and spaces; toggle comments with the syntax of the language.
 - **Typing help:** automatic indentation, automatic closing of brackets and quotes, matching bracket highlighting and jumping.
-- **Indent guides** in a different color for each level. The block around the cursor stands out, so you can see where it starts and ends. The step is detected from the file.
+- **Indent guides** in a different color for each level. The block around the cursor stands out, so you can see where it starts and ends. The step is detected from the file. A toolbar button turns them on or off.
 - **Bookmarks** on lines, which move with the text.
 - Undo and redo for all of these, including operations on the whole document.
 

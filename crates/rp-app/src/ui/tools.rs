@@ -27,6 +27,7 @@ pub enum Tool {
     Sidebar,
     WordWrap,
     Whitespace,
+    Guides,
     Minimap,
     Split,
     Compare,
@@ -278,6 +279,13 @@ pub fn paint(ui: &Ui, tool: Tool, center: Pos2, size: f32, color: Color32) {
             line(&[(6.0, 8.5), (8.5, 8.5)]);
             line(&[(8.5, 2.0), (8.5, 14.0)]);
             line(&[(12.0, 2.0), (12.0, 14.0)]);
+        }
+        Tool::Guides => {
+            line(&[(2.0, 2.5), (10.0, 2.5)]);
+            line(&[(3.5, 5.0), (3.5, 11.5)]);
+            line(&[(6.5, 6.2), (14.0, 6.2)]);
+            line(&[(6.5, 9.8), (12.0, 9.8)]);
+            line(&[(2.0, 13.5), (10.0, 13.5)]);
         }
         Tool::Minimap => {
             frame(1.5, 2.5, 14.5, 13.5);

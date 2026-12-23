@@ -511,3 +511,17 @@ fn file_types_are_turned_on_and_off() {
     assert!(!on(".txt") && !on(".log"));
     Store::system().forget();
 }
+
+#[test]
+fn indent_guides_are_switched_from_the_toolbar_and_the_settings() {
+    let (_d, data, file) = setup("a.txt", "x");
+    let mut e = start(&data, &[&file]);
+    assert!(e.app().settings.indent_guides);
+    e.click("Indent guides");
+    assert!(!e.app().settings.indent_guides);
+    open(&mut e, Page::Editor);
+    e.h.get_by_label("Indent guides").scroll_to_me();
+    e.h.run_steps(20);
+    e.click("Indent guides");
+    assert!(e.app().settings.indent_guides);
+}
