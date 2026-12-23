@@ -700,6 +700,10 @@ fn run_saves_first_and_explains_refusals() {
     assert_eq!(e.app().run_after_save, None);
     assert_eq!(runs.lock().unwrap().len(), 1);
     e.app().prompts.clear();
+    // Aynı değişiklik için bir de "yenilensin mi" sorulmaz.
+    e.until("uyarı", |a| a.ws.active_doc().unwrap().alert.is_some());
+    e.h.run_steps(3);
+    assert!(e.app().prompts.is_empty());
     // Kaydedilmemiş belge: düz metin açıklanır, dili seçilince geçici dosyadan çalışır.
     e.app().queue.push(Cmd::New);
     e.h.run_steps(3);

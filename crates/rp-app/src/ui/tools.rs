@@ -32,6 +32,9 @@ pub enum Tool {
     Compare,
     Run,
     Terminal,
+    Pencil,
+    TextAndPreview,
+    Eye,
 }
 
 /// Çizgi kalınlığı (piksel) ve bir konumu o kalınlıktaki çizginin bulaşmadan oturacağı yere
@@ -278,6 +281,36 @@ pub fn paint(ui: &Ui, tool: Tool, center: Pos2, size: f32, color: Color32) {
         Tool::Split => {
             frame(1.5, 2.5, 14.5, 13.5);
             line(&[(8.0, 2.5), (8.0, 13.5)]);
+        }
+        Tool::Pencil => {
+            line(&[
+                (2.5, 13.5),
+                (3.3, 10.2),
+                (11.0, 2.5),
+                (13.5, 5.0),
+                (5.8, 12.7),
+                (2.5, 13.5),
+            ]);
+            line(&[(9.2, 4.3), (11.7, 6.8)]);
+        }
+        Tool::TextAndPreview => {
+            frame(1.5, 2.5, 14.5, 13.5);
+            line(&[(8.0, 2.5), (8.0, 13.5)]);
+            for (y, x) in [(5.5, 12.5), (8.0, 12.5), (10.5, 11.5)] {
+                line(&[(10.0, y), (x, y)]);
+            }
+        }
+        Tool::Eye => {
+            // Kapaklar eğridir; ızgaraya oturtulursa basamaklanır.
+            for side in [-1.0, 1.0] {
+                let at = |i: i32| {
+                    let t = i as f32 / 16.0;
+                    let y = 8.0 + side * 4.6 * (t * std::f32::consts::PI).sin();
+                    origin + vec2(1.2 + 13.6 * t, y) * k
+                };
+                g.add(Shape::line((0..=16).map(at).collect(), s));
+            }
+            g.circle_stroke(origin + vec2(8.0, 8.0) * k, 2.1 * k, s);
         }
         Tool::Compare => {
             frame(1.5, 2.0, 6.5, 14.0);

@@ -1,6 +1,8 @@
 //! Markdown önizlemesi: blokların çizimi, kaydırma ve bağlantılar.
+use super::tools::{self, Tool};
 use super::widgets::paint_check;
 use crate::app::App;
+use crate::commands::{self, Cmd};
 use crate::documents::{DocId, DocKey, IfMissing};
 use crate::i18n::{Lang, T};
 use crate::markdown::{self, Block, Inline, Note, Run, Style, Top, percent_decode, slug, text_of};
@@ -8,8 +10,8 @@ use crate::theme::{self, Palette, Theme};
 use egui::text::{LayoutJob, TextFormat};
 use egui::text_selection::LabelSelectionState;
 use egui::{
-    Align, Color32, FontFamily, FontId, Id, Key, Label, Margin, Modifiers, Rect, ScrollArea, Sense, Stroke,
-    Ui, UiBuilder, pos2, vec2,
+    Align, Color32, FontFamily, FontId, Id, Key, Label, Margin, Modifiers, Rect, Role, ScrollArea, Sense,
+    Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 use pulldown_cmark::Alignment;
 use rp_syntax::{Highlighter, Span};
@@ -26,6 +28,9 @@ const PAUSE: Duration = Duration::from_millis(300);
 /// Kare başına ekran dışındaki blokları ölçme süresi.
 const MEASURE: Duration = Duration::from_millis(6);
 const MAX_WIDTH: f32 = 880.0;
+/// Kip çubuğunun ve düğmelerinin yüksekliği.
+const BAR: f32 = 37.0;
+const MODE: f32 = 26.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
@@ -565,27 +570,43 @@ impl App {
             return Mode::Edit;
         }
         let p = theme::of(ui);
-        let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
+        let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), BAR), Sense::hover());
         ui.painter().rect_filled(bar, 0.0, p.base);
         ui.painter()
             .hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0, p.border));
         let mut chosen = None;
-        let builder = UiBuilder::new()
-            .max_rect(bar.shrink2(vec2(8.0, 3.0)))
-            .layout(egui::Layout::left_to_right(Align::Center));
-        ui.scope_builder(builder, |ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            for (m, label) in [
-                (Mode::Edit, T::PreviewEdit),
-                (Mode::Both, T::PreviewBoth),
-                (Mode::Preview, T::PreviewOnly),
-            ] {
-                let text = egui::RichText::new(self.t(label)).size(12.5);
-                if ui.add(egui::Button::selectable(m == mode, text)).clicked() {
-                    chosen = Some(m);
-                }
+        let mut at = Rect::from_min_size(
+            pos2(bar.left() + 8.0, bar.top() + (BAR - 1.0 - MODE) / 2.0),
+            vec2(MODE + 4.0, MODE),
+        );
+        for (m, label, icon) in [
+            (Mode::Edit, T::PreviewEdit, Tool::Pencil),
+            (Mode::Both, T::PreviewBoth, Tool::TextAndPreview),
+            (Mode::Preview, T::PreviewOnly, Tool::Eye),
+        ] {
+            let name = self.t(label);
+            let r = ui.interact(at, ui.scope_id().with(("mode", pane, m as u8)), Sense::click());
+            r.widget_info(|| WidgetInfo::selected(Role::Button, true, m == mode, name));
+            if m == mode || r.hovered() || r.has_focus() {
+                let back = if r.hovered() { p.pressed } else { p.hover };
+                ui.painter().rect_filled(at, 4.0, back);
             }
-        });
+            let color = if m == mode {
+                p.accent
+            } else {
+                p.text.gamma_multiply(0.9)
+            };
+            tools::paint(ui, icon, at.center(), 17.0, color);
+            if r.clicked() {
+                chosen = Some(m);
+            }
+            let key = commands::find(Cmd::Preview).map(|d| d.shortcut_text());
+            r.on_hover_text(match key {
+                Some(k) if m == Mode::Preview && !k.is_empty() => format!("{name} ({k})"),
+                _ => name.to_owned(),
+            });
+            at = at.translate(vec2(at.width() + 2.0, 0.0));
+        }
         if let Some(m) = chosen {
             self.ws.focused = pane;
             self.set_preview(m);

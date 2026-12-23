@@ -487,6 +487,20 @@ impl App {
                 }
             }
             SaveOutcome::Conflict => {
+                // Aynı değişiklik için ayrıca "yenilensin mi" sorulmaz; vazgeçilirse uyarı satırı kalır.
+                let own = self
+                    .ws
+                    .docs
+                    .get_mut(&id)
+                    .filter(|d| d.path.as_ref() == Some(&path));
+                if let Some(d) = own
+                    && let Ok(now) = rp_text::FileStamp::of(&path)
+                {
+                    d.alert = Some(DiskAlert::Changed(now));
+                    d.asked = true;
+                    self.prompts
+                        .retain(|p| !matches!(p, Prompt::Changed { doc } if *doc == id));
+                }
                 self.prompts.push_back(Prompt::Conflict { doc: id, path, close });
             }
             SaveOutcome::Unencodable(encoding) => {
