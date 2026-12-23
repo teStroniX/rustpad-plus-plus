@@ -6,6 +6,7 @@ mod cli;
 mod commands;
 mod compare;
 mod complete;
+mod csv;
 mod diff;
 mod documents;
 mod files;

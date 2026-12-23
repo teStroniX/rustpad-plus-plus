@@ -10,6 +10,7 @@ mod regress;
 mod sealed;
 mod settings;
 mod shell;
+mod table;
 mod ui;
 #[cfg(not(windows))]
 mod unix;

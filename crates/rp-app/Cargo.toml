@@ -8,6 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+memchr.workspace = true
 rp-text.workspace = true
 rp-search.workspace = true
 rp-ops.workspace = true

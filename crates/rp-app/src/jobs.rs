@@ -39,6 +39,7 @@ pub enum Msg {
     },
     Filtered(crate::filter::Filtered),
     Words(crate::complete::Words),
+    Table(crate::ui::table::TableMsg),
     Dialog(DialogResult),
     Op {
         key: DocKey,

@@ -14,6 +14,7 @@ use egui::{
     Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 use pulldown_cmark::Alignment;
+use rp_editor::Command;
 use rp_syntax::{Highlighter, Span};
 use rp_text::{Buffer, Snapshot};
 use std::collections::HashMap;
@@ -40,6 +41,13 @@ pub enum Mode {
     Preview,
 }
 
+/// Belgenin metin dışındaki görünümü.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Markdown,
+    Table,
+}
+
 /// Bir sekmenin önizlemesi.
 #[derive(Default)]
 pub struct Preview {
@@ -55,7 +63,10 @@ pub struct Preview {
     code: HashMap<(String, String), Vec<Vec<Span>>>,
     offset: f32,
     /// Editörün izlenen üst konumu.
-    followed: Option<usize>,
+    pub(super) followed: Option<usize>,
+    /// Editör önizlemenin isteğiyle kayıyor; önizleme onu izlemesin.
+    pub(super) quiet: bool,
+    pub table: super::table::Table,
     jump: Option<Jump>,
 }
 
@@ -535,10 +546,31 @@ fn colors(lang: &str, text: &str) -> Vec<Vec<Span>> {
 
 impl App {
     /// Önizlemesi olan belge mi?
+    /// Belgenin dilinde metinden başka bir görünüm varsa hangisi olduğu.
+    pub fn preview_kind(&self, id: DocId) -> Option<Kind> {
+        let d = self.ws.docs.get(&id).filter(|d| d.opened && !d.locked)?;
+        let kind = match d.hl.language().name {
+            "Markdown" => Kind::Markdown,
+            "CSV" | "TSV" | "CSV (Semicolon)" | "CSV (Pipe)" => Kind::Table,
+            _ => return None,
+        };
+        (!self.is_comparing()).then_some(kind)
+    }
     pub fn has_preview(&self, id: DocId) -> bool {
-        let doc = self.ws.docs.get(&id);
-        doc.is_some_and(|d| d.opened && !d.locked && d.hl.language().name == "Markdown")
-            && !self.is_comparing()
+        self.preview_kind(id).is_some()
+    }
+    /// Metnin görünmediği kipte kopyalama ve arama görünümün kendisinde yapılır.
+    pub fn run_in_preview(&mut self, cmd: Cmd) -> bool {
+        let kind = self.ws.active_id().and_then(|id| self.preview_kind(id));
+        let Some((tab, _)) = self.ws.active_mut() else {
+            return false;
+        };
+        match (kind, cmd) {
+            (Some(Kind::Table), Cmd::Find | Cmd::FilterLines) => tab.preview.table.focus_filter = true,
+            (Some(Kind::Table), Cmd::Edit(Command::Copy)) => tab.preview.table.copy = true,
+            _ => return false,
+        }
+        true
     }
 
     /// Etkin sekmenin geçerli kipi.
@@ -566,9 +598,13 @@ impl App {
             tab.preview.mode = Mode::Edit;
         }
         let mode = tab.preview.mode;
-        if !self.has_preview(id) {
+        let Some(kind) = self.preview_kind(id) else {
             return Mode::Edit;
-        }
+        };
+        let (only, icon) = match kind {
+            Kind::Markdown => (T::PreviewOnly, Tool::Eye),
+            Kind::Table => (T::TableOnly, Tool::Table),
+        };
         let p = theme::of(ui);
         let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), BAR), Sense::hover());
         ui.painter().rect_filled(bar, 0.0, p.base);
@@ -582,7 +618,7 @@ impl App {
         for (m, label, icon) in [
             (Mode::Edit, T::PreviewEdit, Tool::Pencil),
             (Mode::Both, T::PreviewBoth, Tool::TextAndPreview),
-            (Mode::Preview, T::PreviewOnly, Tool::Eye),
+            (Mode::Preview, only, icon),
         ] {
             let name = self.t(label);
             let r = ui.interact(at, ui.scope_id().with(("mode", pane, m as u8)), Sense::click());
@@ -642,11 +678,20 @@ impl App {
         if alone {
             self.focus_editor = false;
         }
+        let kind = self.preview_kind(id);
         let tabs = self.ws.panes.get_mut(pane);
         let Some(tab) = tabs.and_then(|p| p.tabs.get_mut(p.active)) else {
             return;
         };
         let Some(doc) = self.ws.docs.get(&id) else { return };
+        let top = tab.view.visible_range().start;
+        if std::mem::take(&mut tab.preview.quiet) {
+            tab.preview.followed = Some(top);
+        }
+        let follow = (mode == Mode::Both || tab.preview.followed.is_none()).then_some(top);
+        if kind == Some(Kind::Table) {
+            return self.table(ui, pane, size, alone, follow);
+        }
         let s = doc.buffer.snapshot();
         let view = &mut tab.preview;
         if !doc.loading {
@@ -668,8 +713,6 @@ impl App {
                 }
             }
         }
-        let top = tab.view.visible_range().start;
-        let follow = (mode == Mode::Both || view.followed.is_none()).then_some(top);
         let clicked = view.show(ui, Id::unique(("preview", pane, id.0)), size, lang, follow);
         if let Some(link) = clicked {
             self.open_link(ui.ctx(), pane, id, &link);

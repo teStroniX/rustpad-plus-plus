@@ -143,7 +143,7 @@ strings! {
     Whitespace: "Boşlukları göster", "Show whitespace";
     FilterLines: "Satırları süz", "Filter lines";
     FilterHint: "Gösterilecek satırlarda geçen metin", "Text the shown lines contain";
-    FilterCount: "{} / {} satır", "{} of {} lines";
+    FilterCount: "{0} / {1} satır", "{0} of {1} lines";
     Follow: "Dosyayı canlı takip et", "Follow file live";
     Following: "Takip ediliyor · salt okunur", "Following · read-only";
     ReadOnlyNow: "Takip ya da süzme açıkken belge değiştirilemez", "The document cannot be edited while it is followed or filtered";
@@ -152,10 +152,10 @@ strings! {
     MacroPlay: "Makroyu oynat", "Play macro";
     MacroRepeat: "Makroyu tekrarla…", "Repeat macro…";
     MacroEmpty: "Kayıtta hiçbir işlem yok; önceki makro duruyor", "Nothing was recorded; the previous macro is kept";
-    MacroRecorded: "Makro hazır: {} işlem", "Macro ready: {} actions";
-    MacroRecording: "● Makro kaydediliyor: {} işlem", "● Recording macro: {} actions";
-    MacroPlaying: "Makro oynatılıyor: {} tur · Esc durdurur", "Playing macro: {} rounds · Esc stops";
-    MacroTimes: "{} kez oynat", "Play {} times";
+    MacroRecorded: "Makro hazır: {0} işlem", "Macro ready: {0} actions";
+    MacroRecording: "● Makro kaydediliyor: {0} işlem", "● Recording macro: {0} actions";
+    MacroPlaying: "Makro oynatılıyor: {0} tur · Esc durdurur", "Playing macro: {0} rounds · Esc stops";
+    MacroTimes: "{0} kez oynat", "Play {0} times";
     MacroToEnd: "Belgenin sonuna kadar oynat", "Play to the end of the document";
     MacroTimesHint: "Kaç kez oynatılsın? Bir sayı yazın", "How many times? Type a number";
     CompleteWord: "Sözcüğü tamamla", "Complete word";
@@ -178,10 +178,26 @@ strings! {
     ZoomOut: "Uzaklaştır", "Zoom out";
     ZoomReset: "Yakınlaştırmayı sıfırla", "Reset zoom";
     Zoom: "%{0}", "{0}%";
-    MdPreview: "Markdown önizlemesi", "Markdown preview";
+    MdPreview: "Önizleme (Markdown, CSV)", "Preview (Markdown, CSV)";
     PreviewSide: "Yan yana Markdown önizlemesi", "Markdown preview to the side";
     PreviewEdit: "Düzenle", "Edit";
     PreviewBoth: "Yan yana", "Side by side";
+    TableOnly: "Tablo", "Table";
+    TableFilterHint: "Satırları süz", "Filter rows";
+    AllColumns: "Tüm sütunlar", "All columns";
+    Delimiter: "Sütun ayırıcı", "Column delimiter";
+    DelimComma: "Virgül", "Comma";
+    DelimSemicolon: "Noktalı virgül", "Semicolon";
+    DelimTab: "Sekme", "Tab";
+    DelimPipe: "Dikey çizgi", "Pipe";
+    HeaderRow: "Başlık", "Header";
+    HeaderRowHint: "İlk satır sütun başlıklarıdır", "The first row holds the column titles";
+    TableWorking: "Tablo hazırlanıyor…", "Preparing the table…";
+    TableCount: "{0} satır, {1} sütun", "{0} rows, {1} columns";
+    CopyCell: "Hücreyi kopyala", "Copy cell";
+    CopyRow: "Satırı kopyala", "Copy row";
+    ShowInText: "Metinde göster", "Show in text";
+    SortHint: "Sıralamak için tıklayın", "Click to sort";
     PreviewOnly: "Önizleme", "Preview";
     PreviewEmpty: "Önizlenecek bir şey yok", "Nothing to preview";
     PreviewTooLarge: "Belge önizleme için çok büyük", "The document is too large to preview";
@@ -609,6 +625,11 @@ mod tests {
                 let p = format!("{{{n}}}");
                 assert_eq!(Lang::Tr.t(k).contains(&p), Lang::En.t(k).contains(&p), "{k:?}");
             }
+            // Yer tutucu numarasız yazılırsa doldurulmaz.
+            assert!(
+                !Lang::Tr.t(k).contains("{}") && !Lang::En.t(k).contains("{}"),
+                "{k:?}"
+            );
             assert!(!Lang::Tr.t(k).is_empty() && !Lang::En.t(k).is_empty());
         }
     }

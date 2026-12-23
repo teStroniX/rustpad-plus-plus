@@ -40,6 +40,7 @@ pub enum Tool {
     Pencil,
     TextAndPreview,
     Eye,
+    Table,
 }
 
 /// Çizgi kalınlığı (piksel) ve bir konumu o kalınlıktaki çizginin bulaşmadan oturacağı yere
@@ -342,6 +343,12 @@ pub fn paint(ui: &Ui, tool: Tool, center: Pos2, size: f32, color: Color32) {
             for (y, x) in [(5.6, 12.5), (8.0, 12.5), (10.4, 11.5)] {
                 line(&[(10.0, y), (x, y)]);
             }
+        }
+        Tool::Table => {
+            frame(1.5, 2.5, 14.5, 13.5);
+            line(&[(1.5, 6.0), (14.5, 6.0)]);
+            line(&[(1.5, 9.5), (14.5, 9.5)]);
+            line(&[(6.0, 2.5), (6.0, 13.5)]);
         }
         Tool::Eye => {
             let lid = |i: i32, side: f32| {

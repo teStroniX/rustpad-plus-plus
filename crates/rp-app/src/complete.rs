@@ -201,7 +201,16 @@ fn keywords(d: &Document, prefix: &str) -> Vec<&'static str> {
 fn is_code(d: &Document) -> bool {
     !matches!(
         d.hl.language().name,
-        "Plain Text" | "Markdown" | "MultiMarkdown" | "Log" | "Syslog" | "CSV" | "TSV" | "Git Commit"
+        "CSV"
+            | "TSV"
+            | "CSV (Semicolon)"
+            | "CSV (Pipe)"
+            | "Plain Text"
+            | "Markdown"
+            | "MultiMarkdown"
+            | "Log"
+            | "Syslog"
+            | "Git Commit"
     )
 }
 

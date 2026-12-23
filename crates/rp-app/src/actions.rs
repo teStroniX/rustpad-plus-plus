@@ -30,6 +30,9 @@ impl App {
     pub fn run(&mut self, cmd: Cmd, ctx: &Context, frame: &Frame) {
         self.backup.touch();
         if self.preview_mode() == Mode::Preview {
+            if self.run_in_preview(cmd) {
+                return;
+            }
             match cmd {
                 // Önizlemede seçilen yazıyı egui kopyalar.
                 Cmd::Edit(Command::Copy | Command::SelectAll) => return,

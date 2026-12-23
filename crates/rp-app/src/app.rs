@@ -518,6 +518,7 @@ impl App {
             }
             Msg::Grown { key, result } => self.on_grown(key, result),
             Msg::Filtered(r) => self.on_filtered(r),
+            Msg::Table(m) => self.on_table(m),
             Msg::Words(w) => {
                 self.on_words(w);
             }
