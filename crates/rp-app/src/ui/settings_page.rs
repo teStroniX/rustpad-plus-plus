@@ -345,6 +345,13 @@ impl App {
             );
         });
         card(ui, p, Some(t(T::Typing)), |ui| {
+            check(
+                ui,
+                lang,
+                T::Completion,
+                Some(T::CompletionHint),
+                &mut s.completion,
+            );
             check(ui, lang, T::AutoClose, Some(T::AutoCloseHint), &mut s.auto_close);
             check(ui, lang, T::WordWrap, None, &mut s.word_wrap);
         });
@@ -385,7 +392,7 @@ impl App {
         let d = Settings::default();
         reset(ui, lang, s, |s| {
             (s.tab_width, s.insert_spaces, s.auto_indent) = (d.tab_width, d.insert_spaces, d.auto_indent);
-            (s.auto_close, s.word_wrap) = (d.auto_close, d.word_wrap);
+            (s.auto_close, s.word_wrap, s.completion) = (d.auto_close, d.word_wrap, d.completion);
             (s.line_numbers, s.highlight_line) = (d.line_numbers, d.highlight_line);
             (s.show_whitespace, s.ruler) = (d.show_whitespace, d.ruler);
             (s.indent_guides, s.folding) = (d.indent_guides, d.folding);

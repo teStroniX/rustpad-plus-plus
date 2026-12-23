@@ -40,6 +40,8 @@ pub enum Cmd {
     MarkAll,
     /// Yalnızca aranan metni içeren satırları gösterir.
     FilterLines,
+    /// Yazılan sözcük için öneri listesi.
+    Complete,
     /// Dosyanın sonuna eklenenleri canlı gösterir.
     Follow,
     FindInFolder,
@@ -426,6 +428,9 @@ pub static COMMANDS: &[Def] = &[
     )
     .mac(&[ctrl(Key::Slash)])
     .ed(),
+    def(E, Cmd::Complete, T::CompleteWord, &[ctrl(Key::Space)])
+        .mac(&[alt(key(Key::Escape))])
+        .ed(),
     def(E, Cmd::Edit(C::Indent), T::Indent, &[])
         .ed()
         .sep()

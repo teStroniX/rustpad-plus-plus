@@ -38,6 +38,7 @@ pub enum Msg {
         result: Option<rp_text::Appended>,
     },
     Filtered(crate::filter::Filtered),
+    Words(crate::complete::Words),
     Dialog(DialogResult),
     Op {
         key: DocKey,

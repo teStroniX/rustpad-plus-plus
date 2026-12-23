@@ -105,6 +105,8 @@ pub struct EditorOptions {
     pub line_numbers: bool,
     pub minimap: bool,
     pub read_only: bool,
+    /// Belgenin sonu görünürken alan küçülürse son yine görünür kalır.
+    pub stick_to_end: bool,
     pub eol: Eol,
     /// Yazı tipi dosyası değiştikçe artar; adı aynı kalsa da ölçüler yenilenir.
     pub font_version: u32,
@@ -154,6 +156,8 @@ pub struct EditorResponse {
     pub zoom_steps: i32,
     /// Yazma, yapıştırma veya başka bir düzenleme indeks bitmediği için reddedildi.
     pub rejected: bool,
+    /// Son yazılan karakter bir sözcüğe aitti.
+    pub typed: bool,
     /// Metin alanının egui yanıtı (ör. sağ tık menüsü için).
     pub response: Option<egui::Response>,
 }

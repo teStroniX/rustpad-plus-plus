@@ -5,6 +5,7 @@ mod app;
 mod cli;
 mod commands;
 mod compare;
+mod complete;
 mod diff;
 mod documents;
 mod files;

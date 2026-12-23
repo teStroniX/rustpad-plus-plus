@@ -149,6 +149,9 @@ impl App {
         let rect = ui.available_rect_before_wrap();
         ui.painter().rect_filled(rect, 0.0, p.base);
         let modal = self.has_modal();
+        if !modal {
+            self.completion_keys(ui, pane);
+        }
         let mut options = self.editor_options(&self.ws.docs[&id]);
         let diff = self.compare_layer(pane);
         // Satırlar ancak kaydırılmadan karşılıklı durabilir.
@@ -226,6 +229,8 @@ impl App {
         self.after_edit(pane, key);
         self.sync_compare(ui);
         self.run_deferred(deferred);
+        self.track_completion(pane, id, &resp);
+        self.completion_list(ui, pane);
         if resp.rejected {
             self.edit_error(&rp_text::EditError::NotReady);
         }

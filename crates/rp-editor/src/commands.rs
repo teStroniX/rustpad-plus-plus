@@ -740,6 +740,7 @@ pub(crate) mod tests {
             ruler: 0,
             indent_guides: true,
             log_levels: false,
+            stick_to_end: false,
             folding: true,
             auto_indent: true,
             auto_close: false,

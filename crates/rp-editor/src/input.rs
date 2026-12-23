@@ -40,7 +40,11 @@ impl EditorView {
                     modifiers,
                     ..
                 } => self.key(ui.ctx(), m, *key, *modifiers, b, hl, o),
-                Event::Text(t) => Some(!o.read_only && self.type_text(b, hl, t, o)),
+                Event::Text(t) => {
+                    let changed = !o.read_only && self.type_text(b, hl, t, o);
+                    self.state.typed = changed && t.ends_with(|c: char| c.is_alphanumeric() || c == '_');
+                    Some(changed)
+                }
                 Event::Paste(t) => Some(!o.read_only && !t.is_empty() && self.paste(b, hl, t).is_ok()),
                 Event::Copy => {
                     self.copy(ui.ctx(), b, o);

@@ -1,5 +1,6 @@
 //! Arayüzün yerleşimi.
 mod compare_bar;
+mod complete_list;
 mod editor_area;
 mod filter_bar;
 mod find_bar;

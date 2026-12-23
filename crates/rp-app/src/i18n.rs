@@ -147,6 +147,10 @@ strings! {
     Follow: "Dosyayı canlı takip et", "Follow file live";
     Following: "Takip ediliyor · salt okunur", "Following · read-only";
     ReadOnlyNow: "Takip ya da süzme açıkken belge değiştirilemez", "The document cannot be edited while it is followed or filtered";
+    CompleteWord: "Sözcüğü tamamla", "Complete word";
+    Keyword: "Anahtar sözcük", "Keyword";
+    Completion: "Sözcük önerileri", "Word suggestions";
+    CompletionHint: "Kod yazarken açık belgelerdeki sözcükleri önerir; Tab ile kabul edilir", "Suggests words from the open documents while you write code; Tab accepts";
     SubFold: "Katlama", "Folding";
     ToggleFold: "Bloğu kapat / aç", "Fold / unfold block";
     FoldAll: "Tüm blokları kapat", "Fold all blocks";

@@ -86,6 +86,7 @@ pub struct App {
     pub folder: FolderSearch,
     pub tree: Tree,
     pub quick: Quick,
+    pub completion: crate::complete::Completion,
     /// Kolay erişim listesinin son karedeki yeri; bırakılan dosyalar oraya eklenir.
     pub quick_area: QuickArea,
     pub sealing: Sealing,
@@ -178,6 +179,7 @@ impl App {
             folder: FolderSearch::default(),
             tree: Tree::default(),
             quick,
+            completion: Default::default(),
             quick_area: QuickArea::default(),
             sealing: Sealing::default(),
             quick_dialog: None,
@@ -271,6 +273,7 @@ impl App {
             line_numbers: self.settings.line_numbers,
             minimap: self.settings.minimap,
             read_only: doc.read_only(),
+            stick_to_end: doc.follow,
             log_levels: doc.follow || matches!(doc.hl.language().name, "Log" | "Syslog"),
             eol: memory_eol(doc.format.eol),
             font_version: self.font_version,
@@ -513,6 +516,9 @@ impl App {
             }
             Msg::Grown { key, result } => self.on_grown(key, result),
             Msg::Filtered(r) => self.on_filtered(r),
+            Msg::Words(w) => {
+                self.on_words(w);
+            }
             Msg::Dialog(r) => self.on_dialog(r, frame),
             Msg::Op { key, result, eol } => {
                 self.op_running = false;

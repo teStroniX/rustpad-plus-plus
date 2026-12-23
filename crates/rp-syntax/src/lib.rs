@@ -1,10 +1,12 @@
 //! Dil algılama ve artımlı renklendirme. ORTAK SÖZLEŞME: public imzaları yalnızca proje lideri değiştirir.
 mod highlighter;
+mod keywords;
 mod kind;
 mod lang;
 mod parse;
 
 pub use highlighter::Highlighter;
+pub use keywords::keywords;
 
 use std::ops::Range;
 use std::path::Path;

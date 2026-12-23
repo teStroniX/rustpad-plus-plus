@@ -35,6 +35,8 @@ pub struct Frame {
     pub revision: Option<u64>,
     pub rows: Vec<Painted>,
     pub text_left: f32,
+    /// Yatay kaydırma; `Painted::x` bundan bağımsızdır.
+    pub scroll_x: f64,
     /// Kapalı blokların satır sonundaki kutuları ve satırları.
     pub dots: Vec<(Rect, usize)>,
     /// Oku çizilen satırların tıklanan alanları.
@@ -50,6 +52,7 @@ impl Default for Frame {
             revision: None,
             rows: vec![],
             text_left: 0.0,
+            scroll_x: 0.0,
             dots: vec![],
             arrows: vec![],
             at_end: true,
@@ -318,6 +321,15 @@ pub fn colors(spans: &[Span], slice: Range<usize>, t: &EditorTheme) -> Vec<(usiz
 }
 
 impl EditorView {
+    /// Konumun son çizilen karedeki yeri; görünmüyorsa `None`.
+    pub fn rect_of(&self, pos: usize) -> Option<Rect> {
+        let f = &self.caches.frame;
+        let r = f.rows.iter().find(|r| r.owns(pos))?;
+        let at = pos.checked_sub(r.start).filter(|n| *n <= r.layout.len())?;
+        let x = f.text_left + (r.x - f.scroll_x) as f32 + r.layout.x_of(at);
+        let h = f.rows.get(1).map_or(18.0, |n| n.y - f.rows[0].y);
+        Some(Rect::from_min_size(pos2(x, r.y), vec2(1.0, h)))
+    }
     pub(crate) fn gutter_width(&self, m: &Metrics, o: &EditorOptions, lines: usize) -> f32 {
         if !o.line_numbers {
             return MARK_W + self.diff_width() + self.fold_width(o);

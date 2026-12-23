@@ -135,6 +135,8 @@ pub struct State {
     pub log: Option<Vec<Step>>,
     /// Satır içi yapılamayacak kadar büyük komut.
     pub deferred: Option<Command>,
+    /// Bu karede son olarak bir sözcük karakteri yazıldı.
+    pub typed: bool,
     /// Bu karede bir düzenleme indeks bitmediği için reddedildi.
     pub rejected: bool,
     /// Son karedeki metin alanı.
@@ -167,6 +169,7 @@ impl Default for State {
             rebased: false,
             log: None,
             deferred: None,
+            typed: false,
             rejected: false,
             view: egui::vec2(800.0, 600.0),
             wrap: None,

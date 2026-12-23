@@ -66,6 +66,7 @@ impl EditorView {
         self.state.eol = Some(o.eol);
         self.state.tab = m.tab;
         self.state.rejected = false;
+        self.state.typed = false;
         self.caches.begin_frame(&m);
         let mut s = buffer.snapshot();
         self.sync(&s);
@@ -126,12 +127,16 @@ impl EditorView {
             focused,
             zoom_steps,
             rejected: self.state.rejected,
+            typed: self.state.typed,
             response: Some(main),
         }
     }
 
     /// Alan veya kaydırma kipi değiştiyse konumları uyarlar.
     fn resize(&mut self, s: &Snapshot, m: &Metrics, text: Rect, o: &EditorOptions) {
+        if o.stick_to_end && self.state.view.y != text.height() && self.at_end() {
+            self.scroll_to_end();
+        }
         self.state.view = text.size();
         let wrap = o
             .word_wrap
@@ -346,6 +351,7 @@ impl EditorView {
         self.caches.frame.visible = visible_ranges(s, slices);
         self.caches.frame.rows = rows;
         self.caches.frame.text_left = text.left();
+        self.caches.frame.scroll_x = sc.x;
         more
     }
 

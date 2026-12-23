@@ -217,6 +217,8 @@ pub struct Settings {
     pub indent_guides: bool,
     /// Satır numaralarının yanında blokları kapatıp açan oklar.
     pub folding: bool,
+    /// Kod yazarken öneri listesi kendiliğinden açılır.
+    pub completion: bool,
     pub line_numbers: bool,
     pub minimap: bool,
     pub toolbar: bool,
@@ -267,6 +269,7 @@ impl Default for Settings {
             show_whitespace: false,
             indent_guides: true,
             folding: true,
+            completion: true,
             line_numbers: true,
             minimap: false,
             toolbar: true,

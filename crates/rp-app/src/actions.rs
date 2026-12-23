@@ -37,6 +37,7 @@ impl App {
                 | Cmd::Paste
                 | Cmd::Op(_)
                 | Cmd::FilterLines
+                | Cmd::Complete
                 | Cmd::Find
                 | Cmd::Replace
                 | Cmd::FindNext
@@ -111,6 +112,7 @@ impl App {
             Cmd::Paste => self.paste(),
             Cmd::Op(op) => self.run_op(op, None),
             Cmd::Follow => self.toggle_follow(),
+            Cmd::Complete => self.open_completion(),
             Cmd::FilterLines => self.toggle_filter(),
             Cmd::Find | Cmd::Replace => self.open_find(cmd == Cmd::Replace),
             Cmd::FindNext | Cmd::FindPrev => {
@@ -477,6 +479,7 @@ impl App {
             | Cmd::Op(_)
             | Cmd::Eol(_)
             | Cmd::ConvertEncoding
+            | Cmd::Complete
             | Cmd::Edit(Command::Cut | Command::Indent | Command::Outdent) => !self.is_read_only(),
             Cmd::Follow => d.follow || self.can_follow(d),
             Cmd::FilterLines => !self.is_comparing(),
