@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - Follow a growing log file live, with error and warning lines in color
 - Show only the lines that contain the text you type

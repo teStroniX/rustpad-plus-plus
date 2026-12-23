@@ -3740,7 +3740,7 @@ dependencies = [
 
 [[package]]
 name = "rp-app"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "age",
  "alacritty_terminal",
@@ -3772,7 +3772,7 @@ dependencies = [
 
 [[package]]
 name = "rp-diff"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "imara-diff",
  "memchr",
@@ -3782,7 +3782,7 @@ dependencies = [
 
 [[package]]
 name = "rp-editor"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "egui",
  "egui_kittest",
@@ -3796,7 +3796,7 @@ dependencies = [
 
 [[package]]
 name = "rp-ops"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "memchr",
  "proptest",
@@ -3806,7 +3806,7 @@ dependencies = [
 
 [[package]]
 name = "rp-search"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ignore",
  "memchr",
@@ -3820,7 +3820,7 @@ dependencies = [
 
 [[package]]
 name = "rp-syntax"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "proptest",
  "rp-text",
@@ -3830,7 +3830,7 @@ dependencies = [
 
 [[package]]
 name = "rp-text"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chardetng",
  "encoding_rs",

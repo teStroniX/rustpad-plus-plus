@@ -58,8 +58,6 @@ To make it the default app for a file type, select a file in Finder, choose File
 
 ## Features
 
-> Log following, line filtering, folding, word suggestions, macros, Git marks, the Markdown preview, the CSV table and the JSON tree are newer than version 0.2.0. They will be in the next release; until then, [build](#building) the program to use them.
-
 ### Large files
 
 - The text of a 1 GB UTF-8 file appears in about a quarter of a second, and its lines are indexed in the background. The whole program then uses about 61 MB of private memory. ([Measurements](docs/PROJECT_PLAN.md))
