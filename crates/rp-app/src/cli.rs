@@ -69,10 +69,23 @@ pub fn parse(args: impl IntoIterator<Item = OsString>, cwd: &Path) -> Args {
         t.line = t.line.or(line);
         // Başka klasördeki pencereye gönderilebilir.
         t.path = std::path::absolute(&t.path).unwrap_or_else(|_| t.path.clone());
+        #[cfg(not(windows))]
+        resolve_parents(&mut t.path);
     }
     Args {
         targets: out,
         new_window,
+    }
+}
+
+/// `..` burada bağlantılar izlenerek çözülür; çözülmezse aynı dosya ikinci kez açılabilir.
+#[cfg(not(windows))]
+fn resolve_parents(path: &mut PathBuf) {
+    if path.components().any(|c| c == std::path::Component::ParentDir)
+        && let (Some(dir), Some(name)) = (path.parent(), path.file_name())
+        && let Ok(dir) = dir.canonicalize()
+    {
+        *path = dir.join(name);
     }
 }
 
@@ -117,8 +130,21 @@ mod tests {
         assert!(args(&["-multiInst", "a.txt"]).new_window);
         assert!(args(&["-MULTIINST"]).new_window);
         assert!(!args(&["multiInst", "a.txt"]).new_window);
-        let t = args(&[r"alt\..\b.txt:4"]).targets;
-        assert_eq!((&t[0].path, t[0].line), (&root().join("b.txt"), Some(4)));
+        #[cfg(windows)]
+        {
+            let t = args(&[r"alt\..\b.txt:4"]).targets;
+            assert_eq!((&t[0].path, t[0].line), (&root().join("b.txt"), Some(4)));
+        }
+    }
+
+    #[test]
+    #[cfg(not(windows))]
+    fn parent_folders_are_resolved() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir(root.join("alt")).unwrap();
+        let t = parse(["alt/../b.txt:4".into()], &root).targets;
+        assert_eq!((&t[0].path, t[0].line), (&root.join("b.txt"), Some(4)));
     }
 
     #[test]

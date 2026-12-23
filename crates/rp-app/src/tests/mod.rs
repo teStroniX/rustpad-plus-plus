@@ -141,3 +141,12 @@ impl Env {
         self.h.run_steps(3);
     }
 }
+
+/// Aynı dosyanın Windows'ta büyük harfle yazılmış yolu; öteki sistemler harfleri ayırır.
+fn other_case(p: &std::path::Path) -> std::path::PathBuf {
+    if cfg!(windows) {
+        p.to_string_lossy().to_uppercase().into()
+    } else {
+        p.to_path_buf()
+    }
+}

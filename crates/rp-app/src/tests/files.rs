@@ -27,8 +27,7 @@ fn open_edit_save_and_focus_existing() {
     let mut e = start(&data, &[&file]);
     assert_eq!(e.app().ws.docs.len(), 1, "boş sekme yerini bırakmalı");
     e.type_text("x");
-    e.app()
-        .open_path(PathBuf::from(file.to_string_lossy().to_uppercase()), None);
+    e.app().open_path(crate::tests::other_case(&file), None);
     assert_eq!(e.app().ws.docs.len(), 1);
     e.keys(CTRL, Key::S);
     wait_saved(&mut e);

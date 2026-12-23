@@ -307,7 +307,10 @@ fn a_file_open_under_another_path_is_still_compared() {
     });
     e.h.run_steps(3);
     assert!(e.app().compare.is_none());
+    #[cfg(windows)]
     std::fs::remove_dir(&link).unwrap();
+    #[cfg(not(windows))]
+    std::fs::remove_file(&link).unwrap();
 }
 
 fn texts(e: &mut Env) -> [String; 2] {
