@@ -65,8 +65,9 @@ pub enum ThemePref {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum NewEol {
-    #[default]
+    #[cfg_attr(windows, default)]
     CrLf,
+    #[cfg_attr(not(windows), default)]
     Lf,
 }
 
@@ -275,7 +276,7 @@ impl Default for Settings {
             ruler: 0,
             auto_indent: true,
             auto_close: false,
-            new_eol: NewEol::CrLf,
+            new_eol: NewEol::default(),
             new_encoding: NewEncoding::Utf8,
             trim_on_save: false,
             final_newline: false,
@@ -363,7 +364,7 @@ pub struct MachineState {
 impl MachineState {
     pub fn add_recent(&mut self, path: &Path) {
         let s = path.to_string_lossy().into_owned();
-        self.recent.retain(|r| !r.eq_ignore_ascii_case(&s));
+        self.recent.retain(|r| !same_path(r, &s));
         self.recent.insert(0, s);
         self.recent.truncate(MAX_RECENT);
     }
@@ -373,7 +374,7 @@ impl MachineState {
             && let Ok(disk) = toml::from_str::<Self>(&text)
         {
             for r in disk.recent {
-                if self.recent.len() < MAX_RECENT && !self.recent.iter().any(|x| x.eq_ignore_ascii_case(&r)) {
+                if self.recent.len() < MAX_RECENT && !self.recent.iter().any(|x| same_path(x, &r)) {
                     self.recent.push(r);
                 }
             }
@@ -427,11 +428,29 @@ pub fn save<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
     write_atomic(path, |w| w.write_all(text.as_bytes()))
 }
 
-/// `RUSTPAD_DATA_DIR`, yoksa `%APPDATA%\Rustpad++`.
+/// Windows büyük/küçük harfi ayırmaz.
+pub fn same_path(a: &str, b: &str) -> bool {
+    a == b || (cfg!(windows) && a.eq_ignore_ascii_case(b))
+}
+
+/// `RUSTPAD_DATA_DIR`, yoksa sistemin ayar klasörü: `%APPDATA%\Rustpad++`,
+/// `~/Library/Application Support/Rustpad++` veya `~/.config/rustpad-plus-plus`.
 pub fn data_dir(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
     let get = |k: &str| var(k).filter(|v| !v.is_empty()).map(PathBuf::from);
     get("RUSTPAD_DATA_DIR")
-        .or_else(|| get("APPDATA").map(|p| p.join("Rustpad++")))
+        .or_else(|| {
+            if cfg!(windows) {
+                return get("APPDATA").map(|p| p.join("Rustpad++"));
+            }
+            let home = get("HOME").filter(|p| p.is_absolute());
+            if cfg!(target_os = "macos") {
+                return home.map(|p| p.join("Library/Application Support/Rustpad++"));
+            }
+            let config = get("XDG_CONFIG_HOME").filter(|p| p.is_absolute());
+            config
+                .or_else(|| home.map(|p| p.join(".config")))
+                .map(|p| p.join("rustpad-plus-plus"))
+        })
         .unwrap_or_else(|| std::env::temp_dir().join("Rustpad++"))
 }
 
@@ -539,7 +558,12 @@ mod tests {
         b.add_recent(Path::new("b.txt"));
         b.add_recent(Path::new("B.txt"));
         b.save_merged(&p).unwrap();
-        assert_eq!(load::<MachineState>(&p).value.recent, ["B.txt", "a.txt"]);
+        let want: &[&str] = if cfg!(windows) {
+            &["B.txt", "a.txt"]
+        } else {
+            &["B.txt", "b.txt", "a.txt"]
+        };
+        assert_eq!(load::<MachineState>(&p).value.recent, want);
     }
 
     #[test]
@@ -551,7 +575,18 @@ mod tests {
             })
         };
         assert_eq!(data_dir(var), PathBuf::from("X"));
-        let only_appdata = |k: &str| (k == "APPDATA").then(|| "Y".into());
-        assert_eq!(data_dir(only_appdata), Path::new("Y").join("Rustpad++"));
+        let only = |name: &'static str, v: &'static str| data_dir(move |k| (k == name).then(|| v.into()));
+        if cfg!(windows) {
+            assert_eq!(only("APPDATA", "Y"), Path::new("Y").join("Rustpad++"));
+        } else if cfg!(target_os = "macos") {
+            let want = "/Users/x/Library/Application Support/Rustpad++";
+            assert_eq!(only("HOME", "/Users/x"), Path::new(want));
+        } else {
+            assert_eq!(
+                only("HOME", "/home/x"),
+                Path::new("/home/x/.config/rustpad-plus-plus")
+            );
+            assert_eq!(only("XDG_CONFIG_HOME", "/c"), Path::new("/c/rustpad-plus-plus"));
+        }
     }
 }

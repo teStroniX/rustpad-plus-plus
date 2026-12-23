@@ -322,27 +322,6 @@ fn changes(files: &Watched) -> Vec<(DocId, FileStamp, Option<FileStamp>)> {
         .collect()
 }
 
-/// Gezgin'de dosyayı seçili gösterir.
-pub fn reveal(path: &Path) -> std::io::Result<()> {
-    let mut c;
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        c = std::process::Command::new("explorer.exe");
-        // explorer kendi tırnak kuralını kullanır; standart kaçış yolu bozar.
-        let mut arg = std::ffi::OsString::from("/select,\"");
-        arg.push(path);
-        arg.push("\"");
-        c.raw_arg(arg);
-    }
-    #[cfg(not(windows))]
-    {
-        c = std::process::Command::new("xdg-open");
-        c.arg(path.parent().unwrap_or(path));
-    }
-    c.spawn().map(drop)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

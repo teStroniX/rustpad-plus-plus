@@ -49,7 +49,6 @@ fn f1_locked_backup_survives_quit_without_session() {
     assert_eq!(start(&d.data, &[]).text(), "önemli");
 }
 
-#[cfg(windows)]
 #[test]
 fn f2_file_sent_to_a_closing_window_is_refused() {
     use crate::instance::{Server, Start, start as launch};

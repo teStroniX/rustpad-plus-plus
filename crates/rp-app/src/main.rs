@@ -18,7 +18,10 @@ mod input;
 mod instance;
 mod jobs;
 mod lifecycle;
+#[cfg(target_os = "macos")]
+mod macos;
 mod pick;
+mod platform;
 mod prompts;
 mod quick;
 mod relocate;
@@ -43,6 +46,8 @@ use app::{App, Config};
 use std::time::Duration;
 
 fn main() -> eframe::Result {
+    #[cfg(not(windows))]
+    platform::learn_path();
     let data_dir = settings::data_dir(|k| std::env::var_os(k));
     let cwd = std::env::current_dir().unwrap_or_default();
     let args = cli::parse(std::env::args_os().skip(1), &cwd);
@@ -56,6 +61,8 @@ fn main() -> eframe::Result {
         .window
         .filter(|s| s.iter().all(|v| (300.0..=20_000.0).contains(v)))
         .unwrap_or([1100.0, 720.0]);
+    #[cfg(target_os = "macos")]
+    macos::install();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Rustpad++")
@@ -63,7 +70,12 @@ fn main() -> eframe::Result {
             .with_inner_size([w, h])
             .with_min_inner_size([480.0, 300.0])
             .with_maximized(state.maximized)
-            .with_icon(icon::app_icon()),
+            .with_icon(if cfg!(target_os = "macos") {
+                // Dock, uygulama paketinin simgesini gösterir.
+                egui::IconData::default()
+            } else {
+                icon::app_icon()
+            }),
         ..Default::default()
     };
     eframe::run_native(

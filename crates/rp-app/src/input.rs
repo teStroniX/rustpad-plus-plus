@@ -16,6 +16,8 @@ pub enum Focus {
     Other,
 }
 
+const MAC: bool = cfg!(target_os = "macos");
+
 #[derive(Default)]
 pub struct KeyOrder {
     /// Sonraki karelere kalan olaylar.
@@ -110,7 +112,7 @@ fn step(events: &[Event], i: usize, focus: Focus) -> Step {
     let next = events.get(i + 1);
     let moves = match key {
         // Alt'a tek başına basıp bırakmak menü çubuğunu odaklar.
-        Key::AltLeft => !pressed,
+        Key::AltLeft => !pressed && !MAC,
         Key::AltRight | Key::ShiftLeft | Key::ShiftRight | Key::ControlLeft | Key::ControlRight => false,
         _ if !pressed => false,
         _ => {
@@ -118,7 +120,7 @@ fn step(events: &[Event], i: usize, focus: Focus) -> Step {
                 return Step::Shortcut(k, m);
             }
             let types = matches!(next, Some(Event::Text(_)));
-            let menu = m.alt && !m.command && (!types || is_letter_of(next, *key));
+            let menu = !MAC && m.alt && !m.command && (!types || is_letter_of(next, *key));
             menu || match focus {
                 Focus::Editor => *key == Key::Escape,
                 Focus::Field => matches!(key, Key::Escape | Key::Enter | Key::Tab),

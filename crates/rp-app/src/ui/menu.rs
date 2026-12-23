@@ -43,6 +43,8 @@ impl App {
         let shown = self.menu.titles.iter().position(|t| Popup::is_id_open(ctx, t.1));
         let modal = self.has_modal();
         let letters = Menu::ALL.map(|m| Key::from_name(self.t(m.2)));
+        // ⌥ macOS'ta karakter yazar; menüler oklarla gezilir.
+        let by_alt = !cfg!(target_os = "macos");
         let m = &mut self.menu;
         let mut leave = false;
         ctx.input_mut(|i| {
@@ -65,7 +67,7 @@ impl App {
                         ..
                     } => {
                         if *pressed {
-                            m.armed = !m.alt_gr && !modifiers.command && !modifiers.shift;
+                            m.armed = by_alt && !m.alt_gr && !modifiers.command && !modifiers.shift;
                         } else if std::mem::take(&mut m.armed) && !modal {
                             leave = title.is_some() || shown.is_some();
                             m.focus_title = !leave;
@@ -79,7 +81,7 @@ impl App {
                     } => {
                         m.armed = false;
                         let letter = letters.iter().position(|l| *l == Some(*key));
-                        let alt = mods.alt && !mods.command && !m.alt_gr;
+                        let alt = by_alt && mods.alt && !mods.command && !m.alt_gr;
                         if alt && !types_other(events.peek(), *key) {
                             // Alt+harf hiçbir zaman harfi yazmaz.
                             events.next_if(|e| matches!(e, Event::Text(_)));
@@ -134,7 +136,8 @@ impl App {
                 }
                 let focused = ui.memory(|m| m.focused());
                 let by_keyboard = self.menu.titles.iter().any(|t| Some(t.0) == focused);
-                let hint = by_keyboard || (ui.input(|i| i.modifiers.alt) && !self.menu.alt_gr);
+                let hint = by_keyboard
+                    || (!cfg!(target_os = "macos") && ui.input(|i| i.modifiers.alt) && !self.menu.alt_gr);
                 let mut titles = vec![];
                 self.menu.submenu = false;
                 for (menu, title, letter) in Menu::ALL {

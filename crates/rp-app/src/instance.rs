@@ -1,6 +1,6 @@
 //! Tek örnek: ikinci açılış dosyalarını çalışan pencereye verip kapanır.
 //!
-//! Kullanıcıya, oturuma ve veri klasörüne özel adlı kanal kullanılır; ağ soketi yoktur. Kanala
+//! Kullanıcıya, oturuma ve veri klasörüne özel adlı kanal (Windows dışında yerel soket) kullanılır; ağ soketi yoktur. Kanala
 //! yalnızca aynı kullanıcı erişebilir ve gönderen, karşıdaki sürecin aynı kullanıcıya ait
 //! olduğunu doğrular. İsteği arayüzün kendisi onaylar: yanıt vermeyen örnek beklenmez, istek
 //! geri alınır ve yeni pencere açılır.
@@ -182,9 +182,20 @@ pub fn start(data_dir: &Path, targets: &[OpenTarget], new_window: bool) -> Start
     match Server::bind(data_dir) {
         Ok(s) => Start::Own(Some(s)),
         // Aynı anda başlayan başka süreç kanalı bizden önce kurdu. Yanıt vermeyene yeniden sorulmaz.
-        Err(_) if first == Sent::NoServer && ask() == Sent::Taken => Start::Forwarded,
+        Err(_) if first == Sent::NoServer && until_ready(ask) == Sent::Taken => Start::Forwarded,
         Err(_) => Start::Own(None),
     }
+}
+
+/// Kanalı kuran süreç henüz dinlemeye başlamamış olabilir.
+fn until_ready(ask: impl Fn() -> Sent) -> Sent {
+    for _ in 0..20 {
+        match ask() {
+            Sent::NoServer => std::thread::sleep(Duration::from_millis(25)),
+            s => return s,
+        }
+    }
+    Sent::NoServer
 }
 
 #[cfg(windows)]
@@ -404,50 +415,93 @@ mod sys {
     }
 }
 
+/// Veri klasöründeki yerel soket. Klasöre ve sokete yalnızca aynı kullanıcı yazabilir. Dinleyen
+/// süreç kilit dosyasını tutar; çökerse kilidi sistem bırakır, geride kalan soket silinir.
 #[cfg(not(windows))]
 mod sys {
     use super::{Instant, OsString, Path};
+    use std::fs::{File, OpenOptions};
     use std::io::{self, Read, Write};
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::{UnixListener, UnixStream};
 
+    /// Yollar bayttır; her birim bir bayt taşır.
     pub fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
-        s.to_string_lossy().encode_utf16().collect()
+        s.as_bytes().iter().map(|&b| b.into()).collect()
     }
     pub fn from_wide(s: &[u16]) -> OsString {
-        String::from_utf16_lossy(s).into()
+        OsString::from_vec(s.iter().map(|&u| u as u8).collect())
     }
-    pub fn name(_: &Path) -> io::Result<String> {
-        Err(io::ErrorKind::Unsupported.into())
+    pub fn name(data_dir: &Path) -> io::Result<String> {
+        let path = std::path::absolute(data_dir)?.join("instance.sock");
+        path.into_os_string()
+            .into_string()
+            .map_err(|_| io::ErrorKind::InvalidFilename.into())
     }
-    pub fn connect(_: &str, _: Instant) -> io::Result<Pipe> {
-        Err(io::ErrorKind::Unsupported.into())
+    pub fn connect(name: &str, _: Instant) -> io::Result<Pipe> {
+        match UnixStream::connect(name) {
+            // Dinleyeni ölmüş soket.
+            Err(e) if e.kind() == io::ErrorKind::ConnectionRefused => Err(io::ErrorKind::NotFound.into()),
+            r => r.map(Pipe),
+        }
     }
-    pub struct Listener;
-    pub struct Pipe;
+
+    pub struct Listener {
+        socket: UnixListener,
+        _lock: File,
+    }
+    pub struct Pipe(UnixStream);
+
     impl Read for Pipe {
-        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
-            Ok(0)
+        fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+            self.0.read(b)
         }
     }
     impl Write for Pipe {
         fn write(&mut self, b: &[u8]) -> io::Result<usize> {
-            Ok(b.len())
+            self.0.write(b)
         }
         fn flush(&mut self) -> io::Result<()> {
-            Ok(())
+            self.0.flush()
         }
     }
     impl Pipe {
         pub fn finish(self) {}
     }
     impl Listener {
-        pub fn bind(_: &str) -> io::Result<Self> {
-            Err(io::ErrorKind::Unsupported.into())
+        pub fn bind(name: &str) -> io::Result<Self> {
+            let path = Path::new(name);
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            let lock = OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(path.with_extension("lock"))?;
+            lock.try_lock()?;
+            match std::fs::remove_file(path) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
+            let socket = UnixListener::bind(path)?;
+            std::fs::set_permissions(path, PermissionsExt::from_mode(0o600))?;
+            Ok(Self { socket, _lock: lock })
         }
-        pub fn serve(self, _: impl Fn(Pipe)) {}
+        pub fn serve(self, each: impl Fn(Pipe)) {
+            for stream in self.socket.incoming() {
+                match stream {
+                    Ok(s) => each(Pipe(s)),
+                    // Dosya tutamacı kalmaması gibi geçici hatalar işlemciyi meşgul etmesin.
+                    Err(_) => std::thread::sleep(super::Duration::from_millis(100)),
+                }
+            }
+        }
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::path::PathBuf;

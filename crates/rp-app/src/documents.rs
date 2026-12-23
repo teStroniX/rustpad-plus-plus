@@ -740,13 +740,12 @@ impl Workspace {
 /// Yolları büyük/küçük harf ve ayraç farkı olmadan karşılaştırmak için.
 pub fn path_key(path: &Path) -> String {
     let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-    let s = abs.to_string_lossy().replace('/', "\\");
-    let s = s.strip_prefix(r"\\?\").unwrap_or(&s);
-    if cfg!(windows) {
-        s.to_lowercase()
-    } else {
-        s.to_owned()
+    let s = abs.to_string_lossy();
+    if !cfg!(windows) {
+        return s.into_owned();
     }
+    let s = s.replace('/', "\\");
+    s.strip_prefix(r"\\?\").unwrap_or(&s).to_lowercase()
 }
 
 pub fn eol_name(e: Eol) -> &'static str {

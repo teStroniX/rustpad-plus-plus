@@ -2,7 +2,7 @@
 use crate::app::{App, memory_eol, parent_dir};
 use crate::commands::Cmd;
 use crate::documents::{DiskAlert, DocId, DocKey, Document, Goto, IfMissing};
-use crate::files::{self, DialogRequest};
+use crate::files::DialogRequest;
 use crate::i18n::{Lang, T, fill};
 use crate::jobs::Msg;
 use crate::pick::{Item, Pick, PickAction, PickKind};
@@ -74,7 +74,7 @@ impl App {
             }
             Cmd::Reveal => {
                 if let Some(p) = self.active_path()
-                    && let Err(e) = files::reveal(&p)
+                    && let Err(e) = crate::platform::reveal(&p)
                 {
                     self.toasts.error(e.to_string());
                 }
@@ -232,7 +232,7 @@ impl App {
     }
 
     fn launch(&mut self, language: &str, file: &std::path::Path) {
-        let path = std::env::var_os("PATH").unwrap_or_default();
+        let path = crate::platform::search_path();
         let temp = self.data_dir.join("run");
         let custom = run::rule(&self.settings.run, Some(file), language).map(|r| run::custom(r.1, file));
         let result = match custom.map_or_else(|| run::plan(language, file, &temp, &path), Ok) {
@@ -259,8 +259,7 @@ impl App {
             StartIn::File => file.or(folder),
             StartIn::Folder => folder.or(file),
         };
-        let home = || std::env::var_os("USERPROFILE").map(PathBuf::from);
-        dir.or_else(home).unwrap_or_else(|| "C:\\".into())
+        dir.unwrap_or_else(crate::platform::home)
     }
 
     /// Paneli açar; açıksa odaklar, zaten odaktaysa gizler.
@@ -281,7 +280,7 @@ impl App {
     /// Ayara göre uygulama içinde veya ayrı pencerede yeni terminal açar.
     pub fn start_terminal(&mut self, kind: Terminal, dir: &std::path::Path) {
         let command = &self.settings.terminal_command;
-        let path = std::env::var_os("PATH").unwrap_or_default();
+        let path = crate::platform::search_path();
         let empty = kind == Terminal::Custom && command.trim().is_empty();
         let inside = self.settings.terminal_inside && !empty;
         let plan = inside.then(|| terminal::plan_inside(kind, command, dir, &path));
@@ -310,7 +309,7 @@ impl App {
             self.toasts.error(self.t(T::TerminalEmpty));
             return;
         }
-        let path = std::env::var_os("PATH").unwrap_or_default();
+        let path = crate::platform::search_path();
         let result = match terminal::plan(kind, command, dir, &path) {
             Ok(p) => (self.open_terminal)(&p).map_err(|e| format!("{}: {e}", dir.display())),
             Err(name) => Err(fill(self.t(T::TerminalMissing), &[&name])),
@@ -321,7 +320,7 @@ impl App {
     }
 
     fn open_terminal_pick(&mut self) {
-        let path = std::env::var_os("PATH").unwrap_or_default();
+        let path = crate::platform::search_path();
         let mut all = terminal::installed(&path);
         if !self.settings.terminal_command.trim().is_empty() {
             all.push((Terminal::Custom, self.t(T::TerminalCustom)));

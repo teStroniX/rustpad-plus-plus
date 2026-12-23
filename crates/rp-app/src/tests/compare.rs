@@ -277,17 +277,21 @@ fn a_hidden_comparison_leaves_the_split_alone() {
 }
 
 /// Aynı dosya bağlantı klasöründen seçilirse zaten açık olan belgeyle sürer.
-#[cfg(windows)]
 #[test]
 fn a_file_open_under_another_path_is_still_compared() {
     let f = files("1\n2", "1\n3");
     let link = f.data.with_file_name("link");
-    let made = std::process::Command::new("cmd")
-        .args(["/c", "mklink", "/J"])
-        .args([&link, f.a.parent().unwrap()])
-        .output()
-        .unwrap();
-    assert!(made.status.success());
+    #[cfg(windows)]
+    {
+        let made = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .args([&link, f.a.parent().unwrap()])
+            .output()
+            .unwrap();
+        assert!(made.status.success());
+    }
+    #[cfg(not(windows))]
+    std::os::unix::fs::symlink(f.a.parent().unwrap(), &link).unwrap();
     let mut e = start(&f.data, &[&f.a, &f.b]);
     let a = id(e.app(), "a.txt");
     e.app().compare_with_file(a, link.join("b.txt"));

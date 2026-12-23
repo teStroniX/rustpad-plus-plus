@@ -59,6 +59,7 @@ pub enum Erase {
     Right,
     WordLeft,
     WordRight,
+    LineLeft,
 }
 
 impl EditorView {
@@ -253,6 +254,11 @@ impl EditorView {
                     Erase::Right => p..nav::next(&s, p),
                     Erase::WordLeft => nav::word_left(&s, p)..p,
                     Erase::WordRight => p..nav::word_right(&s, p),
+                    // Satır başındaysa önceki satırla birleşir.
+                    Erase::LineLeft => match nav::line_range(&s, s.line_of(p)).start {
+                        start if start < p => start..p,
+                        _ => nav::prev(&s, p)..p,
+                    },
                 };
                 (r, vec![])
             })
@@ -796,6 +802,8 @@ pub(crate) mod tests {
             ("ae\u{301}|", |t| t.erase(Erase::Left), "a|"),
             ("foo ba|r|", |t| t.erase(Erase::WordLeft), "foo |"),
             ("|foo bar", |t| t.erase(Erase::WordRight), "|bar"),
+            ("a\nb c|d", |t| t.erase(Erase::LineLeft), "a\n|d"),
+            ("a\n|d", |t| t.erase(Erase::LineLeft), "a|d"),
             ("ab|c", |t| t.tab(), "ab  |c"),
             ("[a\n\nb\n]c", |t| t.tab(), "[    a\n\n    b\n]c"),
             ("      a|\n", |t| t.exec(Outdent), "  a|\n"),
@@ -1035,7 +1043,13 @@ pub(crate) mod tests {
             ToggleBookmark,
             NextBookmark,
         ];
-        let erase = vec![Erase::Left, Erase::Right, Erase::WordLeft, Erase::WordRight];
+        let erase = vec![
+            Erase::Left,
+            Erase::Right,
+            Erase::WordLeft,
+            Erase::WordRight,
+            Erase::LineLeft,
+        ];
         prop_oneof![
             prop::sample::select(vec!["a", " ", "é", "\u{301}", "漢", "👍", "("])
                 .prop_map(|s| Op::Type(s.into())),

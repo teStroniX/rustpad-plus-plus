@@ -22,7 +22,7 @@ pub struct Row {
 impl App {
     /// Etkin belgenin uzantısı en üstte durur.
     pub fn open_run_commands(&mut self) {
-        let path = std::env::var_os("PATH").unwrap_or_default();
+        let path = crate::platform::search_path();
         let row = |extension: &str, hint: String, known| Row {
             extension: extension.to_owned(),
             command: self.settings.run.get(extension).cloned().unwrap_or_default(),

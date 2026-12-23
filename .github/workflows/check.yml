@@ -1,0 +1,35 @@
+# Tests every push on the three systems. Releases have their own workflow.
+name: Check
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04, macos-latest]
+        task: [lint, test]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - if: matrix.task == 'lint'
+        run: cargo fmt --all --check
+      - if: matrix.task == 'lint'
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - if: matrix.task == 'test'
+        run: cargo test --workspace --locked --no-fail-fast

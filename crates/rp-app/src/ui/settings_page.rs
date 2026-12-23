@@ -57,7 +57,7 @@ pub struct SettingsUi {
     fonts: Vec<&'static str>,
     terminals: Vec<(Terminal, &'static str)>,
     /// "Otomatik" seçiminin uygulama içinde ve ayrı pencerede açtığı.
-    auto_terminal: [&'static str; 2],
+    auto_terminal: [String; 2],
 }
 
 impl App {
@@ -74,7 +74,7 @@ impl App {
         self.settings_ui.capture = None;
         self.run_rows = None;
         if page == Page::Terminal {
-            let path = std::env::var_os("PATH").unwrap_or_default();
+            let path = crate::platform::search_path();
             self.settings_ui.terminals = terminal::installed(&path);
             self.settings_ui.auto_terminal = [true, false].map(|i| terminal::automatic(i, &path));
         }
@@ -175,7 +175,7 @@ impl App {
         let s = &mut self.settings;
         let found = &self.settings_ui.terminals;
         card(ui, p, None, |ui| {
-            let first = self.settings_ui.auto_terminal[usize::from(!s.terminal_inside)];
+            let first = &self.settings_ui.auto_terminal[usize::from(!s.terminal_inside)];
             let auto = fill(t(T::TerminalAuto), &[first]);
             let mut all = vec![(Terminal::Auto, auto.as_str())];
             all.extend(found);

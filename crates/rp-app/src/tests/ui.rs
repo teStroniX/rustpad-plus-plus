@@ -434,7 +434,6 @@ fn n4_change_during_save_asks() {
     assert_eq!(std::fs::read_to_string(&d.file).unwrap(), "başkası");
 }
 
-#[cfg(windows)]
 #[test]
 fn a_second_start_opens_in_the_running_window() {
     use crate::instance::{Server, Start, start as launch};
@@ -652,7 +651,12 @@ fn lists_grow_back_after_being_short() {
 fn run_saves_first_and_explains_refusals() {
     use std::sync::{Arc, Mutex};
     let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("a.bat");
+    let (name, language) = if cfg!(windows) {
+        ("a.bat", "Batch")
+    } else {
+        ("a.sh", "Shell (Bash)")
+    };
+    let file = dir.path().join(name);
     std::fs::write(&file, "echo 1").unwrap();
     let data = dir.path().join("data");
     let mut e = start(&data, &[&file]);
@@ -668,7 +672,7 @@ fn run_saves_first_and_explains_refusals() {
     e.until("çalıştırma", |_| !runs.lock().unwrap().is_empty());
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "@echo 1");
     assert!(!e.dirty());
-    assert!(runs.lock().unwrap()[0].contains("a.bat"));
+    assert!(runs.lock().unwrap()[0].contains(name));
     // Dosya diskte değişmişse önce sorulur, eski içerik çalıştırılmaz.
     e.type_text("x");
     std::fs::write(&file, "echo another version").unwrap();
@@ -683,8 +687,11 @@ fn run_saves_first_and_explains_refusals() {
     e.type_text("echo 2");
     e.keys(Modifiers::NONE, Key::F5);
     assert!(e.app().toasts.0.last().unwrap().text.contains("cannot be run"));
-    let batch = rp_syntax::languages().iter().find(|l| l.name == "Batch").unwrap();
-    e.app().ws.active_mut().unwrap().1.set_language(*batch);
+    let script = rp_syntax::languages()
+        .iter()
+        .find(|l| l.name == language)
+        .unwrap();
+    e.app().ws.active_mut().unwrap().1.set_language(*script);
     e.keys(Modifiers::NONE, Key::F5);
     assert_eq!(runs.lock().unwrap().len(), 2);
     let temp = std::fs::read_dir(data.join("run"))

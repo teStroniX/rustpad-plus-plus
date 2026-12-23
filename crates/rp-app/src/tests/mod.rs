@@ -7,6 +7,8 @@ mod sealed;
 mod settings;
 mod shell;
 mod ui;
+#[cfg(not(windows))]
+mod unix;
 
 use crate::app::{App, Config};
 use crate::cli::OpenTarget;
@@ -61,7 +63,7 @@ pub fn start_with(
     let settings = data.join("settings.toml");
     if !settings.exists() {
         std::fs::create_dir_all(data).unwrap();
-        std::fs::write(settings, "language = \"english\"\n").unwrap();
+        std::fs::write(settings, "language = \"english\"\nnew_eol = \"crlf\"\n").unwrap();
     }
     let dialogs = FakeDialogs::default();
     let cfg = Config {

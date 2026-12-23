@@ -1,4 +1,5 @@
 //! Uygulama içindeki terminal: kabuk süreci, ekran içeriği ve klavye çevirisi.
+#[cfg(windows)]
 use crate::run::system;
 use crate::terminal::Plan;
 use alacritty_terminal::event::{Event as TermEvent, EventListener, WindowSize};
@@ -16,6 +17,7 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 
 const HISTORY: usize = 10_000;
+const MAC: bool = cfg!(target_os = "macos");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Size {
@@ -126,6 +128,7 @@ impl Session {
     ) -> io::Result<Self> {
         // Kütüphane `conpty.dll` dosyasını çalışma klasöründe de arar; o klasör, "Rustpad++ ile
         // aç" denen dosyanınki olabilir ve içindeki yabancı bir DLL yüklenmemelidir.
+        #[cfg(windows)]
         std::env::set_current_dir(system(""))?;
         // Bizi başlatan program Ctrl+C'yi kapatmış olabilir (ör. arka plan işi); kabuklar da bunu
         // devralır ve içlerindeki program durdurulamazdı.
@@ -142,22 +145,32 @@ impl Session {
             finished: AtomicBool::new(false),
             ready: AtomicBool::new(false),
         });
-        let env = [
+        let mut env = vec![
             ("TERM", "xterm-256color"),
             ("COLORTERM", "truecolor"),
             // Git Bash kullanıcı klasörüne geçmesin.
             ("CHERE_INVOKING", "1"),
         ];
-        // Kütüphane program yolunu tırnaklamaz.
-        let program = format!("\"{}\"", plan.program.display());
-        let args = Some(plan.args.clone()).filter(|a| !a.is_empty());
+        // Finder'dan açılan uygulamada dil ayarı yoktur; kabuk Türkçe karakterleri bozardı.
+        if cfg!(target_os = "macos")
+            && ["LC_ALL", "LC_CTYPE", "LANG"]
+                .iter()
+                .all(|k| std::env::var_os(k).is_none())
+        {
+            env.push(("LC_CTYPE", "UTF-8"));
+        }
+        let mut program = plan.program.display().to_string();
+        if cfg!(windows) {
+            // Kütüphane program yolunu tırnaklamaz.
+            program = format!("\"{program}\"");
+        }
         let options = Options {
-            shell: Some(Shell::new(program, args.into_iter().collect())),
+            shell: Some(Shell::new(program, plan.args.clone())),
             working_directory: Some(plan.dir.clone()),
             drain_on_exit: true,
             env: env
-                .map(|(k, v)| (k.to_owned(), v.to_owned()))
                 .into_iter()
+                .map(|(k, v)| (k.to_owned(), v.to_owned()))
                 .chain(extra)
                 .collect(),
             #[cfg(windows)]
@@ -270,8 +283,11 @@ impl Session {
                 // Ctrl+C: seçim varsa kopyalar, yoksa programı keser.
                 Event::Copy => match self.take_selection() {
                     Some(text) => out.push(Clipboard::Copy(text)),
+                    // macOS'ta bu olay ⌘C'dir; kesme tuşu Ctrl+C ayrı gelir.
+                    None if MAC => {}
                     None => self.typed([3]),
                 },
+                Event::Cut if MAC => {}
                 Event::Cut => self.typed([0x18]),
                 Event::Paste(t) => self.paste(t),
                 Event::Key {
@@ -290,7 +306,7 @@ impl Session {
                     }
                     if let Some(Event::Text(t)) = events.get(i + 1) {
                         // Karakteri metin olayı yazar (AltGr dahil); Alt+harf, Esc önekiyle gider.
-                        if m.alt && !m.ctrl {
+                        if m.alt && !m.ctrl && !MAC {
                             self.typed(format!("\x1b{t}"));
                             skip = true;
                         }
@@ -422,6 +438,7 @@ pub fn screen(s: &Session) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
     use std::time::Duration;
 
     #[test]
@@ -460,7 +477,7 @@ mod tests {
         std::fs::create_dir(&at).unwrap();
         let plan = Plan {
             program: system("cmd.exe"),
-            args: "/d /q".into(),
+            args: vec!["/d /q".into()],
             dir: at,
         };
         let size = Size { cols: 120, rows: 20 };
@@ -504,7 +521,7 @@ mod tests {
         let run = || {
             let plan = Plan {
                 program: system("cmd.exe"),
-                args: "/d /q".into(),
+                args: vec!["/d /q".into()],
                 dir: system(""),
             };
             let size = Size { cols: 100, rows: 14 };

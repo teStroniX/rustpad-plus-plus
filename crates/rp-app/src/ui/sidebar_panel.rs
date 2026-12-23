@@ -86,7 +86,7 @@ impl App {
                         terminal = dir.map(std::path::Path::to_path_buf);
                     }
                     if ui.button(self.t(T::Reveal)).clicked()
-                        && let Err(e) = crate::files::reveal(path)
+                        && let Err(e) = crate::platform::reveal(path)
                     {
                         problem = Some(e.to_string());
                     }

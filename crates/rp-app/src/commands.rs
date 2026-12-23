@@ -6,6 +6,8 @@ use rp_text::Eol;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
+const MAC: bool = cfg!(target_os = "macos");
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cmd {
     New,
@@ -140,11 +142,30 @@ const fn alt(c: Chord) -> Chord {
 
 impl Chord {
     pub fn matches(&self, k: Key, m: Modifiers) -> bool {
-        self.key == k && self.ctrl == m.command && self.shift == m.shift && self.alt == m.alt
+        // ⌘Tab macOS'ta uygulama değiştirir; sekmeler orada da Ctrl+Tab ile gezilir.
+        let ctrl = m.command || (MAC && k == Key::Tab && m.ctrl);
+        self.key == k && self.ctrl == ctrl && self.shift == m.shift && self.alt == m.alt
     }
     pub fn text(&self) -> String {
         let mut s = String::new();
-        for (on, name) in [(self.ctrl, "Ctrl+"), (self.alt, "Alt+"), (self.shift, "Shift+")] {
+        let names = if MAC {
+            let ctrl = if self.key == Key::Tab { "⌃" } else { "" };
+            let command = if self.key == Key::Tab { "" } else { "⌘" };
+            [
+                (self.ctrl, ctrl),
+                (self.alt, "⌥"),
+                (self.shift, "⇧"),
+                (self.ctrl, command),
+            ]
+        } else {
+            [
+                (self.ctrl, "Ctrl+"),
+                (self.alt, "Alt+"),
+                (self.shift, "Shift+"),
+                (false, ""),
+            ]
+        };
+        for (on, name) in names {
             if on {
                 s.push_str(name);
             }
@@ -155,6 +176,9 @@ impl Chord {
             Key::Comma => ",",
             Key::ArrowUp => "↑",
             Key::ArrowDown => "↓",
+            Key::ArrowLeft => "←",
+            Key::ArrowRight => "→",
+            Key::Slash => "/",
             k => k.name(),
         });
         s
@@ -215,7 +239,7 @@ impl Def {
     pub fn shortcut_text(&self) -> String {
         self.chords()
             .first()
-            .map_or_else(|| self.hint.to_owned(), Chord::text)
+            .map_or_else(|| hint_text(self.hint), Chord::text)
     }
     /// Kullanıcının değişiklikleriyle geçerli kısayollar.
     pub fn chords(&self) -> Vec<Chord> {
@@ -227,6 +251,15 @@ impl Def {
     /// Ayar dosyasındaki adı.
     pub fn id(&self) -> String {
         format!("{:?}", self.name)
+    }
+}
+
+/// Sistemin ya da egui'nin işlediği tuşun gösterimi.
+fn hint_text(hint: &str) -> String {
+    match hint {
+        "Alt+F4" if MAC => "⌘Q".into(),
+        _ if MAC => hint.replace("Ctrl+", "⌘").replace("Shift+", "⇧"),
+        _ => hint.to_owned(),
     }
 }
 
@@ -254,6 +287,10 @@ impl Def {
             scope: Scope::Editor,
             ..self
         }
+    }
+    /// macOS'un kendi kısayollarıyla çakışmayan tuşlar.
+    const fn mac(self, keys: &'static [Chord]) -> Self {
+        if MAC { Self { keys, ..self } } else { self }
     }
     const fn hint(self, hint: &'static str) -> Self {
         Self { hint, ..self }
@@ -290,6 +327,7 @@ pub static COMMANDS: &[Def] = &[
         T::Redo,
         &[ctrl(Key::Y), shift(ctrl(Key::Z))],
     )
+    .mac(&[shift(ctrl(Key::Z)), ctrl(Key::Y)])
     .ed(),
     def(E, Cmd::Edit(C::Cut), T::Cut, &[]).ed().sep().hint("Ctrl+X"),
     def(E, Cmd::Edit(C::Copy), T::Copy, &[]).ed().hint("Ctrl+C"),
@@ -308,6 +346,7 @@ pub static COMMANDS: &[Def] = &[
         T::MoveLinesUp,
         &[shift(ctrl(Key::ArrowUp))],
     )
+    .mac(&[alt(shift(ctrl(Key::ArrowUp)))])
     .ed()
     .sub(T::SubLines),
     def(
@@ -316,6 +355,7 @@ pub static COMMANDS: &[Def] = &[
         T::MoveLinesDown,
         &[shift(ctrl(Key::ArrowDown))],
     )
+    .mac(&[alt(shift(ctrl(Key::ArrowDown)))])
     .ed()
     .sub(T::SubLines),
     def(E, Cmd::Op(Op::JoinLines), T::JoinLines, &[ctrl(Key::J)])
@@ -372,6 +412,7 @@ pub static COMMANDS: &[Def] = &[
         T::ToggleComment,
         &[ctrl(Key::Q)],
     )
+    .mac(&[ctrl(Key::Slash)])
     .ed(),
     def(E, Cmd::Edit(C::Indent), T::Indent, &[])
         .ed()
@@ -410,12 +451,15 @@ pub static COMMANDS: &[Def] = &[
         .sub(T::SubCarets),
     //
     def(S, Cmd::Find, T::Find, &[ctrl(Key::F)]),
-    def(S, Cmd::Replace, T::Replace, &[ctrl(Key::H)]),
-    def(S, Cmd::FindNext, T::FindNext, &[key(Key::F3)]),
-    def(S, Cmd::FindPrev, T::FindPrev, &[shift(key(Key::F3))]),
+    def(S, Cmd::Replace, T::Replace, &[ctrl(Key::H)]).mac(&[alt(ctrl(Key::F))]),
+    def(S, Cmd::FindNext, T::FindNext, &[key(Key::F3)]).mac(&[ctrl(Key::G), key(Key::F3)]),
+    def(S, Cmd::FindPrev, T::FindPrev, &[shift(key(Key::F3))])
+        .mac(&[shift(ctrl(Key::G)), shift(key(Key::F3))]),
     def(S, Cmd::MarkAll, T::MarkAll, &[]),
     def(S, Cmd::FindInFolder, T::FindInFolder, &[shift(ctrl(Key::F))]).sep(),
-    def(S, Cmd::GoToLine, T::GoToLine, &[ctrl(Key::G)]).sep(),
+    def(S, Cmd::GoToLine, T::GoToLine, &[ctrl(Key::G)])
+        .mac(&[alt(ctrl(Key::G))])
+        .sep(),
     def(
         S,
         Cmd::Edit(C::MatchingBracket),
@@ -467,14 +511,18 @@ pub static COMMANDS: &[Def] = &[
         T::NextTab,
         &[ctrl(Key::Tab), ctrl(Key::PageDown)],
     )
+    .mac(&[ctrl(Key::Tab), alt(ctrl(Key::ArrowRight))])
     .sep(),
     def(
         V,
         Cmd::PrevTab,
         T::PrevTab,
         &[shift(ctrl(Key::Tab)), ctrl(Key::PageUp)],
-    ),
-    def(V, Cmd::FullScreen, T::FullScreen, &[key(Key::F11)]).sep(),
+    )
+    .mac(&[shift(ctrl(Key::Tab)), alt(ctrl(Key::ArrowLeft))]),
+    def(V, Cmd::FullScreen, T::FullScreen, &[key(Key::F11)])
+        .mac(&[shift(ctrl(Key::Enter)), key(Key::F11)])
+        .sep(),
     //
     def(M, Cmd::PickLanguage, T::PickLanguage, &[]),
     def(M, Cmd::ReopenEncoding, T::ReopenEncoding, &[]).sep(),
@@ -800,6 +848,28 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "macos")]
+    fn mac_shortcuts() {
+        for (cmd, text) in [
+            (Cmd::Save, "⌘S"),
+            (Cmd::SaveAs, "⌥⌘S"),
+            (Cmd::Edit(C::Redo), "⇧⌘Z"),
+            (Cmd::Edit(C::Copy), "⌘C"),
+            (Cmd::Replace, "⌥⌘F"),
+            (Cmd::NextTab, "⌃Tab"),
+            (Cmd::Op(Op::MoveLinesUp), "⌥⇧⌘↑"),
+            (Cmd::Op(Op::ToggleLineComment), "⌘/"),
+            (Cmd::Exit, "⌘Q"),
+        ] {
+            assert_eq!(find(cmd).unwrap().shortcut_text(), text);
+        }
+        // Gizleme, çıkış ve küçültme sisteme kalır.
+        let taken = [ctrl(Key::Q), ctrl(Key::H), alt(ctrl(Key::H)), ctrl(Key::M)];
+        assert!(taken.iter().all(|c| owner(*c).is_none()));
+    }
+
+    #[test]
+    #[cfg(not(target_os = "macos"))]
     fn notepad_plus_plus_shortcuts() {
         for (cmd, text) in [
             (Cmd::New, "Ctrl+N"),

@@ -187,7 +187,7 @@ impl App {
                     self.reload(id, None);
                 }
                 let old = path.to_string_lossy();
-                self.state.recent.retain(|r| !r.eq_ignore_ascii_case(&old));
+                self.state.recent.retain(|r| !crate::settings::same_path(r, &old));
                 self.state.add_recent(&m.to);
                 let r = self.quick.renamed(&path, &m.to);
                 self.quick_done(r);

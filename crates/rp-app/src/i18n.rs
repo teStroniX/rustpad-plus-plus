@@ -15,7 +15,7 @@ macro_rules! strings {
         const ALL: &[T] = &[$(T::$key),*];
 
         impl Lang {
-            pub fn t(self, key: T) -> &'static str {
+            fn text(self, key: T) -> &'static str {
                 match (key, self) {
                     $((T::$key, Lang::Tr) => $tr, (T::$key, Lang::En) => $en,)*
                 }
@@ -421,6 +421,39 @@ strings! {
 }
 
 impl Lang {
+    /// Sistemin kendi adlarıyla arayüz metni.
+    pub fn t(self, key: T) -> &'static str {
+        let own = if cfg!(target_os = "macos") {
+            match key {
+                T::Reveal => Some(("Finder'da göster", "Reveal in Finder")),
+                T::KeyAltMenus => Some((
+                    "⌥ tek başına karakter yazar; ⌘ ile birlikte kullanın",
+                    "⌥ alone types characters; combine it with ⌘",
+                )),
+                T::KeyNeedsCtrl => Some((
+                    "⌘ ile birlikte bir tuş veya F1-F24 kullanın",
+                    "Use a key together with ⌘, or F1-F24",
+                )),
+                _ => None,
+            }
+        } else if cfg!(not(windows)) && key == T::Reveal {
+            Some(("Dosya yöneticisinde göster", "Show in file manager"))
+        } else {
+            None
+        };
+        let own = own.or_else(|| {
+            let hint = (
+                "Kapalıysa sistemin terminal uygulamasında açılır",
+                "If off, terminals open in the terminal application of the system",
+            );
+            (cfg!(not(windows)) && key == T::TerminalInsideHint).then_some(hint)
+        });
+        match (own, self) {
+            (Some((tr, _)), Self::Tr) => tr,
+            (Some((_, en)), Self::En) => en,
+            _ => self.text(key),
+        }
+    }
     pub fn is_turkish(self) -> bool {
         self == Self::Tr
     }
@@ -444,10 +477,20 @@ impl Lang {
             Self::En
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
     pub fn system() -> Self {
-        match std::env::var("LANG") {
-            Ok(l) if l.starts_with("tr") => Self::Tr,
+        let first = objc2_foundation::NSLocale::preferredLanguages().firstObject();
+        match first {
+            Some(l) if l.to_string().starts_with("tr") => Self::Tr,
+            _ => Self::En,
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    pub fn system() -> Self {
+        let set = |k| std::env::var(k).ok().filter(|v| !v.is_empty());
+        let lang = ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter().find_map(set);
+        match lang {
+            Some(l) if l.starts_with("tr") => Self::Tr,
             _ => Self::En,
         }
     }

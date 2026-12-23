@@ -319,7 +319,7 @@ impl App {
                 return;
             }
             Act::Reveal(path) => {
-                if let Err(e) = crate::files::reveal(&path) {
+                if let Err(e) = crate::platform::reveal(&path) {
                     self.toasts.error(e.to_string());
                 }
                 return;

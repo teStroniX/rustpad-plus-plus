@@ -112,6 +112,14 @@ impl EditorView {
         hl: &mut Highlighter,
         o: &EditorOptions,
     ) -> Option<bool> {
+        let (key, mods) = if cfg!(target_os = "macos") {
+            if mods.mac_cmd && !mods.alt && !mods.shift && key == Key::Backspace {
+                return Some(!o.read_only && self.erase(b, hl, Erase::LineLeft, o));
+            }
+            mac_key(key, mods)
+        } else {
+            (key, mods)
+        };
         // Alt'lı bileşimler uygulamanındır. AltGr (Ctrl+Alt) karakteri `Text` olayıyla gelir.
         if mods.alt {
             return None;
@@ -240,5 +248,47 @@ impl EditorView {
         }
         self.place(list, goals, self.primary);
         self.state.reveal = Some(Reveal::Nearest);
+    }
+}
+
+/// macOS'un gezinme tuşlarının bizdeki karşılığı: ⌥ sözcük, ⌘ satır ve belge uçları.
+fn mac_key(key: Key, m: Modifiers) -> (Key, Modifiers) {
+    let shift = if m.shift {
+        Modifiers::SHIFT
+    } else {
+        Modifiers::NONE
+    };
+    let word = shift | Modifiers::CTRL;
+    match key {
+        Key::ArrowLeft | Key::ArrowRight | Key::Backspace | Key::Delete if m.alt && !m.command => (key, word),
+        Key::ArrowUp | Key::ArrowDown if m.alt && !m.command => (key, shift),
+        Key::ArrowLeft if m.mac_cmd && !m.alt => (Key::Home, shift),
+        Key::ArrowRight if m.mac_cmd && !m.alt => (Key::End, shift),
+        Key::ArrowUp if m.mac_cmd && !m.alt => (Key::Home, word),
+        Key::ArrowDown if m.mac_cmd && !m.alt => (Key::End, word),
+        _ => (key, m),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mac_keys_move_by_word_line_and_document() {
+        let (alt, cmd) = (Modifiers::ALT, Modifiers::MAC_CMD | Modifiers::COMMAND);
+        let (ctrl, shift) = (Modifiers::CTRL, Modifiers::SHIFT);
+        for (key, m, want) in [
+            (Key::ArrowLeft, alt, (Key::ArrowLeft, ctrl)),
+            (Key::ArrowRight, alt | shift, (Key::ArrowRight, ctrl | shift)),
+            (Key::Backspace, alt, (Key::Backspace, ctrl)),
+            (Key::ArrowLeft, cmd, (Key::Home, Modifiers::NONE)),
+            (Key::ArrowDown, cmd | shift, (Key::End, ctrl | shift)),
+            (Key::ArrowUp, Modifiers::NONE, (Key::ArrowUp, Modifiers::NONE)),
+            (Key::Z, cmd, (Key::Z, cmd)),
+            (Key::ArrowUp, cmd | alt, (Key::ArrowUp, cmd | alt)),
+        ] {
+            assert_eq!(mac_key(key, m), want, "{key:?} {m:?}");
+        }
     }
 }

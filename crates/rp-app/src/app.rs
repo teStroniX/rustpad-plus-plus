@@ -448,6 +448,17 @@ impl App {
 
     fn pump(&mut self, ctx: &Context, frame: &Frame) {
         self.check_relocations();
+        #[cfg(target_os = "macos")]
+        {
+            for path in crate::macos::take_opened(ctx) {
+                self.open_target(path, None);
+                self.backup.touch();
+                ctx.request_repaint();
+            }
+            if crate::macos::take_quit() {
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
+        }
         while let Ok(msg) = self.rx.try_recv() {
             match msg {
                 Msg::Open(r) => self.on_request(r, ctx),

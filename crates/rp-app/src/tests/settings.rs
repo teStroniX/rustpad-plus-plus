@@ -2,6 +2,7 @@
 use super::{Env, start};
 use crate::commands::{Cmd, find};
 use crate::settings::{NewEncoding, NewEol, SqlKeywords};
+#[cfg(windows)]
 use crate::terminal::{Plan, StartIn, Terminal};
 use crate::ui::settings_page::Page;
 use egui::{Key, Modifiers};
@@ -249,6 +250,7 @@ fn chosen_font_is_applied() {
     }
 }
 
+#[cfg(windows)]
 #[test]
 fn terminal_opens_where_the_settings_say() {
     use std::sync::{Arc, Mutex};
@@ -295,11 +297,12 @@ fn terminal_opens_where_the_settings_say() {
     e.type_text("cmd /k dir {dir}");
     e.keys(Modifiers::NONE, Key::Escape);
     e.keys(Modifiers::SHIFT, Key::F5);
-    assert_eq!(last().args, format!("/k dir \"{}\"", folder.display()));
+    assert_eq!(last().args, [format!("/k dir \"{}\"", folder.display())]);
     let saved = fs::read_to_string(data.join("settings.toml")).unwrap();
     assert!(saved.contains("terminal = \"custom\""), "{saved}");
 }
 
+#[cfg(windows)]
 #[test]
 fn terminal_runs_inside_the_window() {
     use crate::shell::screen;
@@ -346,6 +349,7 @@ fn terminal_runs_inside_the_window() {
     assert_eq!(e.text(), "yzx");
 }
 
+#[cfg(windows)]
 #[test]
 fn terminal_text_is_selected_copied_and_scrolled() {
     use crate::shell::screen;
@@ -405,6 +409,7 @@ fn terminal_text_is_selected_copied_and_scrolled() {
     assert_eq!(row(top.lines().nth(1).unwrap().trim()), row(&first) - 6);
 }
 
+#[cfg(windows)]
 #[test]
 fn run_uses_the_panel_and_its_tab_again() {
     use crate::shell::screen;
@@ -457,6 +462,7 @@ fn run_uses_the_panel_and_its_tab_again() {
     e.until("kapanma", |a| a.terminals.list.is_empty() && !a.terminals.open);
 }
 
+#[cfg(windows)]
 #[test]
 fn interrupted_run_keeps_its_output_until_a_key() {
     use crate::shell::screen;
