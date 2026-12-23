@@ -3,3 +3,7 @@
 *.pdb
 /testdata
 /.claude/worktrees
+/stage
+/dist
+/shots
+/try

@@ -3,7 +3,7 @@
 [![Latest release](https://img.shields.io/github/v/release/teStroniX/rustpad-plus-plus)](https://github.com/teStroniX/rustpad-plus-plus/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-A lightweight text editor for Windows that opens very large files without making you wait. It is a single program file of about 18 MB, written in Rust with egui, with a Turkish and English interface.
+A lightweight text editor for Windows, Linux and macOS that opens very large files without making you wait. It is written in Rust with egui, needs nothing else installed, and has a Turkish and English interface.
 
 ![Rustpad++ with the folder tree, a Python file and its output in the terminal panel](docs/images/main.png)
 
@@ -11,13 +11,17 @@ A lightweight text editor for Windows that opens very large files without making
 
 ## Download
 
-Get the latest version from [Releases](https://github.com/teStroniX/rustpad-plus-plus/releases/latest). It needs 64-bit Windows 10 or 11 and nothing else.
+Get the latest version from [Releases](https://github.com/teStroniX/rustpad-plus-plus/releases/latest).
 
-| File | Contents |
+| File | For |
 |---|---|
-| `rustpad-plus-plus-<version>-windows-x64.zip` | The program, the installation script and the licenses |
-| `rustpad.exe` | Only the program; run it from any folder |
-| `SHA256SUMS.txt` | Checksums of both files |
+| `rustpad-plus-plus-<version>-windows-x64.zip` | 64-bit Windows 10 or 11, with an installation script |
+| `rustpad.exe` | The same program alone; run it from any folder |
+| `rustpad-plus-plus-<version>-linux-x64.tar.gz` | 64-bit Linux with X11 or Wayland, glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36), with an installation script |
+| `rustpad-plus-plus-<version>-macos.zip` | macOS 11 or later, for Apple silicon and Intel |
+| `SHA256SUMS.txt` | Checksums of the files |
+
+### Windows
 
 The program is not code-signed, so Windows SmartScreen may warn you the first time. You can compare the checksum before running it:
 
@@ -34,6 +38,19 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 The menu text and messages follow the Windows display language; choose one yourself with `-Language tr` or `-Language en`. To update, close Rustpad++ and run the script of the new version. `-Uninstall` removes the program and the menu entries, and keeps your settings and backups.
 
 The same files are also available as the NuGet package `RustpadPlusPlus` in [Packages](https://github.com/teStroniX/rustpad-plus-plus/pkgs/nuget/RustpadPlusPlus). GitHub asks for an account and a token with the `read:packages` permission to download NuGet packages.
+
+### Linux
+
+Extract the archive and run the script in it. It installs the program to `~/.local/bin` and adds Rustpad++ to the application menu, for your user only. Run the script of a new version to update; `--uninstall` removes everything except your settings and backups.
+
+```sh
+tar -xzf rustpad-plus-plus-*-linux-x64.tar.gz
+./rustpad-plus-plus-*-linux-x64/install.sh
+```
+
+### macOS
+
+Extract the zip and move `Rustpad++` to the Applications folder. The app is not notarized by Apple, so macOS blocks it the first time. Try to open it once, then go to System Settings > Privacy & Security and choose "Open Anyway".
 
 ## Features
 
@@ -68,7 +85,7 @@ The same files are also available as the NuGet package `RustpadPlusPlus` in [Pac
 - **Quick access** for the files you use often: group them in folders of your own and arrange them by dragging. It is only a list; the files stay where they are on disk.
 - **Command palette** with every command and its shortcut, and a list of recent files.
 - Toolbar, status bar, minimap and full screen. Click an item in the status bar to change the indentation, encoding, line endings or language.
-- Drop files on the window to open them. A file opened from Explorer becomes a tab in the running window.
+- Drop files on the window to open them. A file opened from the file manager becomes a tab in the running window.
 
 ### Safety of your work
 
@@ -100,8 +117,8 @@ The same files are also available as the NuGet package `RustpadPlusPlus` in [Pac
 
 ### Terminal and running files
 
-- **Built-in terminal** with tabs, in the folder of the open file or of the folder tree. Use PowerShell, Command Prompt, Git Bash or a command of your own, or open them in a separate window, including Windows Terminal.
-- **F5 runs the open file** in the terminal panel or in its own window, with the program installed for its language: Python, JavaScript, TypeScript, PowerShell, Batch, Bash, Ruby, PHP, Perl, Lua, R, Julia, Dart, Go, Java, C#, Rust, C and C++. HTML files open in the browser.
+- **Built-in terminal** with tabs, in the folder of the open file or of the folder tree. Use PowerShell, Command Prompt or Git Bash on Windows, zsh, Bash, fish or PowerShell on Linux and macOS, or a command of your own. Terminals can also open in a separate window.
+- **F5 runs the open file** in the terminal panel or in its own window, with the program installed for its language: Python, JavaScript, TypeScript, PowerShell, Batch (Windows), Bash, Ruby, PHP, Perl, Lua, R, Julia, Dart, Go, Java, C#, Rust, C and C++. HTML files open in the browser.
 - Rust, Go and C# files that belong to a project run the project.
 - The command for each file extension can be changed.
 
@@ -128,6 +145,8 @@ The same files are also available as the NuGet package `RustpadPlusPlus` in [Pac
 ## Shortcuts
 
 These are the defaults; change them in Settings > Shortcuts. The command palette lists the rest.
+
+On macOS, use ⌘ instead of Ctrl and ⌥ instead of Alt. These differ: replace ⌥⌘F, next / previous match ⌘G / ⇧⌘G, go to line ⌥⌘G, move line ⌥⇧⌘↑ / ↓, toggle comment ⌘/, full screen ⇧⌘↩, next / previous tab ⌃Tab / ⌃⇧Tab. ⌥← / → moves by word, ⌘← / → to the ends of the line and ⌘↑ / ↓ to the ends of the document.
 
 | Shortcut | Action |
 |---|---|
@@ -168,11 +187,11 @@ These are the defaults; change them in Settings > Shortcuts. The command palette
 
 ## Command line
 
-`rustpad.exe [file[:line[:column]]] [-n<line>] [-multiInst]`
+`rustpad [file[:line[:column]]] [-n<line>] [-multiInst]`
 
 If the program is already running, the file opens as a tab in the existing window. `-multiInst` opens a new window.
 
-Settings and backups are stored in `%APPDATA%\Rustpad++`. Set the `RUSTPAD_DATA_DIR` environment variable to use another location.
+Settings and backups are stored in `%APPDATA%\Rustpad++` on Windows, `~/.config/rustpad-plus-plus` on Linux and `~/Library/Application Support/Rustpad++` on macOS. Set the `RUSTPAD_DATA_DIR` environment variable to use another location.
 
 ## Known limitations
 
@@ -180,21 +199,22 @@ Settings and backups are stored in `%APPDATA%\Rustpad++`. Set the `RUSTPAD_DATA_
 - Files over 64 MB that are not UTF-8 are converted first when opened; this step cannot be cancelled.
 - Lines longer than 16 KB are not highlighted. In files over 64 MB, long block comments may be coloured incorrectly.
 - The program may crash if the disk or network share of an open large file is disconnected.
+- On Linux and macOS it may also crash if another program shortens an open file larger than 64 MB.
 - After sorting a very large document, bookmarks reach their places with a short delay (about 1 s for 100 MB).
 - Comparison does not count line ending types (CRLF/LF) as differences and turns word wrap off. Differences inside lines longer than 4 KB are not marked. In changed blocks longer than about 4000 lines, lines are paired in order rather than by similarity.
 - There are no plugins, macros, printing or right-to-left text.
 
 ## Building
 
-You need Rust (version in `rust-toolchain.toml`), the Visual Studio C++ build tools and the Windows SDK.
+You need Rust (version in `rust-toolchain.toml`) and, on Windows, the Visual Studio C++ build tools and the Windows SDK; on macOS, the Xcode command line tools; on Linux, a C compiler.
 
-```powershell
+```sh
 cargo build --release -p rp-app
 ```
 
-The output is `target\release\rustpad.exe`. `scripts\install.ps1` also installs a build of your own.
+The output is in `target/release`. On Windows, `scripts\install.ps1` also installs a build of your own; `scripts/package-linux.sh` and `scripts/package-macos.sh` make the packages.
 
-```powershell
+```sh
 cargo test --workspace
 ```
 

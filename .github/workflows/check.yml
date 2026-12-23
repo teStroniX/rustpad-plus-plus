@@ -1,16 +1,17 @@
-# Tests every push on the three systems. Releases have their own workflow.
+# Tests every push on the three systems. The release workflow uses it too.
 name: Check
 
 on:
   push:
     branches: ["**"]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: check-${{ github.ref }}
+  group: check-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:

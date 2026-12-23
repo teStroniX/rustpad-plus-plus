@@ -1,6 +1,6 @@
-"""Collects the license texts of the libraries linked into rustpad.exe.
+"""Collects the license texts of the libraries linked into the program.
 
-Usage: python scripts/licenses.py OUTPUT
+Usage: python scripts/licenses.py OUTPUT [TARGET]
 """
 import json
 import re
@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-TARGET = "x86_64-pc-windows-msvc"
+TARGET = sys.argv[2] if len(sys.argv) > 2 else "x86_64-pc-windows-msvc"
 NAME = re.compile(r"^(licen[cs]e|copying|notice|copyright|unlicense|ofl|ufl|hack-regular|egui-icons|.*[-_.]licen[cs]e)", re.I)
 TEXT = {"", ".txt", ".md", ".html", ".apache", ".mit", ".bsd"}
 MIT = """Permission is hereby granted, free of charge, to any person obtaining a copy

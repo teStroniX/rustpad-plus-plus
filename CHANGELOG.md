@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
+- Runs on Linux (64-bit Intel and AMD) and macOS (Apple silicon and Intel), with packages for both
+- On macOS: the usual ⌘ shortcuts and ⌥ word movement, and opening files from Finder
 - The installation script adds Rustpad++ to the Start menu, so Windows search shows it by name
 
 ## 0.1.0

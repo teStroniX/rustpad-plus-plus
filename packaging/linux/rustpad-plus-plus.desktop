@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Rustpad++
+GenericName=Text Editor
+GenericName[tr]=Metin Düzenleyici
+Comment=Edit text files, including very large ones
+Comment[tr]=Çok büyük olanlar dahil metin dosyalarını düzenleyin
+Exec=rustpad %F
+Icon=rustpad-plus-plus
+Terminal=false
+Categories=Utility;TextEditor;Development;
+MimeType=text/plain;text/markdown;text/csv;text/x-log;text/x-python;text/x-csrc;text/x-c++src;text/css;text/html;application/json;application/xml;application/yaml;application/toml;application/sql;application/javascript;application/x-shellscript;
+Keywords=text;editor;code;metin;kod;
+StartupWMClass=rustpad-plus-plus
