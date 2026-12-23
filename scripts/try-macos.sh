@@ -48,14 +48,17 @@ keys 'keystroke "X"'
 keys 'key code 124 using command down'
 keys 'keystroke "Y"'
 keys 'keystroke "s" using command down'
-sleep 2
-cat "try/a b/keys.txt"
-echo
-[ "$(cat "try/a b/keys.txt")" = "oneX twoY" ] || [ "$(cat "try/a b/keys.txt")" = "one XtwoY" ]
+# These machines have no graphics card, so drawing and with it saving can lag behind the keys.
+i=0
+until [ "$(cat "try/a b/keys.txt")" = "one XtwoY" ]; do
+    i=$((i + 1))
+    [ "$i" -lt 20 ]
+    sleep 1
+done
 keys 'keystroke "Z"'
-sleep 1
-keys 'keystroke "q" using command down'
 sleep 3
+keys 'keystroke "q" using command down'
+sleep 5
 screencapture -x shots/macos-quit.png || true
 pgrep -x rustpad
 pkill -x rustpad
