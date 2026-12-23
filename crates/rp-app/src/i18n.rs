@@ -54,6 +54,12 @@ strings! {
     SaveAs: "Farklı kaydet…", "Save as…";
     SaveAll: "Tümünü kaydet", "Save all";
     Revert: "Diskten yeniden yükle", "Reload from disk";
+    RenameFile: "Yeniden adlandır…", "Rename…";
+    RenameTitle: "Dosyayı yeniden adlandır", "Rename file";
+    RenameOk: "Yeniden adlandır", "Rename";
+    RenameInvalid: "Bu ad dosya adı olamaz.", "This cannot be used as a file name.";
+    RenameBusy: "Dosya şu anda okunuyor ya da kaydediliyor.", "The file is being read or saved right now.";
+    RenameFailed: "Ad değiştirilemedi: {0}", "Could not rename: {0}";
     CopyPath: "Dosya yolunu kopyala", "Copy file path";
     Reveal: "Gezgin'de göster", "Reveal in Explorer";
     CloseTab: "Sekmeyi kapat", "Close tab";
@@ -133,6 +139,8 @@ strings! {
     QuickAccess: "Kolay erişim", "Quick access";
     WordWrap: "Sözcük kaydırma", "Word wrap";
     Whitespace: "Boşlukları göster", "Show whitespace";
+    IndentGuides: "Girinti çizgileri", "Indent guides";
+    IndentGuidesHint: "Her girinti düzeyi ayrı renkte; imlecin bulunduğu blok belirginleşir", "One color per indent level; the block around the caret stands out";
     LineNumbers: "Satır numaraları", "Line numbers";
     Toolbar: "Araç çubuğu", "Toolbar";
     MoreTools: "Diğer araçlar", "More tools";
@@ -393,6 +401,7 @@ strings! {
     AskLossy: "Dosya kayıpsız yazılamıyor", "The file cannot be written back unchanged";
     AskLossyBody: "{0} bu kodlamayla açılırken bazı baytlar korunamadı. Üzerine kaydederseniz, değiştirmediğiniz yerler de değişebilir.", "Some bytes of {0} could not be preserved when it was opened with this encoding. Overwriting it may also change parts you did not edit.";
     LossyOpened: "{0}: bazı baytlar {1} kodlamasında korunamıyor; kaydetmek dosyayı değiştirir.", "{0}: some bytes cannot be preserved in {1}; saving will change the file.";
+    AskChanged: "{0} yenilensin mi?", "Reload {0}?";
     AskReload: "{0} yeniden yüklensin mi?", "Reload {0}?";
     AskReloadBody: "Kaydedilmemiş değişiklikler kaybolur.", "Unsaved changes will be lost.";
     ReloadDiscard: "Yeniden yükle, değişiklikleri at", "Reload and discard changes";

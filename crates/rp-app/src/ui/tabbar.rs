@@ -245,7 +245,8 @@ impl App {
             (Cmd::CloseAll, T::CloseAll, false),
             (Cmd::Save, T::Save, true),
             (Cmd::SaveAs, T::SaveAs, false),
-            (Cmd::CopyPath, T::CopyPath, true),
+            (Cmd::Rename, T::RenameFile, true),
+            (Cmd::CopyPath, T::CopyPath, false),
             (Cmd::Reveal, T::Reveal, false),
             (Cmd::NewTerminal, T::NewTerminal, false),
             (Cmd::AddQuick, T::AddQuick, true),
@@ -263,6 +264,7 @@ impl App {
             let doc = &self.ws.docs[&self.ws.panes[pane].tabs[i].doc];
             let on = match cmd {
                 Cmd::CopyPath | Cmd::NewTerminal | Cmd::AddQuick => doc.path.is_some(),
+                Cmd::Rename => self.can_rename(doc.id),
                 Cmd::Reveal => doc.stamp.is_some(),
                 Cmd::Encrypt | Cmd::Decrypt => doc.stamp.is_some() && !doc.loading,
                 _ => true,

@@ -712,6 +712,7 @@ pub(crate) mod tests {
             caret_blink: true,
             caret_width: 2.0,
             ruler: 0,
+            indent_guides: true,
             auto_indent: true,
             auto_close: false,
         }

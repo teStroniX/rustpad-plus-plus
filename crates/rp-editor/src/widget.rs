@@ -70,7 +70,9 @@ impl EditorView {
         let a = self.areas(rect, self.gutter_width(&m, o, nav::known_lines(&s)), o);
         self.resize(&s, &m, a.text, o);
         let id = self.state.id.egui();
-        let main = ui.interact(a.gutter.union(a.text), id, Sense::click_and_drag());
+        // Yatay kaydırma çubuğu dışarıda kalır; fare orada metne dokunmaz.
+        let content = a.gutter.union(a.text).with_max_y(a.text.bottom());
+        let main = ui.interact(content, id, Sense::click_and_drag());
         let focused = self.focus(ui, &main);
 
         // Fare önce işlenir: konumlar kullanıcının gördüğü son kareye göredir.
@@ -325,6 +327,9 @@ impl EditorView {
             .is_empty()
             .then(|| self.caches.brackets.get(s, primary.head))
             .flatten();
+        if o.indent_guides {
+            self.update_guides(s, m.tab, active);
+        }
         let c = Canvas {
             // Sıfırıncı sütundaki imleç kırpılmasın.
             p: ui.painter_at(a.text.expand2(vec2(1.0, 0.0))),
@@ -358,6 +363,9 @@ impl EditorView {
                 c.bracket(r, p);
                 c.bracket(r, q);
             }
+        }
+        if o.indent_guides {
+            c.guides(rows, s, &self.caches.guides);
         }
         c.ruler(o.ruler);
         for r in rows {

@@ -25,6 +25,7 @@ mod platform;
 mod prompts;
 mod quick;
 mod relocate;
+mod rename;
 mod run;
 mod sealing;
 mod search;

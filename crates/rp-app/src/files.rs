@@ -245,6 +245,8 @@ impl Dialogs for NativeDialogs {
 }
 
 type Watched = Vec<(DocId, PathBuf, FileStamp)>;
+/// (belge, bakılan yol, bilinen hal, şimdiki hal)
+pub type DiskChange = (DocId, PathBuf, FileStamp, Option<FileStamp>);
 
 #[derive(Default)]
 struct WatchState {
@@ -264,7 +266,7 @@ impl Watcher {
         std::thread::spawn(move || {
             let (m, cv) = &*s;
             // Aynı değişiklik tekrar tekrar bildirilmesin.
-            let mut told: Vec<(DocId, FileStamp, Option<FileStamp>)> = vec![];
+            let mut told: Vec<DiskChange> = vec![];
             loop {
                 let files = {
                     let Ok(g) = m.lock() else { return };
@@ -281,7 +283,7 @@ impl Watcher {
                 told.retain(|t| changed.contains(t));
                 let fresh: Vec<_> = changed.into_iter().filter(|c| !told.contains(c)).collect();
                 if !fresh.is_empty() {
-                    told.extend(&fresh);
+                    told.extend(fresh.iter().cloned());
                     jobs.send(Msg::Disk(fresh));
                 }
             }
@@ -310,12 +312,12 @@ impl Drop for Watcher {
     }
 }
 
-fn changes(files: &Watched) -> Vec<(DocId, FileStamp, Option<FileStamp>)> {
+fn changes(files: &Watched) -> Vec<DiskChange> {
     files
         .iter()
         .filter_map(|(id, path, old)| match FileStamp::of(path) {
-            Ok(now) if now != *old => Some((*id, *old, Some(now))),
-            Err(e) if e.kind() == ErrorKind::NotFound => Some((*id, *old, None)),
+            Ok(now) if now != *old => Some((*id, path.clone(), *old, Some(now))),
+            Err(e) if e.kind() == ErrorKind::NotFound => Some((*id, path.clone(), *old, None)),
             // Geçici ağ hatası silinme sayılmaz.
             _ => None,
         })
@@ -377,8 +379,8 @@ mod tests {
         let files = vec![(DocId(1), p.clone(), old)];
         assert!(changes(&files).is_empty());
         std::fs::write(&p, "ab").unwrap();
-        assert_eq!(changes(&files)[0].2.unwrap().len, 2);
+        assert_eq!(changes(&files)[0].3.unwrap().len, 2);
         std::fs::remove_file(&p).unwrap();
-        assert_eq!(changes(&files)[0].2, None);
+        assert_eq!(changes(&files)[0].3, None);
     }
 }

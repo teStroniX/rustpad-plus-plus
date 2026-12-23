@@ -322,6 +322,10 @@ mod tests {
                 let c = contrast(fg, bg);
                 assert!(c >= 4.5, "{name} {fg:?} {bg:?} {c:.2}");
             }
+            // Ardışık girinti düzeyleri birbirinden ayrılır.
+            for i in 0..6 {
+                assert_ne!(t.guide(i), t.guide(i + 1), "{name} {i}");
+            }
             assert!(contrast(t.gutter_foreground, t.gutter_background) >= 3.0);
         }
     }

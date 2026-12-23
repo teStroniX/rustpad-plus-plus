@@ -100,6 +100,7 @@ impl App {
             }
             Cmd::FindInFolder => self.open_folder_search(),
             Cmd::GoToLine => self.goto_input = Some(String::new()),
+            Cmd::Rename => self.open_rename(),
             Cmd::Palette => self.open_pick(PickKind::Commands),
             Cmd::QuickAccess => self.toggle_sidebar(SidebarView::Quick),
             Cmd::OpenTabs => self.toggle_sidebar(SidebarView::Tabs),
@@ -124,6 +125,7 @@ impl App {
             }
             Cmd::WordWrap => self.settings.word_wrap ^= true,
             Cmd::Whitespace => self.settings.show_whitespace ^= true,
+            Cmd::IndentGuides => self.settings.indent_guides ^= true,
             Cmd::LineNumbers => self.settings.line_numbers ^= true,
             Cmd::Minimap => self.settings.minimap ^= true,
             Cmd::Toolbar => self.settings.toolbar ^= true,
@@ -418,6 +420,7 @@ impl App {
             Cmd::OpenTabs => s.sidebar && s.sidebar_view == SidebarView::Tabs,
             Cmd::WordWrap => s.word_wrap,
             Cmd::Whitespace => s.show_whitespace,
+            Cmd::IndentGuides => s.indent_guides,
             Cmd::LineNumbers => s.line_numbers,
             Cmd::Minimap => s.minimap,
             Cmd::Toolbar => s.toolbar,
@@ -442,6 +445,7 @@ impl App {
             | Cmd::Eol(_)
             | Cmd::Edit(Command::Cut | Command::Indent | Command::Outdent) => !d.loading,
             Cmd::CopyPath | Cmd::AddQuick => d.path.is_some(),
+            Cmd::Rename => self.can_rename(d.id),
             Cmd::Encrypt => d.stamp.is_some() && d.secret.is_none() && !d.loading,
             Cmd::Decrypt => d.stamp.is_some() && d.secret.is_some() && !d.loading,
             Cmd::Reveal | Cmd::Revert | Cmd::ReopenEncoding => d.stamp.is_some(),

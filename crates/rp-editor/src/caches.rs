@@ -3,6 +3,7 @@ use crate::EditorOptions;
 use crate::brackets::BracketCache;
 use crate::columns::Columns;
 use crate::geo::{Geo, WrapCache};
+use crate::guides::GuideCache;
 use crate::layout::LayoutCache;
 use crate::metrics::Metrics;
 use crate::minimap::MinimapCache;
@@ -27,6 +28,7 @@ pub struct Caches {
     pub frame: Frame,
     pub brackets: BracketCache,
     pub ticks: TickCache,
+    pub guides: GuideCache,
     pub minimap: MinimapCache,
     pub stats: Stats,
 }

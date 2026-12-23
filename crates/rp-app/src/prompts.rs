@@ -22,6 +22,8 @@ pub enum Prompt {
     Lossy { doc: DocId, path: PathBuf },
     /// Yeniden yükleme kaydedilmemiş değişiklikleri siler.
     Reload { doc: DocId, encoding: Option<Encoding> },
+    /// Dosyayı başka bir program değiştirdi; yenilensin mi?
+    Changed { doc: DocId },
     /// Şifreli belge açılıyor. `wrong`: az önce yazılan parola açmadı.
     Unlock { doc: DocId, wrong: bool },
     /// Dosya şifrelenecek; yeni parola iki kez yazılır.

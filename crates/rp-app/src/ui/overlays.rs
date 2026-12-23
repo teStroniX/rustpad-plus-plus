@@ -1,10 +1,12 @@
 //! Palet, sorular, satıra git, hakkında ve bildirimler.
+use super::find_bar::select_chars;
 use super::widgets::{primary_button, row, text_in};
 use crate::app::App;
 use crate::documents::DocId;
 use crate::i18n::{Lang, T, fill};
 use crate::pick::{Pick, PickKind};
 use crate::prompts::{Answer, Prompt};
+use crate::rename::stem_len;
 use crate::sealing::Fields;
 use crate::theme::Palette;
 use crate::toasts::Kind;
@@ -48,6 +50,7 @@ impl App {
     pub(super) fn overlays(&mut self, ctx: &Context, p: &Palette) {
         self.pick_window(ctx, p);
         self.goto_window(ctx);
+        self.rename_window(ctx);
         self.about_window(ctx);
         self.prompt_window(ctx);
         self.toast_area(ctx, p);
@@ -151,6 +154,54 @@ impl App {
         }
     }
 
+    fn rename_window(&mut self, ctx: &Context) {
+        let Some(mut r) = self.renaming.take() else {
+            return;
+        };
+        if !self.ws.docs.contains_key(&r.doc) {
+            return;
+        }
+        let enter = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
+        let esc = ctx.input(|i| i.key_pressed(Key::Escape));
+        let id = Id::unique("rename");
+        let (ok, cancel) = dialog(ctx, id, |ui| {
+            ui.set_width(420.0);
+            ui.label(RichText::new(self.t(T::RenameTitle)).size(15.0).strong());
+            let e = ui.add(
+                TextEdit::singleline(&mut r.name)
+                    .id(id.with("input"))
+                    .desired_width(f32::INFINITY),
+            );
+            e.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, self.t(T::RenameTitle)));
+            if !std::mem::replace(&mut r.placed, true) {
+                select_chars(ui, e.id, stem_len(&r.name));
+            }
+            e.request_focus();
+            if e.changed() {
+                r.error = None;
+            }
+            if let Some(text) = &r.error {
+                ui.colored_label(crate::theme::of(ui).error, text);
+            }
+            buttons(ui, |ui| {
+                let ok = primary_button(ui, self.t(T::RenameOk)).clicked();
+                (ok, ui.button(self.t(T::Cancel)).clicked())
+            })
+        });
+        if esc || cancel {
+            self.focus_editor = true;
+            return;
+        }
+        if ok || enter {
+            r.error = self.rename(r.doc, &r.name);
+            if r.error.is_none() {
+                self.focus_editor = true;
+                return;
+            }
+        }
+        self.renaming = Some(r);
+    }
+
     fn about_window(&mut self, ctx: &Context) {
         if !self.about_open {
             return;
@@ -218,6 +269,16 @@ impl App {
                 T::ReloadDiscard,
                 None,
             ),
+            Prompt::Changed { doc } => {
+                let dirty = self.ws.docs.get(doc).is_some_and(|d| d.is_dirty());
+                let (body, reload) = if dirty {
+                    (T::AlertChangedDirty, T::ReloadDiscard)
+                } else {
+                    (T::AlertChanged, T::Reload)
+                };
+                let title = fill(t(T::AskChanged), &[&name(doc)]);
+                (title, t(body).to_owned(), reload, Some(T::KeepMine))
+            }
             Prompt::Unlock { doc, .. } => (
                 fill(t(T::AskUnlock), &[&name(doc)]),
                 t(T::AskUnlockBody).to_owned(),

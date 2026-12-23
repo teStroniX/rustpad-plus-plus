@@ -1,6 +1,6 @@
 //! Arka plan işleri ve arayüze dönen iletiler.
 use crate::documents::{DocId, DocKey};
-use crate::files::{Opened, SaveOutcome};
+use crate::files::{DiskChange, Opened, SaveOutcome};
 use crate::folder_search::FolderMsg;
 use crate::i18n::{Lang, T};
 use crate::quick::FileState;
@@ -8,7 +8,7 @@ use crate::search::SearchMsg;
 use crate::sidebar::DirMsg;
 use crate::vault::{Moved, Secret};
 use rp_ops::{Change, OpError};
-use rp_text::{Eol, FileError, FileStamp};
+use rp_text::{Eol, FileError};
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
@@ -31,7 +31,7 @@ pub enum Msg {
         outcome: SaveOutcome,
     },
     /// Diskteki hali değişen belgeler; `None` dosya silinmiş demektir.
-    Disk(Vec<(DocId, FileStamp, Option<FileStamp>)>),
+    Disk(Vec<DiskChange>),
     Dialog(DialogResult),
     Op {
         key: DocKey,

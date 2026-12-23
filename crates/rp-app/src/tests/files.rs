@@ -98,6 +98,13 @@ fn external_change_prompts_and_never_overwrites() {
         matches!(a.ws.active_doc().unwrap().alert, Some(DiskAlert::Changed(_)))
     });
     assert_eq!(e.text(), "bir", "sormadan yüklenmemeli");
+    // Vazgeçilince uyarı çubuğu kalır, aynı değişiklik yeniden sorulmaz.
+    e.until("soru", |a| {
+        matches!(a.prompts.front(), Some(Prompt::Changed { .. }))
+    });
+    e.click("Cancel");
+    e.h.run_steps(5);
+    assert!(e.app().prompts.is_empty());
     e.type_text("x");
     e.keys(CTRL, Key::S);
     e.until("soru", |a| !a.prompts.is_empty());
@@ -265,4 +272,81 @@ fn close_all_asks_one_by_one() {
     e.click("Cancel");
     assert_eq!(e.app().ws.docs.len(), 1);
     assert!(e.dirty());
+}
+
+#[test]
+fn changed_file_is_offered_when_its_tab_is_shown() {
+    let (d, data, file) = setup("bir");
+    let other = d.path().join("b.txt");
+    fs::write(&other, "öteki").unwrap();
+    let mut e = start(&data, &[&file, &other]);
+    assert_eq!(e.text(), "öteki");
+    fs::write(&file, "dışarıdan").unwrap();
+    e.until("uyarı", |a| a.ws.docs.values().any(|d| d.alert.is_some()));
+    e.h.run_steps(5);
+    assert!(e.app().prompts.is_empty(), "arka plandaki sekme için sorulmaz");
+    e.app().open_target(file.clone(), None);
+    e.until("soru", |a| !a.prompts.is_empty());
+    e.click("Reload");
+    e.until("yükleme", |a| {
+        a.ws.active_doc().is_some_and(|d| !d.loading && d.alert.is_none())
+    });
+    assert_eq!(e.text(), "dışarıdan");
+    // Kaydedilmemiş değişiklikle: bendeki kalır.
+    e.type_text("x");
+    fs::write(&file, "üçüncü sürüm").unwrap();
+    e.until("soru", |a| !a.prompts.is_empty());
+    e.click("Keep mine");
+    e.h.run_steps(5);
+    assert!(e.app().prompts.is_empty() && e.dirty());
+    assert_eq!(e.text(), "xdışarıdan");
+}
+
+#[test]
+fn tab_menu_renames_the_file() {
+    use egui_kittest::kittest::Queryable;
+    let (d, data, file) = setup("içerik");
+    let taken = d.path().join("dolu.txt");
+    fs::write(&taken, "dolu").unwrap();
+    let mut e = start(&data, &[&file]);
+    e.type_text("x");
+    let name = file.file_name().unwrap().to_str().unwrap().to_owned();
+    e.h.get_by_role_and_label(egui::accesskit::Role::Tab, &name)
+        .click_secondary();
+    e.h.run_steps(4);
+    e.click("Rename…");
+    let field = |e: &mut Env, name: &str| {
+        let i = &mut e.app().renaming.as_mut().unwrap().name;
+        name.clone_into(i);
+        e.keys(Modifiers::NONE, Key::Enter);
+    };
+    // Yazılan, uzantıya dokunmadan adın yerini alır.
+    e.type_text("yeni");
+    assert_eq!(e.app().renaming.as_ref().unwrap().name, "yeni.txt");
+    // Var olan dosyanın üzerine yazılmaz, geçersiz ad reddedilir.
+    for bad in ["dolu.txt", "a/b.txt", ""] {
+        field(&mut e, bad);
+        assert!(e.app().renaming.as_ref().unwrap().error.is_some(), "{bad}");
+    }
+    assert_eq!(fs::read_to_string(&taken).unwrap(), "dolu");
+    field(&mut e, "yeni.rs");
+    assert!(e.app().renaming.is_none());
+    let to = d.path().join("yeni.rs");
+    assert!(!file.exists());
+    assert_eq!(fs::read_to_string(&to).unwrap(), "içerik");
+    // Yazılanlar ve kaydetme yeni adla sürer; ad değişikliği dışarıdan değişim sanılmaz.
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    e.h.run_steps(5);
+    {
+        let doc = e.app().ws.active_doc().unwrap();
+        assert_eq!(doc.path.as_deref(), Some(to.as_path()));
+        assert_eq!(doc.hl.language().name, "Rust");
+        assert!(doc.is_dirty() && doc.alert.is_none());
+    }
+    e.keys(CTRL, Key::S);
+    wait_saved(&mut e);
+    assert_eq!(fs::read_to_string(&to).unwrap(), "xiçerik");
+    assert!(!file.exists());
+    let recent = &e.app().state.recent;
+    assert!(recent.iter().any(|r| r.ends_with("yeni.rs")) && !recent.iter().any(|r| r.ends_with(&name)));
 }

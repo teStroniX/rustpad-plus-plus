@@ -3,6 +3,7 @@ use crate::app::App;
 use crate::commands::{self, Cmd};
 use crate::documents::{DiskAlert, DocId};
 use crate::i18n::T;
+use crate::prompts::Prompt;
 use crate::theme;
 use egui::{CursorIcon, Frame, Id, Margin, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 use rp_editor::Command;
@@ -88,6 +89,10 @@ impl App {
     fn alert_bar(&mut self, ui: &mut Ui, id: DocId) {
         let doc = &self.ws.docs[&id];
         let Some(alert) = doc.alert else { return };
+        // Aynı seçenekler o sırada pencerede soruluyor.
+        if matches!(self.prompts.front(), Some(Prompt::Changed { doc }) if *doc == id) {
+            return;
+        }
         let dirty = doc.is_dirty();
         let text = match alert {
             DiskAlert::Deleted => T::AlertDeleted,

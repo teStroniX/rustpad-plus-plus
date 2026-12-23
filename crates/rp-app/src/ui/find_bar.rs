@@ -126,9 +126,14 @@ impl App {
 
 /// Kutudaki metnin tamamını seçer.
 pub(super) fn select_all(ui: &Ui, id: Id, text: &str) {
+    select_chars(ui, id, text.chars().count());
+}
+
+/// Alanın ilk `n` karakterini seçer.
+pub(super) fn select_chars(ui: &Ui, id: Id, n: usize) {
     use egui::text::{CCursor, CCursorRange};
     let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
-    let end = CCursor::new(text.chars().count());
+    let end = CCursor::new(n);
     state
         .cursor
         .set_char_range(Some(CCursorRange::two(CCursor::new(0), end)));

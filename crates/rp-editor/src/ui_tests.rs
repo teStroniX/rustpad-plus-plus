@@ -312,6 +312,31 @@ fn mouse_selection() {
 }
 
 #[test]
+fn horizontal_bar_takes_the_pointer_from_the_text() {
+    let mut h = harness(&format!("|{}", "uzun satır ".repeat(60)));
+    let before = show(&h);
+    h.event(Event::PointerMoved(pos2(300.0, 200.0)));
+    h.step();
+    assert_eq!(h.output().platform_output.cursor_icon, egui::CursorIcon::Text);
+    // Çubuk, düşey çubukla aynı alt kenarda biter.
+    let main = h.state().out.response.as_ref().unwrap().rect;
+    let y = main.left_top().y + h.state().t.v.state.view.y + crate::scrollbar::SIZE / 2.0;
+    let (from, to) = (pos2(100.0, y), pos2(260.0, y));
+    h.event(Event::PointerMoved(from));
+    h.step();
+    assert_eq!(
+        h.output().platform_output.cursor_icon,
+        egui::CursorIcon::Default
+    );
+    button(&mut h, from, Modifiers::NONE, true);
+    h.event(Event::PointerMoved(to));
+    h.run_steps(3);
+    button(&mut h, to, Modifiers::NONE, false);
+    assert_eq!(show(&h), before, "metin seçilmemeli");
+    assert!(h.state().t.v.state.scroll.x > 100.0);
+}
+
+#[test]
 fn drag_auto_scrolls() {
     let mut a = t("|");
     a.b = lines(1000);
@@ -560,6 +585,31 @@ fn look_follows_the_options() {
     (o.caret_width, o.highlight_line, o.ruler) = (3.0, false, 20);
     h.run_steps(3);
     assert_eq!(shapes(&h), (1, 0, 1));
+}
+
+#[test]
+fn indent_guides_mark_levels_and_the_active_block() {
+    let mut h = harness("f {\n    if x {\n        a|\n\n        b\n    }\n}\n");
+    // (x, kalınlık) başına satır sayısı
+    let lines = |h: &H| {
+        let mut n = std::collections::BTreeMap::new();
+        for s in &h.output().shapes {
+            if let egui::Shape::LineSegment { points: [a, b], stroke } = &s.shape
+                && a.x == b.x
+                && b.y - a.y < 30.0
+            {
+                *n.entry((a.x.floor() as i32, stroke.width as i32)).or_insert(0) += 1;
+            }
+        }
+        n.into_iter().map(|((_, w), n)| (w, n)).collect::<Vec<_>>()
+    };
+    // Dış blok ince, imlecin bloğu kalın.
+    assert_eq!(lines(&h), [(1, 5), (2, 3)]);
+    key(&mut h, Modifiers::CTRL, Key::Home);
+    assert_eq!(lines(&h), [(2, 5), (1, 3)]);
+    h.state_mut().t.o.indent_guides = false;
+    h.run_steps(2);
+    assert_eq!(lines(&h), []);
 }
 
 #[test]

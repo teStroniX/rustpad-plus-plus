@@ -107,6 +107,8 @@ pub struct Document {
     pub save_again: Option<PathBuf>,
     pub close_after_save: bool,
     pub alert: Option<DiskAlert>,
+    /// Bu uyarı için pencere açıldı; uyarı kapanana dek yeniden sorulmaz.
+    pub asked: bool,
     pub backup: Option<BackupRef>,
     pub if_missing: IfMissing,
     eol_steps: Vec<EolStep>,
@@ -144,6 +146,7 @@ impl Document {
             save_again: None,
             close_after_save: false,
             alert: None,
+            asked: false,
             backup: None,
             if_missing: IfMissing::Error,
             eol_steps: vec![],

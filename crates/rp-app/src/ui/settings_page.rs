@@ -334,6 +334,13 @@ impl App {
         card(ui, p, Some(t(T::PageLook)), |ui| {
             check(ui, lang, T::LineNumbers, None, &mut s.line_numbers);
             check(ui, lang, T::HighlightLine, None, &mut s.highlight_line);
+            check(
+                ui,
+                lang,
+                T::IndentGuides,
+                Some(T::IndentGuidesHint),
+                &mut s.indent_guides,
+            );
             check(ui, lang, T::Whitespace, None, &mut s.show_whitespace);
             slide(
                 ui,
@@ -363,6 +370,7 @@ impl App {
             (s.auto_close, s.word_wrap) = (d.auto_close, d.word_wrap);
             (s.line_numbers, s.highlight_line) = (d.line_numbers, d.highlight_line);
             (s.show_whitespace, s.ruler) = (d.show_whitespace, d.ruler);
+            s.indent_guides = d.indent_guides;
             (s.caret_width, s.caret_blink) = (d.caret_width, d.caret_blink);
         });
     }

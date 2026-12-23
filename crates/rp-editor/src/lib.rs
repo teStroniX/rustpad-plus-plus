@@ -7,6 +7,7 @@ mod columns;
 mod commands;
 mod geo;
 mod input;
+mod guides;
 mod layout;
 mod mapping;
 mod metrics;
@@ -89,6 +90,8 @@ pub struct EditorOptions {
     pub insert_spaces: bool,
     pub word_wrap: bool,
     pub show_whitespace: bool,
+    /// Girinti düzeylerinin renkli dikey çizgileri.
+    pub indent_guides: bool,
     pub line_numbers: bool,
     pub minimap: bool,
     pub read_only: bool,

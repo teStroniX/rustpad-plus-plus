@@ -15,6 +15,7 @@ use crate::pick::{Pick, PickAction};
 use crate::prompts::{Answer, Prompt};
 use crate::quick::Quick;
 use crate::relocate::{Item, Relocations, Step, Target};
+use crate::rename::Renaming;
 use crate::sealing::Sealing;
 use crate::search::{Find, SearchMsg};
 use crate::session::Session;
@@ -94,6 +95,7 @@ pub struct App {
     pub prompts: VecDeque<Prompt>,
     /// Açıksa "satıra git" kutusunun metni.
     pub goto_input: Option<String>,
+    pub renaming: Option<Renaming>,
     pub settings_open: bool,
     pub settings_ui: SettingsUi,
     pub about_open: bool,
@@ -182,6 +184,7 @@ impl App {
             pick: None,
             prompts: VecDeque::new(),
             goto_input: None,
+            renaming: None,
             settings_open: false,
             settings_ui: SettingsUi::default(),
             about_open: false,
@@ -263,6 +266,7 @@ impl App {
             insert_spaces: self.settings.insert_spaces,
             word_wrap: self.settings.word_wrap,
             show_whitespace: self.settings.show_whitespace,
+            indent_guides: self.settings.indent_guides,
             line_numbers: self.settings.line_numbers,
             minimap: self.settings.minimap,
             read_only: doc.loading,
@@ -480,12 +484,16 @@ impl App {
             Msg::Restored { doc, result } => self.on_restored(doc, result),
             Msg::Saved { doc, outcome } => self.on_saved(doc, outcome),
             Msg::Disk(changes) => {
-                for (id, old, now) in changes {
+                for (id, path, old, now) in changes {
                     let Some(d) = self.ws.docs.get_mut(&id) else {
                         continue;
                     };
-                    // Denetim sürerken belge kaydedildiyse sonuç eskidir.
-                    if d.stamp != Some(old) || d.saving.is_some() || d.loading {
+                    // Denetim sürerken belge kaydedildiyse ya da adı değiştiyse sonuç eskidir.
+                    if d.stamp != Some(old)
+                        || d.path != Some(path)
+                        || d.saving.is_some()
+                        || d.loading
+                    {
                         continue;
                     }
                     let alert = Some(now.map_or(DiskAlert::Deleted, DiskAlert::Changed));
@@ -734,7 +742,11 @@ impl App {
     }
 
     pub fn has_modal(&self) -> bool {
-        !self.prompts.is_empty() || self.pick.is_some() || self.goto_input.is_some() || self.about_open
+        !self.prompts.is_empty()
+            || self.pick.is_some()
+            || self.goto_input.is_some()
+            || self.renaming.is_some()
+            || self.about_open
     }
 
     /// Yolu açar: klasörse kenar paneline, olmayan dosyaysa yeni belgeye.
@@ -791,6 +803,7 @@ impl eframe::App for App {
             ctx.request_repaint();
         }
         self.pump(ctx, frame);
+        self.ask_changed();
         self.reap_terminals();
         self.restart_run(ctx);
         if let Some(d) = self.quick_dialog.take() {

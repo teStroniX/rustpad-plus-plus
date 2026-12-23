@@ -1,6 +1,6 @@
 //! Belgelerin yaşam döngüsü: açma, kaydetme, kapatma, oturum yedeği ve çıkış.
 use crate::app::{App, parent_dir};
-use crate::documents::{BackupRef, DocId, Document, Goto, IfMissing, Marks, Pane, Tab, path_key};
+use crate::documents::{BackupRef, DiskAlert, DocId, Document, Goto, IfMissing, Marks, Pane, Tab, path_key};
 use crate::files::{self, DialogRequest, Expect, Opened, SaveOutcome};
 use crate::i18n::{T, fill};
 use crate::jobs::{DialogResult, Fault, Msg};
@@ -361,6 +361,31 @@ impl App {
         files::load(&self.jobs, d, path, d.encoding_manual, None, known);
     }
 
+    /// Dışarıda değişen dosya için pencere açar. Yalnızca görünen belge için sorulur; arka
+    /// plandaki sekmeler gösterilince sıra onlara gelir.
+    pub fn ask_changed(&mut self) {
+        for d in self.ws.docs.values_mut().filter(|d| d.alert.is_none()) {
+            d.asked = false;
+        }
+        let docs = &self.ws.docs;
+        let changed = |id: &DocId| matches!(docs.get(id).and_then(|d| d.alert), Some(DiskAlert::Changed(_)));
+        // Çıkışı bu soru bekletmez; değişiklik oturumla birlikte korunur.
+        let quits = self.quit != Quit::No;
+        self.prompts
+            .retain(|p| !matches!(p, Prompt::Changed { doc } if quits || !changed(doc)));
+        if self.has_modal() || self.settings_open || self.dialog_open || quits {
+            return;
+        }
+        let Some(id) = self.ws.active_id().filter(|id| changed(id)) else {
+            return;
+        };
+        let d = self.ws.docs.get_mut(&id).filter(|d| !d.asked && !d.loading);
+        if let Some(d) = d {
+            d.asked = true;
+            self.prompts.push_back(Prompt::Changed { doc: id });
+        }
+    }
+
     // --- Kaydetme ---
 
     pub fn save_doc(&mut self, id: DocId, frame: &Frame) {
@@ -586,6 +611,10 @@ impl App {
         match (p, a) {
             (Prompt::Reload { doc, encoding }, Answer::Primary) => self.reload(doc, encoding),
             (Prompt::Reload { .. }, _) => {}
+            (Prompt::Changed { doc }, Answer::Primary) => self.reload(doc, None),
+            (Prompt::Changed { doc }, Answer::Secondary) => self.keep_mine(doc),
+            // Karar sonraya kalır; editörün üstündeki uyarı durur.
+            (Prompt::Changed { .. }, Answer::Cancel) => {}
             (
                 Prompt::Close { doc }
                 | Prompt::Conflict { doc, .. }
