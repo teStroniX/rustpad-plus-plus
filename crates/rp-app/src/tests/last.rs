@@ -218,7 +218,8 @@ fn f4_focus_keys_split_the_batch() {
     assert_eq!(e.text(), format!("z{original}"));
     e.keys(CTRL, Key::Z);
 
-    let mut keys = vec![key(Key::G, CTRL)];
+    let (m, k) = super::goto_line();
+    let mut keys = vec![key(k, m)];
     keys.extend(typed("4"));
     keys.push(key(Key::Enter, NONE));
     keys.extend(typed("x"));
@@ -233,7 +234,8 @@ fn f4_focus_keys_split_the_batch() {
     batch(&mut e, keys);
     assert!(e.text().starts_with("a\nb\nc\nxm\n") && e.text().contains("nd\n"));
     // Değiştir alanına Sekme ile geçilir.
-    e.keys(CTRL, Key::H);
+    let (m, k) = super::replace();
+    e.keys(m, k);
     e.app().find.query.pattern.clear();
     let mut keys = typed("u");
     keys.push(key(Key::Tab, NONE));
@@ -243,6 +245,7 @@ fn f4_focus_keys_split_the_batch() {
     assert_eq!(e.text(), before);
 }
 
+#[cfg(not(target_os = "macos"))]
 #[test]
 fn f4_menu_letters_split_the_batch() {
     let d = dir("");

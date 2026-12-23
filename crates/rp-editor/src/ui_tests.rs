@@ -201,7 +201,9 @@ fn altgr_types_and_app_shortcuts_pass_through() {
     key(&mut h, Modifiers::NONE, Key::F3);
     key(&mut h, Modifiers::ALT, Key::ArrowUp);
     let pressed = |e: &&Event| matches!(e, Event::Key { pressed: true, .. });
-    assert_eq!(h.state().left.iter().filter(pressed).count(), ours.len() + 2);
+    // macOS'ta ⌥↑ imleci taşır.
+    let others = if cfg!(target_os = "macos") { 1 } else { 2 };
+    assert_eq!(h.state().left.iter().filter(pressed).count(), ours.len() + others);
     h.state_mut().left.clear();
     key(&mut h, Modifiers::NONE, Key::ArrowLeft);
     key(&mut h, Modifiers::CTRL, Key::Z);

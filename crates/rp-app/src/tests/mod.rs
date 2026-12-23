@@ -126,7 +126,7 @@ impl Env {
     }
     pub fn click(&mut self, label: &str) {
         use egui_kittest::kittest::Queryable;
-        self.h.get_by_label(label).click();
+        self.h.get_by_label(&local(label)).click();
         self.h.run_steps(4);
     }
     /// Yedeği hemen yazdırır ve bitmesini bekler.
@@ -148,5 +148,33 @@ fn other_case(p: &std::path::Path) -> std::path::PathBuf {
         p.to_string_lossy().to_uppercase().into()
     } else {
         p.to_path_buf()
+    }
+}
+
+const MAC: bool = cfg!(target_os = "macos");
+
+/// Etiketteki kısayolun bu sistemdeki yazılışı.
+fn local(label: &str) -> String {
+    if MAC {
+        label.replace("Ctrl+Shift+", "⇧⌘").replace("Ctrl+", "⌘")
+    } else {
+        label.into()
+    }
+}
+
+/// Satıra git ve değiştir macOS'ta başka tuşlardadır.
+fn goto_line() -> (egui::Modifiers, egui::Key) {
+    let more = if MAC {
+        egui::Modifiers::ALT
+    } else {
+        egui::Modifiers::NONE
+    };
+    (egui::Modifiers::COMMAND | more, egui::Key::G)
+}
+fn replace() -> (egui::Modifiers, egui::Key) {
+    if MAC {
+        (egui::Modifiers::COMMAND | egui::Modifiers::ALT, egui::Key::F)
+    } else {
+        (egui::Modifiers::COMMAND, egui::Key::H)
     }
 }

@@ -328,6 +328,21 @@ fn alt(e: &mut Env, k: Key, pressed: bool) {
     batch(e, vec![ev]);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn option_key_only_types() {
+    use egui_kittest::kittest::Queryable;
+    let d = dir("");
+    let mut e = start(&d.data, &[]);
+    batch(&mut e, vec![key(Key::F, Modifiers::ALT), text("ƒ")]);
+    alt(&mut e, Key::AltLeft, true);
+    alt(&mut e, Key::AltLeft, false);
+    batch(&mut e, vec![key(Key::Q, Modifiers::ALT), text("@")]);
+    assert_eq!(e.text(), "ƒ@");
+    assert!(e.h.query_by_label_contains("Reload from disk").is_none());
+}
+
+#[cfg(not(target_os = "macos"))]
 #[test]
 fn c_alt_letters_open_menus() {
     use egui_kittest::kittest::Queryable;
@@ -482,7 +497,11 @@ fn toolbar_runs_commands_and_keeps_the_keyboard() {
     assert!(e.dirty());
     e.click("Undo (Ctrl+Z)");
     assert_eq!(e.text(), "bir");
-    e.click("Redo (Ctrl+Y)");
+    e.click(if super::MAC {
+        "Redo (⇧⌘Z)"
+    } else {
+        "Redo (Ctrl+Y)"
+    });
     assert_eq!(e.text(), "xbir");
     // Düğmeden sonra yazı yine editöre gider.
     e.type_text("y");
@@ -505,7 +524,7 @@ fn narrow_toolbar_moves_the_rest_into_a_menu() {
     assert!(e.h.query_by_label("More tools").is_none());
     e.h.set_size(egui::vec2(400.0, 500.0));
     e.h.run_steps(3);
-    assert!(e.h.query_by_label("New (Ctrl+N)").is_some());
+    assert!(e.h.query_by_label(&super::local("New (Ctrl+N)")).is_some());
     assert!(e.h.query_by_label("Minimap").is_none());
     e.click("More tools");
     let item = e.h.get_by_label_contains("Minimap");
@@ -515,7 +534,7 @@ fn narrow_toolbar_moves_the_rest_into_a_menu() {
     // Menüden kapatılabilir.
     e.app().settings.toolbar = false;
     e.h.run_steps(3);
-    assert!(e.h.query_by_label("New (Ctrl+N)").is_none());
+    assert!(e.h.query_by_label(&super::local("New (Ctrl+N)")).is_none());
 }
 
 #[test]

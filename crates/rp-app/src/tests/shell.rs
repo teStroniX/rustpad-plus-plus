@@ -244,7 +244,8 @@ fn bookmarks_and_goto_line() {
     let frame = eframe::Frame::_new_kittest();
     e.app().run(Cmd::Edit(Command::ToggleBookmark), &ctx, &frame);
     assert_eq!(e.app().ws.active_tab().unwrap().view.bookmarks().len(), 1);
-    e.keys(CTRL, Key::G);
+    let (m, k) = super::goto_line();
+    e.keys(m, k);
     e.type_text("2");
     e.keys(Modifiers::NONE, Key::Enter);
     e.app().run(Cmd::Op(Op::DeleteLines), &ctx, &frame);

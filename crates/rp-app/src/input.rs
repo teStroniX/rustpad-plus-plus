@@ -224,10 +224,13 @@ mod tests {
             assert_eq!(count(k, Focus::Editor), editor, "{k:?}");
             assert_eq!(count(k, Focus::Field), field, "{k:?}");
         }
-        // Alt+harf kendi metniyle kalır, sonrası bekler.
+        // Alt+harf kendi metniyle kalır, sonrası bekler. macOS'ta ⌥ yalnızca yazar.
         let mut all = vec![ev(Key::F, Modifiers::ALT, true), text("f")];
         all.extend(c());
         let f = frames(all, Focus::Editor);
-        assert_eq!(f.iter().map(Vec::len).collect::<Vec<_>>(), [2, 2]);
+        assert_eq!(
+            f.iter().map(Vec::len).collect::<Vec<_>>(),
+            if MAC { vec![4] } else { vec![2, 2] }
+        );
     }
 }

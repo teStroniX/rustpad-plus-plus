@@ -617,6 +617,11 @@ mod tests {
         assert_eq!(f.results.as_ref().unwrap().key, key(1));
     }
 
+    /// Beklemenin üçte ikisi geçmiş gibi yapar; gerçek uyku yüklü makinede uzayabilir.
+    fn wait_a_little(f: &mut Find) {
+        f.edited_at = f.edited_at.map(|t| t - EDIT_DEBOUNCE * 2 / 3);
+    }
+
     #[test]
     fn typing_during_a_scan_keeps_matches_and_debounce() {
         let (mut f, jobs, _rx) = find();
@@ -633,9 +638,9 @@ mod tests {
         let old = f.scan.id;
         assert!(f.refresh(&jobs, key(1), &s).is_some());
         // Her düzenleme beklemeyi yeniden başlatır.
-        std::thread::sleep(EDIT_DEBOUNCE * 2 / 3);
+        wait_a_little(&mut f);
         f.on_edit(key(1), &[EditSpan::from(&insert())]);
-        std::thread::sleep(EDIT_DEBOUNCE * 2 / 3);
+        wait_a_little(&mut f);
         assert!(f.refresh(&jobs, key(2), &s).is_some());
         assert_eq!(f.scan.id, old);
         std::thread::sleep(EDIT_DEBOUNCE);
