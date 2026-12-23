@@ -76,7 +76,9 @@ jobs:
 
   macos:
     needs: version
-    runs-on: macos-latest
+    # The app is built for both processors. The tests run on Apple silicon, so this tries the
+    # Intel half; these machines also have shorter queues.
+    runs-on: macos-15-intel
     timeout-minutes: 60
     defaults:
       run:
