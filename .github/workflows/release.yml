@@ -20,6 +20,8 @@ defaults:
 jobs:
   check:
     uses: ./.github/workflows/check.yml
+    with:
+      macos: true
 
   version:
     runs-on: ubuntu-latest

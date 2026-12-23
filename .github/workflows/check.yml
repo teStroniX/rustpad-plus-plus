@@ -1,4 +1,5 @@
-# Tests every push on the three systems. The release workflow uses it too.
+# Tests every push on Windows and Linux. The release workflow also runs it on macOS, whose machines
+# are too often busy to wait for on every push.
 name: Check
 
 on:
@@ -6,6 +7,10 @@ on:
     branches: ["**"]
   pull_request:
   workflow_call:
+    inputs:
+      macos:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -22,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-22.04, macos-latest]
+        os: ${{ fromJSON(inputs.macos && '["windows-latest", "ubuntu-22.04", "macos-latest"]' || '["windows-latest", "ubuntu-22.04"]') }}
         task: [lint, test]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
