@@ -230,6 +230,8 @@ impl Chord {
         let function = function.is_some_and(|(first, k)| (first..first + 24).contains(&k));
         match self.key {
             Key::C | Key::X | Key::V if self.ctrl => Some(T::KeyClipboard),
+            // macOS'ta ⌥Esc karakter yazmaz; Windows'ta Alt+Esc pencere değiştirir.
+            Key::Escape if MAC && self.alt && !self.ctrl => None,
             _ if self.alt && !self.ctrl => Some(T::KeyAltMenus),
             _ if !self.ctrl && !function => Some(T::KeyNeedsCtrl),
             _ => None,
@@ -855,6 +857,7 @@ mod tests {
             ("Shift+A", true),
             ("Ctrl+V", true),
             ("Ctrl+Alt+K", false),
+            ("Alt+Escape", !MAC),
         ] {
             assert_eq!(Chord::parse(c).is_none(), bad, "{c}");
         }
@@ -877,7 +880,8 @@ mod tests {
     fn no_alt_only_character_shortcuts() {
         for d in COMMANDS {
             for k in d.keys {
-                assert!(!k.alt || k.ctrl, "{:?}", d.cmd);
+                let types = !(MAC && k.key == Key::Escape);
+                assert!(!k.alt || k.ctrl || !types, "{:?}", d.cmd);
                 // Pano kısayolları egui tarafından olaya çevrilir.
                 assert!(!(k.ctrl && !k.alt && !k.shift && matches!(k.key, Key::C | Key::X | Key::V)));
             }
