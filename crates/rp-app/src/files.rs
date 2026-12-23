@@ -1,5 +1,6 @@
 //! Dosya açma/kaydetme ve sistem pencereleri. Hepsi arka planda çalışır.
 use crate::documents::{DocId, Document};
+use crate::git::{GitMsg, Head};
 use crate::jobs::{DialogResult, Fault, Jobs, Msg};
 use crate::vault::{self, Secret};
 use age::secrecy::{ExposeSecret, SecretString};
@@ -272,6 +273,8 @@ struct WatchState {
     files: Watched,
     /// Büyümesi beklenenler; pencere arkadayken de bakılır.
     followed: Watched,
+    /// Açık belgelerin Git depoları ve bilinen HEAD'leri.
+    heads: Vec<(PathBuf, Head)>,
     focused: bool,
     poke: bool,
     stop: bool,
@@ -290,7 +293,7 @@ impl Watcher {
             let mut told: Vec<DiskChange> = vec![];
             let mut checked = Instant::now();
             loop {
-                let files = {
+                let (files, heads) = {
                     let wait = |followed: &Watched| {
                         if followed.is_empty() {
                             interval
@@ -307,16 +310,22 @@ impl Watcher {
                         return;
                     }
                     let due = g.focused && checked.elapsed() >= interval;
-                    let mut files = g.followed.clone();
+                    let (mut files, mut heads) = (g.followed.clone(), vec![]);
                     if std::mem::take(&mut g.poke) || due {
                         checked = Instant::now();
                         files.extend(g.files.iter().cloned());
+                        heads.clone_from(&g.heads);
                     }
-                    if files.is_empty() {
+                    if files.is_empty() && heads.is_empty() {
                         continue;
                     }
-                    files
+                    (files, heads)
                 };
+                let moved = heads.into_iter().filter(|(dir, old)| Head::of(dir) != *old);
+                let moved: Vec<_> = moved.map(|h| h.0).collect();
+                if !moved.is_empty() {
+                    jobs.send(Msg::Git(GitMsg::Moved(moved)));
+                }
                 let changed = changes(&files);
                 // Bu turda bakılmayan dosyaların bildirimi de unutulmaz.
                 told.retain(|t| changed.contains(t) || !files.iter().any(|f| f.0 == t.0));
@@ -328,6 +337,11 @@ impl Watcher {
             }
         });
         Self(shared)
+    }
+    pub fn watch_heads(&self, heads: Vec<(PathBuf, Head)>) {
+        if let Ok(mut g) = self.0.0.lock() {
+            g.heads = heads;
+        }
     }
     /// `poke`: hemen denetle (pencere odağı aldı).
     pub fn update(&self, files: Watched, followed: Watched, focused: bool, mut poke: bool) {

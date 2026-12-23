@@ -17,6 +17,7 @@ mod follow;
 mod fonts;
 mod fsutil;
 mod fuzzy;
+mod git;
 mod i18n;
 mod icon;
 mod input;

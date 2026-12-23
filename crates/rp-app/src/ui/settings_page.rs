@@ -366,6 +366,7 @@ impl App {
                 &mut s.indent_guides,
             );
             check(ui, lang, T::Folding, Some(T::FoldingHint), &mut s.folding);
+            check(ui, lang, T::GitMarks, Some(T::GitMarksHint), &mut s.git_marks);
             check(ui, lang, T::Whitespace, None, &mut s.show_whitespace);
             slide(
                 ui,
@@ -396,6 +397,7 @@ impl App {
             (s.line_numbers, s.highlight_line) = (d.line_numbers, d.highlight_line);
             (s.show_whitespace, s.ruler) = (d.show_whitespace, d.ruler);
             (s.indent_guides, s.folding) = (d.indent_guides, d.folding);
+            s.git_marks = d.git_marks;
             (s.caret_width, s.caret_blink) = (d.caret_width, d.caret_blink);
         });
     }

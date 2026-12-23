@@ -413,6 +413,22 @@ impl EditorView {
         } else {
             vec![]
         };
+        let changes = self.changes.as_ref().filter(|_| self.diff.is_none());
+        for r in changes.iter().flat_map(|_| &self.caches.frame.rows) {
+            let Some(k) = changes.and_then(|d| d.kind_of(r.row.line)) else {
+                continue;
+            };
+            let (x, color) = (rect.right(), t.diff.ticks[k as usize]);
+            if k != DiffKind::Removed {
+                let bar = Rect::from_min_max(pos2(x - 3.0, r.y), pos2(x, r.y + m.row_h));
+                p.rect_filled(bar, 0.0, color);
+            } else if r.row.is_first() {
+                // Silinen satırların yeri: sınırda küçük bir ok.
+                let y = r.y.max(rect.top() + 4.0);
+                let tip = vec![pos2(x - 6.0, y - 4.0), pos2(x, y), pos2(x - 6.0, y + 4.0)];
+                p.add(egui::Shape::convex_polygon(tip, color, Stroke::NONE));
+            }
+        }
         for r in self.caches.frame.rows.iter().filter(|r| r.row.is_first()) {
             if self.has_bookmark(&r.row.lr) {
                 let c = pos2(rect.left() + MARK_W / 2.0, r.y + m.row_h / 2.0);

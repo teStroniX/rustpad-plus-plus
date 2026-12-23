@@ -173,6 +173,7 @@ pub struct EditorView {
     /// Sıralı bayt konumları (satır başları).
     bookmarks: Vec<usize>,
     diff: Option<Arc<DiffLayer>>,
+    changes: Option<Arc<DiffLayer>>,
     folds: folds::Folds,
     /// Süzmede görünmeyen satırlar.
     filter: Option<Arc<Hidden>>,
@@ -189,6 +190,7 @@ impl Default for EditorView {
             active_match: None,
             bookmarks: vec![],
             diff: None,
+            changes: None,
             folds: Default::default(),
             filter: None,
             state: Default::default(),

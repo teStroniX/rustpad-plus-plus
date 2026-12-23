@@ -5,6 +5,7 @@ use crate::{DiffLayer, EditorTheme, EditorView, nav};
 use egui::{Color32, Id, Rect, Sense, pos2, vec2};
 use rp_text::Snapshot;
 use std::ops::Range;
+use std::sync::Arc;
 
 pub const SIZE: f32 = 12.0;
 const MIN_THUMB: f32 = 24.0;
@@ -42,6 +43,7 @@ struct TickKey {
     /// Listelerin ucuz parmak izi.
     marks: [(usize, usize, usize, usize); 2],
     map: (usize, usize),
+    changes: usize,
 }
 
 #[derive(Default)]
@@ -88,11 +90,11 @@ fn ticks(s: &Snapshot, d: &RowMap, n: usize, at: impl Fn(usize) -> usize, h: f32
 
 /// Fark işaretleri: (y, `DiffKind` bitleri), piksel başına en fazla bir işaret. Büyük belgede farklı
 /// türden komşu farklar aynı piksele düşer; hiçbiri diğerini gizlememelidir.
-fn diff_ticks(d: &DiffLayer, lines: usize, h: f32) -> Vec<(f32, u8)> {
+fn diff_ticks(d: &DiffLayer, map: &RowMap, lines: usize, h: f32) -> Vec<(f32, u8)> {
     let rows = (h / 2.0).max(1.0) as usize;
-    let total = d.rows(lines);
+    let total = map.rows(lines);
     // Büyük silmeden sonraki karede katman henüz eski satırları gösterebilir.
-    let y = |l: usize| (d.row_of(l) * rows / total).min(rows - 1);
+    let y = |l: usize| (map.row_of(l) * rows / total).min(rows - 1);
     let mut kinds = vec![0u8; rows];
     for (r, k) in &d.lines {
         for i in &mut kinds[y(r.start)..=y(r.end.max(r.start + 1) - 1)] {
@@ -217,13 +219,14 @@ impl EditorView {
                 print_of(bs.len(), |i| bs[i], bs.as_ptr() as usize),
             ],
             map: map.id(),
+            changes: self.changes.as_ref().map_or(0, |d| Arc::as_ptr(d) as usize),
         };
         let c = &mut self.caches.ticks;
         if c.key.as_ref() != Some(&key) {
             c.matches = ticks(s, &map, ms.len(), |i| ms[i].start, h);
             c.bookmarks = ticks(s, &map, bs.len(), |i| bs[i], h);
-            let d = map.diff.as_deref();
-            c.diff = d.map(|d| diff_ticks(d, key.lines, h)).unwrap_or_default();
+            let d = map.diff.as_deref().or(self.changes.as_deref());
+            c.diff = d.map(|d| diff_ticks(d, &map, key.lines, h)).unwrap_or_default();
             c.key = Some(key);
         }
     }
@@ -259,7 +262,11 @@ mod tests {
         d.mark(150_000..150_001, Changed);
         d.mark(150_001..150_002, Removed);
         d.mark(150_010..150_011, Added);
-        let t = diff_ticks(&d, 300_000, 400.0);
+        let map = RowMap {
+            diff: Some(Arc::new(d.clone())),
+            hidden: None,
+        };
+        let t = diff_ticks(&d, &map, 300_000, 400.0);
         assert_eq!(t, [(200.0, 0b111)]);
     }
 

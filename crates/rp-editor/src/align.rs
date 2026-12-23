@@ -86,6 +86,10 @@ impl DiffLayer {
     pub(crate) fn rows(&self, lines: usize) -> usize {
         lines + self.extra()
     }
+    /// İşaretli satırlar, sırayla.
+    pub fn marks(&self) -> impl Iterator<Item = &(Range<usize>, DiffKind)> {
+        self.lines.iter()
+    }
     pub(crate) fn kind_of(&self, line: usize) -> Option<DiffKind> {
         let i = self.lines.partition_point(|l| l.0.end <= line);
         self.lines.get(i).filter(|l| l.0.start <= line).map(|l| l.1)
@@ -108,6 +112,12 @@ impl DiffLayer {
 }
 
 impl EditorView {
+    /// Kaydedilmiş bir sürüme göre değişen satırlar; yalnızca kenarda ve kaydırma çubuğunda
+    /// gösterilir. `Removed`, satırın hemen üstünde silinmiş satırlar olduğunu anlatır.
+    pub fn set_changes(&mut self, d: Option<Arc<DiffLayer>>) {
+        self.changes = d;
+    }
+
     /// Fark katmanını ayarlar. Satırlar hizalı kalsın diye sözcük kaydırma kapalı olmalıdır.
     pub fn set_diff(&mut self, d: Option<Arc<DiffLayer>>) {
         if d.is_none() && self.diff.is_some() {

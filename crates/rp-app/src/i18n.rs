@@ -158,6 +158,8 @@ strings! {
     MacroTimes: "{0} kez oynat", "Play {0} times";
     MacroToEnd: "Belgenin sonuna kadar oynat", "Play to the end of the document";
     MacroTimesHint: "Kaç kez oynatılsın? Bir sayı yazın", "How many times? Type a number";
+    GitMarks: "Git işaretleri", "Git marks";
+    GitMarksHint: "Son commit'ten beri değişen satırları kenarda gösterir; F7 sonrakine gider", "Marks the lines changed since the last commit; F7 goes to the next one";
     CompleteWord: "Sözcüğü tamamla", "Complete word";
     Keyword: "Anahtar sözcük", "Keyword";
     Completion: "Sözcük önerileri", "Word suggestions";

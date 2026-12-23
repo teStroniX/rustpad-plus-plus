@@ -217,6 +217,8 @@ pub struct Settings {
     pub indent_guides: bool,
     /// Satır numaralarının yanında blokları kapatıp açan oklar.
     pub folding: bool,
+    /// Son commit'ten beri değişen satırlar kenarda işaretlenir.
+    pub git_marks: bool,
     /// Kod yazarken öneri listesi kendiliğinden açılır.
     pub completion: bool,
     pub line_numbers: bool,
@@ -269,6 +271,7 @@ impl Default for Settings {
             show_whitespace: false,
             indent_guides: true,
             folding: true,
+            git_marks: true,
             completion: true,
             line_numbers: true,
             minimap: false,

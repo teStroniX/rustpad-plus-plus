@@ -88,6 +88,7 @@ pub struct App {
     pub quick: Quick,
     pub completion: crate::complete::Completion,
     pub macros: crate::macros::Macros,
+    pub git: crate::git::Git,
     /// Kolay erişim listesinin son karedeki yeri; bırakılan dosyalar oraya eklenir.
     pub quick_area: QuickArea,
     pub sealing: Sealing,
@@ -115,7 +116,7 @@ pub struct App {
     pub open_terminal: TerminalLauncher,
     pub terminals: Terminals,
     pub closed: Vec<PathBuf>,
-    watcher: Watcher,
+    pub watcher: Watcher,
     was_focused: bool,
     /// Arayüzde tıklanan komutlar; kare sonunda çalışır.
     pub queue: Vec<Cmd>,
@@ -182,6 +183,7 @@ impl App {
             quick,
             completion: Default::default(),
             macros: Default::default(),
+            git: Default::default(),
             quick_area: QuickArea::default(),
             sealing: Sealing::default(),
             quick_dialog: None,
@@ -520,6 +522,7 @@ impl App {
             Msg::Filtered(r) => self.on_filtered(r),
             Msg::Table(m) => self.on_table(m),
             Msg::Tree(m) => self.on_tree(m),
+            Msg::Git(m) => self.on_git(m),
             Msg::Words(w) => {
                 self.on_words(w);
             }
@@ -844,6 +847,7 @@ impl eframe::App for App {
         self.pump_macro(ctx);
         self.shortcuts(ctx, frame);
         self.lifecycle(ctx, frame);
+        self.sync_git();
         self.watch_disk(ctx);
         self.remember_window(ctx);
         if let Some(d) = self.toasts.expire() {
