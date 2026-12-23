@@ -229,6 +229,7 @@ impl EditorView {
     }
 
     /// Görünen satırları yerleştirir; renklendirme bitmediyse `true`.
+    #[expect(clippy::too_many_arguments)]
     fn lay_out(
         &mut self,
         ctx: &egui::Context,

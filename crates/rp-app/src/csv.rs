@@ -13,7 +13,7 @@ const MAX_STRAY: usize = 20;
 /// Bir kaydın ekranda ve sıralamada okunan bölümü.
 pub const MAX_RECORD: usize = 256 << 10;
 
-pub const DELIMITERS: [u8; 4] = [b',', b';', b'\t', b'|'];
+pub const DELIMITERS: [u8; 4] = *b",;\t|";
 
 /// Kayıtların başlangıçları. Tırnak içindeki satır sonu kaydı bölmez.
 pub fn index(s: &Snapshot, delim: u8, cancel: &Cancel) -> Vec<usize> {

@@ -144,7 +144,8 @@ impl JsonTree {
         });
         jobs.spawn(
             move |_| {
-                let done = Some(work(&cancel)).filter(|_| !cancel.is_cancelled());
+                let done = work(&cancel);
+                let done = (!cancel.is_cancelled()).then_some(done);
                 Msg::Tree(TreeMsg { id, done })
             },
             move || Msg::Tree(TreeMsg { id, done: None }),

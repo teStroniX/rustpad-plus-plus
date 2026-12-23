@@ -71,6 +71,10 @@ To make it the default app for a file type, select a file in Finder, choose File
 - **Line operations:** duplicate, delete, move, join and reverse lines; remove duplicate or empty lines; sort ascending, descending or naturally (`a2` before `a10`).
 - **Text operations:** upper, lower, title and inverted case; trim leading or trailing spaces; convert between tabs and spaces; toggle comments with the syntax of the language.
 - **Typing help:** automatic indentation, automatic closing of brackets and quotes, matching bracket highlighting and jumping.
+- **Word suggestions** while you write code, from the open documents and the keywords of the language. Tab accepts; Ctrl+Space opens the list anywhere.
+- **Macros:** record what you type, your cursor movements, searches and line operations, then replay them once, any number of times or to the end of the document. One undo takes back the whole replay.
+- **Folding** closes and opens blocks with the arrows next to the line numbers.
+- **Git marks** show the lines added, changed or removed since the last commit, next to the text and on the scroll bar. Git must be installed.
 - **Indent guides** in a different color for each level. The block around the cursor stands out, so you can see where it starts and ends. The step is detected from the file. A toolbar button turns them on or off.
 - **Bookmarks** on lines, which move with the text.
 - Undo and redo for all of these, including operations on the whole document.
@@ -81,6 +85,12 @@ To make it the default app for a file type, select a file in Finder, choose File
 - Every match can be marked in the text, and the number of matches is shown.
 - **Find in folder** lists the results by file and can follow the rules in `.gitignore`.
 - Go to a line, or to a line and column.
+
+### Log files
+
+- **Follow** a file that is still being written: new lines appear by themselves and the view stays at the end. The document is read-only meanwhile.
+- Error, warning and debug lines have their own colors.
+- **Show only matching lines** hides every line that does not contain the text or regular expression you type. It works in any file and keeps up with a log you follow.
 
 ### Files, tabs and panels
 
@@ -98,6 +108,12 @@ To make it the default app for a file type, select a file in Finder, choose File
 - **Preview** a Markdown file on its own or next to the text. Side by side, the preview follows your typing and scrolling.
 - Headings, lists, task lists, tables, quotes, notes and highlighted code blocks, in the colors of the theme. Images are shown as links.
 - Links to other files open in a tab, and web links open in the browser.
+
+### CSV and JSON
+
+- **CSV as a table**, on its own or next to the text: aligned columns, a fixed header, sorting by number, date or text, and filtering in all columns or one. The delimiter is detected. Sorting and filtering change only the view, not the file.
+- **JSON as a tree**, on its own or next to the text: open and close branches, search fields and values, and copy a value or the path of a field, such as `$.orders[3].total`.
+- Double-click a cell or a value to go to it in the text.
 
 ### Safety of your work
 
@@ -159,7 +175,7 @@ To make it the default app for a file type, select a file in Finder, choose File
 
 These are the defaults; change them in Settings > Shortcuts. The command palette lists the rest.
 
-On macOS, use ⌘ instead of Ctrl and ⌥ instead of Alt. These differ: replace ⌥⌘F, next / previous match ⌘G / ⇧⌘G, go to line ⌥⌘G, move line ⌥⇧⌘↑ / ↓, toggle comment ⌘/, full screen ⇧⌘↩, next / previous tab ⌃Tab / ⌃⇧Tab. ⌥← / → moves by word, ⌘← / → to the ends of the line and ⌘↑ / ↓ to the ends of the document.
+On macOS, use ⌘ instead of Ctrl and ⌥ instead of Alt. These differ: replace ⌥⌘F, next / previous match ⌘G / ⇧⌘G, go to line ⌥⌘G, move line ⌥⇧⌘↑ / ↓, toggle comment ⌘/, full screen ⇧⌘↩, fold ⌥⌘M, suggest words ⌥Esc, next / previous tab ⌃Tab / ⌃⇧Tab. ⌥← / → moves by word, ⌘← / → to the ends of the line and ⌘↑ / ↓ to the ends of the document.
 
 | Shortcut | Action |
 |---|---|
@@ -173,13 +189,14 @@ On macOS, use ⌘ instead of Ctrl and ⌥ instead of Alt. These differ: replace 
 | Ctrl+W / Ctrl+Shift+T | Close tab / reopen the closed tab |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Ctrl+Shift+O | Recent files |
-| Ctrl+Shift+M | Markdown preview |
+| Ctrl+Shift+M | Markdown preview, CSV table or JSON tree |
 | **Panels** | |
 | Ctrl+Shift+E / Ctrl+Shift+K / Ctrl+Shift+B | Folder tree / quick access / open tabs in the sidebar |
 | F8 | Go to the other half of the split view |
 | **Search** | |
 | Ctrl+F / Ctrl+H / Ctrl+Shift+F | Find / replace / find in folder |
 | F3 / Shift+F3 | Next / previous match |
+| Ctrl+Shift+L | Show only matching lines |
 | Ctrl+G | Go to line |
 | Ctrl+B | Go to the matching bracket |
 | Ctrl+F2 / F2 / Shift+F2 | Toggle / next / previous bookmark |
@@ -191,12 +208,15 @@ On macOS, use ⌘ instead of Ctrl and ⌥ instead of Alt. These differ: replace 
 | Ctrl+Shift+D | Also select the next occurrence |
 | Ctrl+Alt+↑ / ↓ | Add a cursor above / below |
 | Alt+drag | Column selection |
+| Ctrl+Space | Suggest words |
+| Ctrl+M | Fold / unfold the block |
+| Ctrl+Shift+R / Ctrl+R | Record or stop a macro / play it |
 | **Running and terminal** | |
 | F5 | Run the open file |
 | Shift+F5 / Ctrl+Shift+F5 | Show or hide the terminal / new terminal |
 | **Comparison** | |
 | Ctrl+F7 | Start / end comparison |
-| F7 / Shift+F7 | Next / previous difference |
+| F7 / Shift+F7 | Next / previous difference, or change since the last commit |
 | F9 / Shift+F9 | Copy the difference to the right / left |
 
 ## Command line
@@ -216,7 +236,10 @@ Settings and backups are stored in `%APPDATA%\Rustpad++` on Windows, `~/.config/
 - On Linux and macOS it may also crash if another program shortens an open file larger than 64 MB.
 - After sorting a very large document, bookmarks reach their places with a short delay (about 1 s for 100 MB).
 - Comparison does not count line ending types (CRLF/LF) as differences and turns word wrap off. Differences inside lines longer than 4 KB are not marked. In changed blocks longer than about 4000 lines, lines are paired in order rather than by similarity.
-- There are no plugins, macros, printing or right-to-left text.
+- The CSV table and the JSON tree are for reading; editing is done in the text. JSON files over 1 GB are not shown as a tree.
+- Macros are kept until the program closes. Mouse actions are not recorded.
+- Git marks are not shown for documents over 64 MB.
+- There are no plugins, printing or right-to-left text.
 
 ## Building
 

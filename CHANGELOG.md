@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Follow a growing log file live, with error and warning lines in color
+- Show only the lines that contain the text you type
+- Fold and unfold blocks of code
+- Word suggestions from the open documents and the keywords of the language
+- Record a macro and replay it once, many times or to the end of the document
+- Table view for CSV files, with sorting and filtering
+- Tree view for JSON files, with search and copying the path of a field
+- Marks next to the lines changed since the last Git commit
 - Colored indent guides, with the block around the cursor highlighted; turn them on or off from the toolbar, the View menu or the settings
 - Markdown preview, on its own or next to the text
 - Rename the open file from the context menu of its tab

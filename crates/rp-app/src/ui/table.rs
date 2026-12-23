@@ -211,7 +211,8 @@ impl Table {
         });
         jobs.spawn(
             move |_| {
-                let done = Some(work(&cancel)).filter(|_| !cancel.is_cancelled());
+                let done = work(&cancel);
+                let done = (!cancel.is_cancelled()).then_some(done);
                 Msg::Table(TableMsg { id, done })
             },
             move || Msg::Table(TableMsg { id, done: None }),
