@@ -1,5 +1,6 @@
 #!/bin/sh
 # Installs Rustpad++ for the current user: ./install.sh
+# Also makes it the default app for text and code files, without asking: ./install.sh --default
 # Removes it, keeping settings and backups: ./install.sh --uninstall
 set -eu
 
@@ -24,7 +25,10 @@ refresh() {
     fi
 }
 
+default=ask
 case "${1:-}" in
+--default) default=yes ;;
+--no-default) default=no ;;
 --uninstall)
     rm -f "$bin/rustpad" "$app" "$docs/LICENSE" "$docs/THIRD-PARTY-LICENSES.txt"
     rmdir "$docs" 2>/dev/null || true
@@ -37,7 +41,7 @@ case "${1:-}" in
     ;;
 "") ;;
 *)
-    echo "usage: $0 [--uninstall]" >&2
+    echo "usage: $0 [--default | --no-default | --uninstall]" >&2
     exit 2
     ;;
 esac
@@ -62,3 +66,22 @@ case ":$PATH:" in
 *":$bin:"*) ;;
 *) say "Terminalde rustpad yazmak için $bin klasörünü PATH'e ekleyin." "Add $bin to PATH to start it by typing rustpad in a terminal." ;;
 esac
+
+command -v xdg-mime >/dev/null 2>&1 || exit 0
+if [ $default = ask ]; then
+    # Only a person at a terminal is asked, and not again once it is the default.
+    [ -t 0 ] && [ "$(xdg-mime query default text/plain 2>/dev/null)" != rustpad-plus-plus.desktop ] || exit 0
+    say "Rustpad++ metin ve kod dosyalarının varsayılan uygulaması olsun mu? (e/h)" \
+        "Make Rustpad++ the default app for text and code files? (y/n)"
+    read -r answer || answer=
+    case "$answer" in
+    [eEyY]*) default=yes ;;
+    esac
+fi
+if [ $default = yes ]; then
+    # HTML stays with the browser.
+    for type in $(sed -n 's/^MimeType=//p' "$app" | tr ';' ' '); do
+        [ "$type" = text/html ] || xdg-mime default rustpad-plus-plus.desktop "$type"
+    done
+    say "Rustpad++ varsayılan uygulama yapıldı." "Rustpad++ is now the default app for these files."
+fi

@@ -4,7 +4,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 sudo apt-get update -q
-sudo apt-get install -qy xvfb imagemagick desktop-file-utils libgl1-mesa-dri libegl1 libxkbcommon-x11-0 fonts-noto-core
+sudo apt-get install -qy xvfb imagemagick desktop-file-utils libgl1-mesa-dri libegl1 libxkbcommon-x11-0 xdg-utils fonts-noto-core
 rm -rf shots try
 mkdir -p shots try/home "try/a b"
 tar -C try -xzf "$1"
@@ -12,7 +12,8 @@ HOME="$PWD/try/home"
 RUSTPAD_DATA_DIR="$PWD/try/data"
 export HOME RUSTPAD_DATA_DIR
 unset XDG_DATA_HOME XDG_CONFIG_HOME
-sh try/rustpad-plus-plus-*/install.sh
+sh try/rustpad-plus-plus-*/install.sh --default
+[ "$(xdg-mime query default text/plain)" = rustpad-plus-plus.desktop ]
 desktop-file-validate "$HOME/.local/share/applications/rustpad-plus-plus.desktop"
 grep '^Exec=' "$HOME/.local/share/applications/rustpad-plus-plus.desktop"
 printf 'def merhaba():\n    return "Türkçe: ğüşıöç"\n' >"try/a b/first.py"

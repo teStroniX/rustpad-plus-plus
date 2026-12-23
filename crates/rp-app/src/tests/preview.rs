@@ -84,11 +84,9 @@ fn links_open_neighbours_and_scroll() {
         let size = e.app().settings.editor_font_size() + 1.0;
         let before = label.split(link).next().unwrap().to_owned();
         let font = egui::FontId::proportional(size);
-        e.h.ctx.fonts_mut(|f| {
-            f.layout_no_wrap(before, font, egui::Color32::WHITE)
-                .size()
-                .x
-        }) + 12.0
+        e.h.ctx
+            .fonts_mut(|f| f.layout_no_wrap(before, font, egui::Color32::WHITE).size().x)
+            + 12.0
     };
     let x = url(&mut e, "aşağı");
     click_in(&mut e, label, x);
@@ -102,9 +100,14 @@ fn links_open_neighbours_and_scroll() {
     let x = url(&mut e, "komşu");
     click_in(&mut e, label, x);
     e.until("komşu dosya", |a| {
-        a.ws.active_doc().is_some_and(|d| !d.loading && d.file_name().as_deref() == Some("b.md"))
+        a.ws.active_doc()
+            .is_some_and(|d| !d.loading && d.file_name().as_deref() == Some("b.md"))
     });
-    assert_eq!(e.app().preview_mode(), Mode::Edit, "her sekmenin kipi kendinindir");
+    assert_eq!(
+        e.app().preview_mode(),
+        Mode::Edit,
+        "her sekmenin kipi kendinindir"
+    );
 }
 
 #[test]

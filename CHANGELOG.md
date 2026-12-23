@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Colored indent guides, with the block around the cursor highlighted
+- Markdown preview, on its own or next to the text
+- Rename the open file from the context menu of its tab
+- A question when another program changes the file you are looking at: reload it or keep your version
+- The installation scripts can make Rustpad++ the default app for text and code files
+- Fixed: dragging the horizontal scroll bar selected text
+
 ## 0.2.0
 
 - Runs on Linux (64-bit Intel and AMD) and macOS (Apple silicon and Intel), with packages for both

@@ -100,7 +100,12 @@ impl Preview {
             markdown::parse(&String::from_utf8_lossy(&bytes))
         };
         let same = |a: &Top, b: &Top| a.block == b.block;
-        let head = self.tops.iter().zip(&tops).take_while(|(a, b)| same(a, b)).count();
+        let head = self
+            .tops
+            .iter()
+            .zip(&tops)
+            .take_while(|(a, b)| same(a, b))
+            .count();
         let most = self.tops.len().min(tops.len()) - head;
         let tail = self.tops.iter().rev().zip(tops.iter().rev());
         let tail = tail.take(most).take_while(|(a, b)| same(a, b)).count();
@@ -325,7 +330,7 @@ impl Draw<'_> {
                 let top = ui.cursor().min;
                 let (bar, title) = match note {
                     None => (self.p.border, None),
-                    Some(Note::Note) => (self.theme.editor.diff.ticks[2], Some(T::NoteNote)),
+                    Some(Note::Info) => (self.theme.editor.diff.ticks[2], Some(T::NoteNote)),
                     Some(Note::Tip) => (self.theme.editor.diff.ticks[0], Some(T::NoteTip)),
                     Some(Note::Important) => (self.p.accent, Some(T::NoteImportant)),
                     Some(Note::Warning) => (self.p.warn, Some(T::NoteWarning)),
@@ -476,7 +481,8 @@ impl Draw<'_> {
             let mut x = rect.left();
             for (i, w) in widths.iter().enumerate() {
                 let cell = Rect::from_min_size(pos2(x, rect.top()), vec2(w + 2.0 * pad.x, height));
-                ui.painter().rect_stroke(cell, 0.0, line, egui::StrokeKind::Middle);
+                ui.painter()
+                    .rect_stroke(cell, 0.0, line, egui::StrokeKind::Middle);
                 x = cell.right();
                 let Some(text) = row.get(i) else { continue };
                 let layout = egui::Layout::top_down(match align.get(i) {
@@ -526,7 +532,8 @@ impl App {
     /// Önizlemesi olan belge mi?
     pub fn has_preview(&self, id: DocId) -> bool {
         let doc = self.ws.docs.get(&id);
-        doc.is_some_and(|d| d.opened && !d.locked && d.hl.language().name == "Markdown") && !self.is_comparing()
+        doc.is_some_and(|d| d.opened && !d.locked && d.hl.language().name == "Markdown")
+            && !self.is_comparing()
     }
 
     /// Etkin sekmenin geçerli kipi.
@@ -592,9 +599,11 @@ impl App {
         let (press, ctrl_wheel) = ui.input(|i| {
             let inside = i.pointer.latest_pos().is_some_and(|p| rect.contains(p));
             let wheel = i.events.iter().map(|e| match e {
-                egui::Event::MouseWheel {
-                    delta, modifiers, ..
-                } if inside && (modifiers.ctrl || modifiers.command) => delta.y,
+                egui::Event::MouseWheel { delta, modifiers, .. }
+                    if inside && (modifiers.ctrl || modifiers.command) =>
+                {
+                    delta.y
+                }
                 _ => 0.0,
             });
             (inside && i.pointer.any_pressed(), wheel.sum::<f32>())

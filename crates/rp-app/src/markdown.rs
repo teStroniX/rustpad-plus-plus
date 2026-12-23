@@ -33,7 +33,7 @@ pub struct Item {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Note {
-    Note,
+    Info,
     Tip,
     Important,
     Warning,
@@ -300,7 +300,7 @@ impl Reader<'_> {
             ),
             Tag::BlockQuote(kind) => {
                 let kind = kind.map(|k| match k {
-                    BlockQuoteKind::Note => Note::Note,
+                    BlockQuoteKind::Note => Note::Info,
                     BlockQuoteKind::Tip => Note::Tip,
                     BlockQuoteKind::Important => Note::Important,
                     BlockQuoteKind::Warning => Note::Warning,
@@ -484,7 +484,10 @@ mod tests {
             panic!("{:?}", b[2]);
         };
         assert_eq!([items[0].task, items[1].task], [Some(true), None]);
-        assert!(matches!(&items[1].blocks[..], [Block::Para(_), Block::List { start: Some(1), .. }]));
+        assert!(matches!(
+            &items[1].blocks[..],
+            [Block::Para(_), Block::List { start: Some(1), .. }]
+        ));
         assert!(matches!(&b[3], Block::Quote(Some(Note::Tip), q) if q.len() == 1));
         assert!(matches!(&b[4], Block::Code { lang, text } if lang == "rs" && text == "fn a() {}"));
         assert!(matches!(&b[5], Block::Table { rows, align } if rows.len() == 2 && align.len() == 2));
@@ -494,7 +497,11 @@ mod tests {
 
     #[test]
     fn hostile_nesting_is_cut() {
-        for s in [">".repeat(50_000) + "a", "- ".repeat(20_000) + "a", "*a **b ".repeat(20_000)] {
+        for s in [
+            ">".repeat(50_000) + "a",
+            "- ".repeat(20_000) + "a",
+            "*a **b ".repeat(20_000),
+        ] {
             parse(&s);
         }
     }

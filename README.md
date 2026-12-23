@@ -35,13 +35,15 @@ To install it for your user, extract the zip and run the script in it. It copies
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-The menu text and messages follow the Windows display language; choose one yourself with `-Language tr` or `-Language en`. To update, close Rustpad++ and run the script of the new version. `-Uninstall` removes the program and the menu entries, and keeps your settings and backups.
+The menu text and messages follow the Windows display language; choose one yourself with `-Language tr` or `-Language en`. To update, close Rustpad++ and run the script of the new version. `-Uninstall` removes the program, the menu entries and the file types, and keeps your settings and backups.
+
+The script also asks whether Rustpad++ should be the **default app** for text and code files; `-Default` and `-NoDefault` answer in advance. File types that you gave to another app earlier can only be changed by you, because Windows does not let programs do it: the script lists them and opens the Default apps page of Settings.
 
 The same files are also available as the NuGet package `RustpadPlusPlus` in [Packages](https://github.com/teStroniX/rustpad-plus-plus/pkgs/nuget/RustpadPlusPlus). GitHub asks for an account and a token with the `read:packages` permission to download NuGet packages.
 
 ### Linux
 
-Extract the archive and run the script in it. It installs the program to `~/.local/bin` and adds Rustpad++ to the application menu, for your user only. Run the script of a new version to update; `--uninstall` removes everything except your settings and backups.
+Extract the archive and run the script in it. It installs the program to `~/.local/bin` and adds Rustpad++ to the application menu, for your user only. It also asks whether Rustpad++ should be the default app for text and code files (`--default` and `--no-default` answer in advance). Run the script of a new version to update; `--uninstall` removes everything except your settings and backups.
 
 ```sh
 tar -xzf rustpad-plus-plus-*-linux-x64.tar.gz
@@ -51,6 +53,8 @@ tar -xzf rustpad-plus-plus-*-linux-x64.tar.gz
 ### macOS
 
 Extract the zip and move `Rustpad++` to the Applications folder. The app is not notarized by Apple, so macOS blocks it the first time. Try to open it once, then go to System Settings > Privacy & Security and choose "Open Anyway".
+
+To make it the default app for a file type, select a file in Finder, choose File > Get Info, select Rustpad++ under "Open with" and click "Change All".
 
 ## Features
 
@@ -67,6 +71,7 @@ Extract the zip and move `Rustpad++` to the Applications folder. The app is not 
 - **Line operations:** duplicate, delete, move, join and reverse lines; remove duplicate or empty lines; sort ascending, descending or naturally (`a2` before `a10`).
 - **Text operations:** upper, lower, title and inverted case; trim leading or trailing spaces; convert between tabs and spaces; toggle comments with the syntax of the language.
 - **Typing help:** automatic indentation, automatic closing of brackets and quotes, matching bracket highlighting and jumping.
+- **Indent guides** in a different color for each level. The block around the cursor stands out, so you can see where it starts and ends. The step is detected from the file.
 - **Bookmarks** on lines, which move with the text.
 - Undo and redo for all of these, including operations on the whole document.
 
@@ -85,14 +90,21 @@ Extract the zip and move `Rustpad++` to the Applications folder. The app is not 
 - **Quick access** for the files you use often: group them in folders of your own and arrange them by dragging. It is only a list; the files stay where they are on disk.
 - **Command palette** with every command and its shortcut, and a list of recent files.
 - Toolbar, status bar, minimap and full screen. Click an item in the status bar to change the indentation, encoding, line endings or language.
+- Rename the open file from the context menu of its tab.
 - Drop files on the window to open them. A file opened from the file manager becomes a tab in the running window.
+
+### Markdown
+
+- **Preview** a Markdown file on its own or next to the text. Side by side, the preview follows your typing and scrolling.
+- Headings, lists, task lists, tables, quotes, notes and highlighted code blocks, in the colors of the theme. Images are shown as links.
+- Links to other files open in a tab, and web links open in the browser.
 
 ### Safety of your work
 
 - Your session is restored at the next start: open files, cursor positions and unsaved text.
 - Unsaved text is backed up while you work, so it survives a crash.
 - A file is replaced only after the new content has been written completely.
-- You are told when another program changes or deletes an open file, and nothing is overwritten without asking.
+- When another program changes an open file, you are asked whether to reload it or keep your version. You are also told if the file is deleted, and nothing is overwritten without asking.
 
 ### Encrypted files
 
@@ -160,6 +172,7 @@ On macOS, use ⌘ instead of Ctrl and ⌥ instead of Alt. These differ: replace 
 | Ctrl+W / Ctrl+Shift+T | Close tab / reopen the closed tab |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Ctrl+Shift+O | Recent files |
+| Ctrl+Shift+M | Markdown preview |
 | **Panels** | |
 | Ctrl+Shift+E / Ctrl+Shift+K / Ctrl+Shift+B | Folder tree / quick access / open tabs in the sidebar |
 | F8 | Go to the other half of the split view |

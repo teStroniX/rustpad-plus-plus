@@ -489,11 +489,7 @@ impl App {
                         continue;
                     };
                     // Denetim sürerken belge kaydedildiyse ya da adı değiştiyse sonuç eskidir.
-                    if d.stamp != Some(old)
-                        || d.path != Some(path)
-                        || d.saving.is_some()
-                        || d.loading
-                    {
+                    if d.stamp != Some(old) || d.path != Some(path) || d.saving.is_some() || d.loading {
                         continue;
                     }
                     let alert = Some(now.map_or(DiskAlert::Deleted, DiskAlert::Changed));

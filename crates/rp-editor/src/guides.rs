@@ -81,9 +81,9 @@ fn unit(s: &Snapshot, tab: usize) -> usize {
         }
         before = col;
     }
-    let (step, n) = (2..votes.len()).map(|i| (i, votes[i])).fold((tab, 0), |a, b| {
-        if b.1 > a.1 { b } else { a }
-    });
+    let (step, n) = (2..votes.len())
+        .map(|i| (i, votes[i]))
+        .fold((tab, 0), |a, b| if b.1 > a.1 { b } else { a });
     if n > tabs { step } else { tab }
 }
 

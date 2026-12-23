@@ -324,10 +324,7 @@ fn horizontal_bar_takes_the_pointer_from_the_text() {
     let (from, to) = (pos2(100.0, y), pos2(260.0, y));
     h.event(Event::PointerMoved(from));
     h.step();
-    assert_eq!(
-        h.output().platform_output.cursor_icon,
-        egui::CursorIcon::Default
-    );
+    assert_eq!(h.output().platform_output.cursor_icon, egui::CursorIcon::Default);
     button(&mut h, from, Modifiers::NONE, true);
     h.event(Event::PointerMoved(to));
     h.run_steps(3);
@@ -594,7 +591,10 @@ fn indent_guides_mark_levels_and_the_active_block() {
     let lines = |h: &H| {
         let mut n = std::collections::BTreeMap::new();
         for s in &h.output().shapes {
-            if let egui::Shape::LineSegment { points: [a, b], stroke } = &s.shape
+            if let egui::Shape::LineSegment {
+                points: [a, b],
+                stroke,
+            } = &s.shape
                 && a.x == b.x
                 && b.y - a.y < 30.0
             {

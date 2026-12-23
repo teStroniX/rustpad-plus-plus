@@ -5,7 +5,7 @@ use crate::i18n::{T, fill};
 use crate::jobs::Fault;
 use rp_text::FileStamp;
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Yeni adın yazıldığı pencere.
 pub struct Renaming {
@@ -91,7 +91,7 @@ impl App {
         }
     }
 
-    fn rename_to(&mut self, id: DocId, from: &PathBuf, to: &Path) -> Result<(), Fault> {
+    fn rename_to(&mut self, id: DocId, from: &Path, to: &Path) -> Result<(), Fault> {
         // Aynı yola kaydedilecek ama henüz oluşturulmamış bir sekme de olabilir.
         if self.ws.find_path(to).is_some_and(|o| o != id) {
             return Err(Fault::Exists(to.to_string_lossy().into_owned()));
@@ -166,6 +166,9 @@ mod tests {
             .unwrap()
             .map(|e| e.unwrap().file_name().into_string().unwrap())
             .collect();
-        assert!(names.contains(&"A.txt".to_owned()) && names.len() == 2, "{names:?}");
+        assert!(
+            names.contains(&"A.txt".to_owned()) && names.len() == 2,
+            "{names:?}"
+        );
     }
 }
