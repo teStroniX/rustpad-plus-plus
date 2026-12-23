@@ -1,10 +1,10 @@
 //! Kaydırma çubukları ve üzerlerindeki eşleşme/yer imi işaretleri.
 use crate::metrics::Metrics;
+use crate::rows::RowMap;
 use crate::{DiffLayer, EditorTheme, EditorView, nav};
 use egui::{Color32, Id, Rect, Sense, pos2, vec2};
 use rp_text::Snapshot;
 use std::ops::Range;
-use std::sync::Arc;
 
 pub const SIZE: f32 = 12.0;
 const MIN_THUMB: f32 = 24.0;
@@ -41,7 +41,7 @@ struct TickKey {
     height: u32,
     /// Listelerin ucuz parmak izi.
     marks: [(usize, usize, usize, usize); 2],
-    diff: usize,
+    map: (usize, usize),
 }
 
 #[derive(Default)]
@@ -63,7 +63,7 @@ impl TickCache {
 }
 
 /// Sıralı konumlar için piksel başına en fazla bir işaret; maliyet liste boyuna bağlı değildir.
-fn ticks(s: &Snapshot, d: &DiffLayer, n: usize, at: impl Fn(usize) -> usize, h: f32) -> Vec<f32> {
+fn ticks(s: &Snapshot, d: &RowMap, n: usize, at: impl Fn(usize) -> usize, h: f32) -> Vec<f32> {
     let lines = nav::known_lines(s);
     let total = d.rows(lines);
     let rows = (h / 2.0).max(1.0) as usize;
@@ -166,7 +166,7 @@ impl EditorView {
         let lines = nav::known_lines(s);
         let bar = Bar {
             track: rect.height(),
-            total: self.aligned().map_or(lines, |d| d.rows(lines)) as f64,
+            total: self.row_map().rows(lines) as f64,
             page,
         };
         let id = self.state.id.egui().with("v");
@@ -207,7 +207,7 @@ impl EditorView {
 
     fn update_ticks(&mut self, s: &Snapshot, h: f32) {
         let (ms, bs) = (&self.matches, &self.bookmarks);
-        let diff = self.aligned();
+        let map = self.row_map();
         let key = TickKey {
             revision: s.revision(),
             lines: nav::known_lines(s),
@@ -216,14 +216,14 @@ impl EditorView {
                 print_of(ms.len(), |i| ms[i].start, ms.as_ptr() as usize),
                 print_of(bs.len(), |i| bs[i], bs.as_ptr() as usize),
             ],
-            diff: diff.as_ref().map_or(0, |d| Arc::as_ptr(d) as usize),
+            map: map.id(),
         };
         let c = &mut self.caches.ticks;
         if c.key.as_ref() != Some(&key) {
-            let d = diff.unwrap_or_default();
-            c.matches = ticks(s, &d, ms.len(), |i| ms[i].start, h);
-            c.bookmarks = ticks(s, &d, bs.len(), |i| bs[i], h);
-            c.diff = diff_ticks(&d, key.lines, h);
+            c.matches = ticks(s, &map, ms.len(), |i| ms[i].start, h);
+            c.bookmarks = ticks(s, &map, bs.len(), |i| bs[i], h);
+            let d = map.diff.as_deref();
+            c.diff = d.map(|d| diff_ticks(d, key.lines, h)).unwrap_or_default();
             c.key = Some(key);
         }
     }
@@ -291,9 +291,9 @@ mod tests {
             calls.set(calls.get() + 1);
             i * 2
         };
-        let t = ticks(&s, &DiffLayer::default(), 100_000, at, 400.0);
+        let t = ticks(&s, &RowMap::default(), 100_000, at, 400.0);
         assert!(t.len() <= 200 && t.len() >= 199, "{}", t.len());
         assert!(calls.get() < 200 * 20);
-        assert_eq!(ticks(&s, &DiffLayer::default(), 1, |_| 100_000, 400.0), [198.0]);
+        assert_eq!(ticks(&s, &RowMap::default(), 1, |_| 100_000, 400.0), [198.0]);
     }
 }

@@ -141,6 +141,12 @@ strings! {
     QuickAccess: "Kolay erişim", "Quick access";
     WordWrap: "Sözcük kaydırma", "Word wrap";
     Whitespace: "Boşlukları göster", "Show whitespace";
+    SubFold: "Katlama", "Folding";
+    ToggleFold: "Bloğu kapat / aç", "Fold / unfold block";
+    FoldAll: "Tüm blokları kapat", "Fold all blocks";
+    UnfoldAll: "Tüm blokları aç", "Unfold all blocks";
+    Folding: "Katlama okları", "Folding arrows";
+    FoldingHint: "Satır numaralarının yanındaki oklar blokları kapatıp açar", "Arrows next to the line numbers fold and unfold blocks";
     IndentGuides: "Girinti çizgileri", "Indent guides";
     IndentGuidesHint: "Her girinti düzeyi ayrı renkte; imlecin bulunduğu blok belirginleşir", "One color per indent level; the block around the caret stands out";
     LineNumbers: "Satır numaraları", "Line numbers";

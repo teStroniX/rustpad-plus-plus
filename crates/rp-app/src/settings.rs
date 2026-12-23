@@ -215,6 +215,8 @@ pub struct Settings {
     pub word_wrap: bool,
     pub show_whitespace: bool,
     pub indent_guides: bool,
+    /// Satır numaralarının yanında blokları kapatıp açan oklar.
+    pub folding: bool,
     pub line_numbers: bool,
     pub minimap: bool,
     pub toolbar: bool,
@@ -264,6 +266,7 @@ impl Default for Settings {
             word_wrap: false,
             show_whitespace: false,
             indent_guides: true,
+            folding: true,
             line_numbers: true,
             minimap: false,
             toolbar: true,

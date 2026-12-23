@@ -1,5 +1,6 @@
 //! Minimap: yalnızca sığan satırların ilk baytlarını okur; ağ, konum değişmedikçe yeniden kurulmaz.
 use crate::metrics::Metrics;
+use crate::rows::RowMap;
 use crate::{EditorTheme, EditorView, nav};
 use egui::{Color32, Mesh, Rect, Sense, Shape, pos2, vec2};
 use rp_text::Snapshot;
@@ -17,6 +18,7 @@ struct Key {
     rect: Rect,
     color: Color32,
     tab: usize,
+    map: (usize, usize),
 }
 
 #[derive(Default)]
@@ -57,7 +59,12 @@ impl EditorView {
         page: f64,
         t: &EditorTheme,
     ) {
-        let total = nav::known_lines(s) as f64;
+        // Hizalama boşlukları minimap'te yer tutmaz.
+        let map = RowMap {
+            diff: None,
+            hidden: self.caches.hidden.clone(),
+        };
+        let total = map.rows(nav::known_lines(s)) as f64;
         let fit = (rect.height() / PITCH).floor() as f64;
         let r = ui.interact(rect, self.state.id.egui().with("map"), Sense::click_and_drag());
         if r.is_pointer_button_down_on()
@@ -79,10 +86,11 @@ impl EditorView {
             rect,
             color: t.foreground.gamma_multiply(0.4),
             tab: m.tab,
+            map: map.id(),
         };
         let c = &mut self.caches.minimap;
         if c.key != Some(key) {
-            c.mesh = Arc::new(build(s, &key));
+            c.mesh = Arc::new(build(s, &key, &map));
             c.key = Some(key);
             c.builds += 1;
         }
@@ -103,11 +111,11 @@ impl EditorView {
     }
 }
 
-fn build(s: &Snapshot, k: &Key) -> Mesh {
+fn build(s: &Snapshot, k: &Key, map: &RowMap) -> Mesh {
     let mut mesh = Mesh::default();
     let max = (k.rect.width() / COL) as usize;
     for i in 0..k.lines {
-        let r = nav::line_range(s, k.first + i);
+        let r = nav::line_range(s, map.line_at(k.first + i));
         let buf = s.read(r.start..r.end.min(r.start + max));
         let y = k.rect.top() + i as f32 * PITCH;
         let (mut col, mut start) = (0, None);

@@ -499,6 +499,12 @@ pub static COMMANDS: &[Def] = &[
     def(V, Cmd::WordWrap, T::WordWrap, &[]),
     def(V, Cmd::Whitespace, T::Whitespace, &[]),
     def(V, Cmd::IndentGuides, T::IndentGuides, &[]),
+    def(V, Cmd::Edit(C::ToggleFold), T::ToggleFold, &[ctrl(Key::M)])
+        .mac(&[alt(ctrl(Key::M))])
+        .ed()
+        .sub(T::SubFold),
+    def(V, Cmd::Edit(C::FoldAll), T::FoldAll, &[]).sub(T::SubFold),
+    def(V, Cmd::Edit(C::UnfoldAll), T::UnfoldAll, &[]).sub(T::SubFold),
     def(V, Cmd::LineNumbers, T::LineNumbers, &[]),
     def(V, Cmd::Minimap, T::Minimap, &[]),
     def(

@@ -267,6 +267,7 @@ impl App {
             word_wrap: self.settings.word_wrap,
             show_whitespace: self.settings.show_whitespace,
             indent_guides: self.settings.indent_guides,
+            folding: self.settings.folding,
             line_numbers: self.settings.line_numbers,
             minimap: self.settings.minimap,
             read_only: doc.loading,

@@ -177,8 +177,9 @@ impl EditorView {
     }
 
     fn go(&mut self, s: &Snapshot, m: &Metrics, how: Move, extend: bool) {
+        let forward = matches!(how, Move::Right | Move::WordRight | Move::DocStart);
         let mut g = self.caches.geo(s, m, self.state.wrap);
-        let list = self
+        let list: Vec<_> = self
             .selections
             .iter()
             .map(|sel| {
@@ -216,7 +217,15 @@ impl EditorView {
                 }
             })
             .collect();
-        self.place(list, vec![], self.primary);
+        // Kapalı blokların üstünden geçilir.
+        let list = list.into_iter().map(|x| {
+            let head = self.skip_hidden(s, x.head, forward);
+            Selection {
+                anchor: if extend { x.anchor } else { head },
+                head,
+            }
+        });
+        self.place(list.collect(), vec![], self.primary);
         self.state.reveal = Some(Reveal::Nearest);
     }
 

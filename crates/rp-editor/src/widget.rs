@@ -9,8 +9,9 @@ use egui::accesskit::Role;
 use egui::{CursorIcon, Event, EventFilter, Id, MouseWheelUnit, Rect, Sense, WidgetInfo, pos2, vec2};
 use rp_syntax::Highlighter;
 use rp_text::{Buffer, Selection, Snapshot};
+use std::ops::Range;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Kare başına renklendirme süresi.
 const HIGHLIGHT_BUDGET: Duration = Duration::from_millis(4);
@@ -62,6 +63,7 @@ impl EditorView {
         let (_, rect) = ui.allocate_space(ui.available_size().max(vec2(60.0, 20.0)));
         let m = self.caches.metrics(&ctx, o);
         self.state.eol = Some(o.eol);
+        self.state.tab = m.tab;
         self.state.rejected = false;
         self.caches.begin_frame(&m);
         let mut s = buffer.snapshot();
@@ -93,6 +95,9 @@ impl EditorView {
             self.set_selections(vec![Selection::caret(nav::line_range(&s, line).start)]);
             self.state.reveal = Some(Reveal::Center);
         }
+        if self.state.reveal.is_some() {
+            self.unfold_carets(&s);
+        }
         self.reveal_now(&s, &m);
         self.clamp_scroll(&s, &m);
         let more = self.lay_out(&ctx, &s, &m, a.text, hl, t);
@@ -100,7 +105,9 @@ impl EditorView {
         self.paint(ui, &s, &m, &a, focused, t, o);
         self.bars(ui, &s, &m, &a, t);
         if over && let Some(p) = ui.input(|i| i.pointer.hover_pos()) {
-            ui.set_cursor_icon(if p.x < a.text.left() {
+            ui.set_cursor_icon(if self.fold_at(p).is_some() {
+                CursorIcon::PointingHand
+            } else if p.x < a.text.left() {
                 CursorIcon::Default
             } else {
                 CursorIcon::Text
@@ -135,7 +142,7 @@ impl EditorView {
             self.state.content_w = 0.0;
             // Üstteki metin yerinde kalır.
             let top = self.state.scroll.top;
-            self.state.scroll.top = self.caches.geo(s, m, wrap).row_at(top).r.start;
+            self.state.scroll.top = self.caches.geo(s, m, wrap).shown_row_at(top).r.start;
         }
     }
 
@@ -228,11 +235,12 @@ impl EditorView {
         let sc = self.state.scroll;
         let aligned = self.aligned();
         let mut g = self.caches.geo(s, m, self.state.wrap);
-        let mut row = g.row_at(sc.top);
+        let mut row = g.shown_row_at(sc.top);
         // Satırlar tam piksele oturur.
         let mut y = ((text.top() as f64 - sc.frac * m.row_h as f64) * m.ppp as f64).round() as f32 / m.ppp;
         let mut list = vec![];
         // Görünüm bütünüyle boşluktaysa bile ilk satır bulunur.
+        let mut at_end = false;
         while y < text.bottom() || list.is_empty() {
             let slice = g.slice(&row, sc.x, text.width() as f64);
             list.push((row.clone(), y, slice));
@@ -244,22 +252,39 @@ impl EditorView {
                         y += d.gap_at(row.line) as f32 * m.row_h;
                     }
                 }
-                None => break,
+                None => {
+                    at_end = y <= text.bottom() + 1.0;
+                    break;
+                }
             }
         }
-        let (first, last) = match (list.first(), list.last()) {
-            (Some(a), Some(b)) => (a.0.line, b.0.line),
-            _ => {
-                self.caches.frame.visible.clear();
-                return false;
+        self.caches.frame.at_end = at_end;
+        // Aradaki satırlar gizli olabilir; yalnızca bitişik görünenler birlikte renklendirilir.
+        let mut runs: Vec<Range<usize>> = vec![];
+        for (row, ..) in &list {
+            match runs.last_mut() {
+                Some(r) if row.line <= r.end => r.end = r.end.max(row.line + 1),
+                _ => runs.push(row.line..row.line + 1),
             }
+        }
+        let (started, mut more) = (Instant::now(), false);
+        let mut spans = vec![];
+        for r in &runs {
+            let left = HIGHLIGHT_BUDGET.saturating_sub(started.elapsed());
+            let (part, pending) = hl.highlight(s, r.clone(), left);
+            spans.push(part);
+            more |= pending;
+        }
+        let spans_of = |line: usize| {
+            let i = runs.partition_point(|r| r.end <= line);
+            let part = spans.get(i)?.get(line - runs[i].start)?;
+            Some(part.as_slice())
         };
-        let (spans, more) = hl.highlight(s, first..last + 1, HIGHLIGHT_BUDGET);
         let mut widest = 0.0f64;
         let mut rows = Vec::with_capacity(list.len());
         for (row, y, slice) in list {
             let base = row.lr.start;
-            let line = spans.get(row.line - first).map(Vec::as_slice).unwrap_or_default();
+            let line = spans_of(row.line).unwrap_or_default();
             let q = Request {
                 bytes: s.read(slice.r.clone()),
                 colors: colors(line, slice.r.start - base..slice.r.end - base, t),
@@ -372,6 +397,10 @@ impl EditorView {
             c.text(r);
             c.marks(r, o.show_whitespace, s);
         }
+        let folded = rows
+            .iter()
+            .filter(|r| r.row.is_last() && self.is_folded(&r.row.lr));
+        let dots: Vec<_> = folded.map(|r| (c.dots(r), r.row.line)).collect();
         // Pencere odakta değilken imleç yanıp sönmez, yeniden çizim istenmez.
         if focused && ui.input(|i| i.focused) {
             let caret = rows.iter().find_map(|r| c.caret_rect(r, primary.head));
@@ -400,7 +429,8 @@ impl EditorView {
                 });
             }
         }
-        self.paint_gutter(ui, a.gutter, m, t, o, active);
+        self.caches.frame.dots = dots;
+        self.paint_gutter(ui, s, a.gutter, m, t, o, active);
     }
 
     fn bars(&mut self, ui: &egui::Ui, s: &Snapshot, m: &Metrics, a: &Areas, t: &EditorTheme) {
@@ -411,9 +441,10 @@ impl EditorView {
             return;
         };
         let aligned = self.aligned();
+        let map = self.row_map();
         let pos = match &aligned {
             Some(_) => first.row.line as f64 + frac.clamp(0.0, 1.0),
-            None => line_pos(wrapped, &first.row, frac),
+            None => line_pos(wrapped, map.row_of(first.row.line), &first.row, frac),
         };
         let page = if aligned.is_some() {
             // Görünen belge satırları; boşluklar sayılmaz.
@@ -423,7 +454,7 @@ impl EditorView {
             v
         } else {
             let part = (v + frac - (rows.len() - 1) as f64).clamp(0.0, 1.0);
-            let end = line_pos(wrapped, &last.row, part);
+            let end = line_pos(wrapped, map.row_of(last.row.line), &last.row, part);
             // Boş son satırın yüksekliği de sayılır.
             let end = if last.row.lr.is_empty() || part < 1.0 {
                 end
@@ -433,7 +464,7 @@ impl EditorView {
             (end - pos).max(1e-9)
         };
         let page = if aligned.is_none() && rows.len() as f64 + 1e-6 < v {
-            page.max(nav::known_lines(s) as f64)
+            page.max(map.rows(nav::known_lines(s)) as f64)
         } else {
             page
         };

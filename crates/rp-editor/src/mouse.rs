@@ -160,6 +160,11 @@ impl EditorView {
         if self.state.ime.take().is_some() {
             ui.memory_mut(|mem| mem.interrupt_ime());
         }
+        if let Some(line) = self.fold_at(pos) {
+            self.state.mouse.last = None;
+            self.toggle_fold(s, line);
+            return;
+        }
         let h = self.hit(s, m, text, pos);
         let ctrl = mods.ctrl || mods.command;
         if mods.alt && !ctrl {

@@ -13,6 +13,8 @@ pub enum Reveal {
     Center,
     /// `Center` gibi, ama satırın üstündeki uzun boşluğun başı görünür.
     Gap,
+    /// Belgenin sonu; imleç yerinde kalır.
+    End,
 }
 
 /// egui kimliği. Kopyalanan görünüm (bölünmüş ekran) yeni kimlik alır.
@@ -140,6 +142,8 @@ pub struct State {
     pub wrap: Option<f64>,
     pub content_w: f64,
     pub zoom: f32,
+    /// Son bilinen sekme genişliği.
+    pub tab: usize,
 }
 
 impl Default for State {
@@ -168,6 +172,7 @@ impl Default for State {
             wrap: None,
             content_w: 0.0,
             zoom: 0.0,
+            tab: 4,
         }
     }
 }
@@ -227,6 +232,7 @@ impl EditorView {
     fn edited(&mut self, edits: &[Edit], now: &Snapshot) {
         self.shift(edits, false);
         self.state.revision = Some(now.revision());
+        self.refresh_hidden(now);
         if let Some(log) = self.state.log.as_mut().filter(|_| !edits.is_empty()) {
             log.push(Step {
                 spans: edits.iter().map(EditSpan::from).collect(),
@@ -247,6 +253,7 @@ impl EditorView {
             self.state.checked = None;
         }
         m.bookmarks(&mut self.bookmarks);
+        self.folds.shift(&m);
         self.active_match = m.matches(&mut self.matches, self.active_match);
         self.state.scroll.top = m.map(self.state.scroll.top, false);
         self.caches.columns.edited(&m);
@@ -264,10 +271,12 @@ impl EditorView {
         if self.state.revision != rev {
             if !std::mem::take(&mut self.state.rebased) {
                 self.caches.columns.clear();
+                self.validate_folds(s);
             }
             self.state.revision = rev;
         }
         self.state.rebased = false;
+        self.refresh_hidden(s);
         self.check(s);
     }
 

@@ -1,5 +1,5 @@
 //! Ayarlar sayfası, kısayollar ve kaydederken yapılan düzeltmeler.
-use super::{Env, native, start};
+use super::{Env, MAC, native, start};
 use crate::commands::{Cmd, find};
 use crate::settings::{NewEncoding, NewEol, SqlKeywords};
 #[cfg(windows)]
@@ -524,4 +524,20 @@ fn indent_guides_are_switched_from_the_toolbar_and_the_settings() {
     e.h.run_steps(20);
     e.click("Indent guides");
     assert!(e.app().settings.indent_guides);
+}
+
+#[test]
+fn blocks_fold_with_the_shortcut() {
+    let (_d, data, file) = setup("a.txt", "f {\n    a\n    b\n}\n");
+    let mut e = start(&data, &[&file]);
+    let first = |e: &Env| e.h.state().ws.active_tab().unwrap().view.primary();
+    let m = if MAC {
+        egui::Modifiers::ALT
+    } else {
+        egui::Modifiers::NONE
+    };
+    e.keys(egui::Modifiers::COMMAND | m, egui::Key::M);
+    e.keys(egui::Modifiers::NONE, egui::Key::ArrowDown);
+    // Kapalı bloğun iki satırı atlanır.
+    assert_eq!(first(&e).head, e.text().find('}').unwrap());
 }

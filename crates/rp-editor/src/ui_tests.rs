@@ -1162,7 +1162,7 @@ mod compare {
         let left = h.state().1.v.caches.frame.text_left;
         h.state_mut().1.v.set_diff(None);
         h.run_steps(3);
-        assert!(h.state().1.v.caches.frame.text_left < left);
+        assert!(h.state().1.v.caches.frame.text_left <= left);
     }
 
     #[test]
@@ -1192,4 +1192,104 @@ mod compare {
         assert!(h.state().1.v.caches.ticks.diff_len() > 10);
         assert_eq!(h.state().0.v.caches.ticks.diff_len(), 0);
     }
+}
+
+const BLOCKS: &str = "f {\n    if x {\n        a\n    }\n    c\n}\nz\n";
+
+/// Ekrandaki belge satırları.
+fn shown(h: &H) -> Vec<usize> {
+    let rows = &h.state().t.v.caches.frame.rows;
+    rows.iter().map(|r| r.row.line).collect()
+}
+
+fn exec(h: &mut H, cmd: Command) {
+    let ctx = h.ctx.clone();
+    let T { v, b, hl, o, .. } = &mut h.state_mut().t;
+    v.exec(&ctx, cmd, b, hl, o);
+    h.run_steps(2);
+}
+
+#[test]
+fn folding_hides_lines_and_arrows_step_over() {
+    let mut h = harness(BLOCKS);
+    exec(&mut h, Command::ToggleFold);
+    assert_eq!(shown(&h), [0, 5, 6, 7]);
+    key(&mut h, Modifiers::NONE, Key::ArrowDown);
+    assert_eq!(show(&h), BLOCKS.replace("\n}", "\n|}"));
+    key(&mut h, Modifiers::NONE, Key::ArrowLeft);
+    assert_eq!(show(&h), BLOCKS.replacen("{\n", "{|\n", 1));
+    key(&mut h, Modifiers::NONE, Key::ArrowRight);
+    assert_eq!(shown(&h), [0, 5, 6, 7]);
+    // İçine gidilen blok açılır.
+    let caret = Selection::caret(BLOCKS.find("a\n").unwrap());
+    h.state_mut().t.v.set_selections(vec![caret]);
+    h.run_steps(2);
+    assert_eq!(shown(&h).len(), 8);
+    exec(&mut h, Command::ToggleFold);
+    assert_eq!(shown(&h), [0, 1, 3, 4, 5, 6, 7]);
+    exec(&mut h, Command::FoldAll);
+    assert_eq!(shown(&h), [0, 5, 6, 7]);
+    exec(&mut h, Command::UnfoldAll);
+    assert_eq!(shown(&h).len(), 8);
+}
+
+#[test]
+fn folds_follow_edits() {
+    let mut h = harness(BLOCKS);
+    exec(&mut h, Command::ToggleFold);
+    // Üstüne satır eklenince blok satırıyla kayar.
+    h.state_mut().t.v.set_selections(vec![Selection::caret(0)]);
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(shown(&h), [0, 1, 6, 7, 8]);
+    // Başlığın sonunda Enter: yazılan satır görünür olmalı.
+    let end = h.state().t.b.snapshot().line_range(1).unwrap().end;
+    h.state_mut().t.v.set_selections(vec![Selection::caret(end)]);
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(shown(&h).len(), 10);
+}
+
+#[test]
+fn clicking_the_arrow_and_the_box_toggles() {
+    let mut h = harness(BLOCKS);
+    let y = at(&h, 0, 0.0).y;
+    let left = h.state().t.v.caches.text_left();
+    let before = show(&h);
+    // Ok, işaretçi kenara gelince çizilir.
+    h.event(Event::PointerMoved(pos2(left - 8.0, y)));
+    h.run_steps(2);
+    click(&mut h, pos2(left - 8.0, y), Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!((shown(&h), show(&h)), (vec![0, 5, 6, 7], before));
+    let dots = h.state().t.v.caches.frame.dots[0].0.center();
+    click(&mut h, dots, Modifiers::NONE);
+    h.run_steps(2);
+    assert_eq!(shown(&h).len(), 8);
+}
+
+#[test]
+fn a_filter_shows_and_copies_only_its_lines() {
+    let mut doc = t("");
+    doc.b = lines(100_000);
+    let mut h = harness_for(doc);
+    let some = (0..100_000).filter(|i| i % 1000 == 7);
+    h.state_mut()
+        .t
+        .v
+        .set_filter(Some(crate::Hidden::except(some).into()));
+    h.run_steps(3);
+    assert_eq!(shown(&h)[..3], [7, 1007, 2007]);
+    assert!(h.state().t.v.caches.stats.laid_bytes < 2000);
+    h.state_mut().t.v.scroll_to_end();
+    h.run_steps(3);
+    assert_eq!(shown(&h).last(), Some(&99_007));
+    exec(&mut h, Command::SelectAll);
+    let ctx = h.ctx.clone();
+    let T { v, b, o, .. } = &h.state().t;
+    v.copy(&ctx, b, o);
+    let copied = ctx.output(|out| match &out.commands[..] {
+        [egui::OutputCommand::CopyText(t)] => t.clone(),
+        _ => panic!(),
+    });
+    assert_eq!(copied.lines().count(), 100);
+    assert!(copied.starts_with("satır 7\nsatır 1007\n"));
 }

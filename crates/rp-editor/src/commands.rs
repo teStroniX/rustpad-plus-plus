@@ -453,9 +453,30 @@ impl EditorView {
         out
     }
 
+    /// Süzülmüş görünümde yalnızca görünen satırlar kopyalanır.
+    fn shown_parts(&self, s: &Snapshot, ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
+        let Some(h) = &self.filter else { return ranges };
+        let mut out = vec![];
+        for r in ranges {
+            let last = s.line_of(r.end);
+            let mut line = s.line_of(r.start);
+            while line <= last {
+                if let Some(gone) = h.around(line) {
+                    line = gone.end;
+                    continue;
+                }
+                let lr = nav::line_range(s, line);
+                let part = r.start.max(lr.start)..r.end.min(nav::next(s, lr.end));
+                out.extend((!part.is_empty()).then_some(part));
+                line += 1;
+            }
+        }
+        out
+    }
+
     pub(crate) fn copy(&self, ctx: &egui::Context, b: &Buffer, o: &EditorOptions) {
         let s = b.snapshot();
-        let ranges = self.copy_ranges(&s);
+        let ranges = self.shown_parts(&s, self.copy_ranges(&s));
         let mut text = Vec::with_capacity(ranges.iter().map(|r| r.len() + 2).sum());
         for (i, r) in ranges.into_iter().enumerate() {
             if i > 0 && text.last() != Some(&b'\n') {
@@ -616,7 +637,9 @@ impl EditorView {
         o: &EditorOptions,
     ) -> bool {
         self.state.eol = Some(o.eol);
+        self.state.tab = o.tab_width.max(1);
         let s = b.snapshot();
+        self.refresh_hidden(&s);
         self.check(&s);
         let edits = matches!(
             cmd,
@@ -653,6 +676,9 @@ impl EditorView {
             Command::NextBookmark => self.go_bookmark(&s, true),
             Command::PrevBookmark => self.go_bookmark(&s, false),
             Command::ClearBookmarks => self.bookmarks.clear(),
+            Command::ToggleFold => self.toggle_here(&s),
+            Command::FoldAll => self.fold_all(&s),
+            Command::UnfoldAll => self.unfold_all(&s),
         }
         false
     }
@@ -713,6 +739,7 @@ pub(crate) mod tests {
             caret_width: 2.0,
             ruler: 0,
             indent_guides: true,
+            folding: true,
             auto_indent: true,
             auto_close: false,
         }

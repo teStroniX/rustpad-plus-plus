@@ -51,7 +51,7 @@ pub struct GuideCache {
 }
 
 /// Satırın girintisi (sütun); yalnızca boşluk içeriyorsa `None`.
-fn indent(s: &Snapshot, line: usize, tab: usize) -> Option<usize> {
+pub fn indent(s: &Snapshot, line: usize, tab: usize) -> Option<usize> {
     let r = nav::line_range(s, line);
     let lead = s.read(r.start..r.end.min(r.start + MAX_LEAD));
     let mut col = 0;
@@ -182,6 +182,13 @@ impl EditorView {
 
 impl Canvas<'_> {
     pub fn guides(&self, rows: &[Painted], s: &Snapshot, cache: &GuideCache) {
+        // Gizli satırlar yüzünden görünenler birkaç parçaya ayrılabilir.
+        for part in rows.chunk_by(|a, b| b.row.line <= a.row.line + 1) {
+            self.guides_of(part, s, cache);
+        }
+    }
+
+    fn guides_of(&self, rows: &[Painted], s: &Snapshot, cache: &GuideCache) {
         let (Some(a), Some(b)) = (rows.first(), rows.last()) else {
             return;
         };

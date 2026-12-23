@@ -5,6 +5,7 @@ mod brackets;
 mod caches;
 mod columns;
 mod commands;
+mod folds;
 mod geo;
 mod guides;
 mod input;
@@ -15,6 +16,7 @@ mod minimap;
 mod mouse;
 mod nav;
 mod paint;
+mod rows;
 mod scroll;
 mod scrollbar;
 mod selection;
@@ -27,6 +29,7 @@ mod ui_tests;
 
 pub use align::{DiffKind, DiffLayer, sync_scroll};
 pub use mapping::EditSpan;
+pub use rows::Hidden;
 
 use egui::Color32;
 use rp_syntax::{Highlighter, TokenKind};
@@ -90,6 +93,8 @@ pub struct EditorOptions {
     pub insert_spaces: bool,
     pub word_wrap: bool,
     pub show_whitespace: bool,
+    /// Blokları kapatıp açan oklar.
+    pub folding: bool,
     /// Girinti düzeylerinin renkli dikey çizgileri.
     pub indent_guides: bool,
     pub line_numbers: bool,
@@ -130,6 +135,10 @@ pub enum Command {
     NextBookmark,
     PrevBookmark,
     ClearBookmarks,
+    /// İmlecin bloğunu kapatır; başlığı kapalı bir bloğunkiyse açar.
+    ToggleFold,
+    FoldAll,
+    UnfoldAll,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -155,6 +164,9 @@ pub struct EditorView {
     /// Sıralı bayt konumları (satır başları).
     bookmarks: Vec<usize>,
     diff: Option<Arc<DiffLayer>>,
+    folds: folds::Folds,
+    /// Süzmede görünmeyen satırlar.
+    filter: Option<Arc<Hidden>>,
     state: state::State,
     caches: caches::Caches,
 }
@@ -168,6 +180,8 @@ impl Default for EditorView {
             active_match: None,
             bookmarks: vec![],
             diff: None,
+            folds: Default::default(),
+            filter: None,
             state: Default::default(),
             caches: Default::default(),
         }

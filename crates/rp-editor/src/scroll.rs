@@ -6,13 +6,13 @@ use crate::nav;
 use crate::state::Reveal;
 use rp_text::Snapshot;
 
-/// Mantıksal satır biriminde konum: satır + satır içi kesir.
-pub fn line_pos(wrapped: bool, row: &Row, frac: f64) -> f64 {
+/// Görünen satır biriminde konum: satırın sırası (`index`) + satır içi kesir.
+pub fn line_pos(wrapped: bool, index: usize, row: &Row, frac: f64) -> f64 {
     if !wrapped || row.lr.is_empty() {
-        return row.line as f64 + frac;
+        return index as f64 + frac;
     }
     let off = (row.r.start - row.lr.start) as f64 + frac * row.r.len() as f64;
-    row.line as f64 + off / row.lr.len() as f64
+    index as f64 + off / row.lr.len() as f64
 }
 
 impl EditorView {
@@ -28,7 +28,7 @@ impl EditorView {
         }
         let mut g = self.caches.geo(s, m, self.state.wrap);
         let sc = &mut self.state.scroll;
-        let row = g.row_at(sc.top);
+        let row = g.shown_row_at(sc.top);
         let want = sc.frac + delta;
         let n = want.floor();
         let (row, done) = g.step(row, n as i64);
@@ -55,11 +55,11 @@ impl EditorView {
         }
         let mut g = self.caches.geo(s, m, self.state.wrap);
         let sc = &mut self.state.scroll;
-        let row = g.row_at(sc.top.min(s.len()));
+        let row = g.shown_row_at(sc.top.min(s.len()));
         sc.top = row.r.start;
-        let last = g.lines() - 1;
-        if row.line + v.ceil() as usize >= last {
-            let end = nav::line_range(s, last).end;
+        let last = g.rows() - 1;
+        if g.index_of(row.line) + v.ceil() as usize >= last {
+            let end = nav::line_range(s, g.line_at(last)).end;
             let bottom = g.row_at(end);
             let back = (v - 1.0).ceil();
             let (r, done) = g.step(bottom, -(back as i64));
@@ -78,11 +78,11 @@ impl EditorView {
         sc.x = sc.x.max(0.0);
     }
 
-    /// Mantıksal satır birimindeki konuma gider (kaydırma çubuğu, minimap).
+    /// Görünen satır birimindeki konuma gider (kaydırma çubuğu, minimap).
     pub(crate) fn scroll_to_line_pos(&mut self, s: &Snapshot, m: &Metrics, pos: f64) {
         let mut g = self.caches.geo(s, m, self.state.wrap);
-        let pos = pos.clamp(0.0, (g.lines() - 1) as f64 + 0.999_999);
-        let line = pos.floor() as usize;
+        let pos = pos.clamp(0.0, (g.rows() - 1) as f64 + 0.999_999);
+        let line = g.line_at(pos.floor() as usize);
         let row = g.line_row(line);
         if let Some(d) = self.diff.as_ref().filter(|_| g.wrap.is_none()) {
             let top = d.row_of(line) as f64 + pos.fract();
@@ -101,9 +101,23 @@ impl EditorView {
         self.clamp_scroll(s, m);
     }
 
+    /// Belgenin sonunu gösterir; imleci oynatmaz.
+    pub fn scroll_to_end(&mut self) {
+        self.state.reveal = Some(Reveal::End);
+    }
+
+    /// Son çizilen karede belgenin sonu görünüyor muydu? Hiç çizilmediyse `true`.
+    pub fn at_end(&self) -> bool {
+        self.state.reveal == Some(Reveal::End) || self.caches.frame.at_end
+    }
+
     /// Bekleyen `reveal` isteğini uygular.
     pub(crate) fn reveal_now(&mut self, s: &Snapshot, m: &Metrics) {
         let Some(mode) = self.state.reveal else { return };
+        if mode == Reveal::End {
+            self.state.reveal = None;
+            return self.scroll_rows(s, m, nav::known_lines(s) as f64);
+        }
         let v = self.rows_in_view(m);
         let head = self.primary().head;
         let aligned = self.aligned();
@@ -125,12 +139,12 @@ impl EditorView {
         }
         let mut g = self.caches.geo(s, m, self.state.wrap);
         let sc = &mut self.state.scroll;
-        let row = g.row_at(head);
-        let top = g.row_at(sc.top);
+        let row = g.shown_row_at(head);
+        let top = g.shown_row_at(sc.top);
         let near = v.ceil() as i64;
         // Görünümdeki uzaklık (satır); çok uzaksa `None`.
         let dist = if g.wrap.is_none() {
-            Some(row.line as i64 - top.line as i64).filter(|d| d.abs() <= 2 * near)
+            Some(g.index_of(row.line) as i64 - g.index_of(top.line) as i64).filter(|d| d.abs() <= 2 * near)
         } else {
             let (from, to) = if row.r.start < top.r.start {
                 (&row, &top)

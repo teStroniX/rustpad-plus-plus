@@ -2,12 +2,14 @@
 use crate::EditorOptions;
 use crate::brackets::BracketCache;
 use crate::columns::Columns;
+use crate::folds::HiddenKey;
 use crate::geo::{Geo, WrapCache};
 use crate::guides::GuideCache;
 use crate::layout::LayoutCache;
 use crate::metrics::Metrics;
 use crate::minimap::MinimapCache;
 use crate::paint::Frame;
+use crate::rows::Hidden;
 use crate::scrollbar::TickCache;
 use rp_text::Snapshot;
 use std::sync::Arc;
@@ -31,6 +33,9 @@ pub struct Caches {
     pub guides: GuideCache,
     pub minimap: MinimapCache,
     pub stats: Stats,
+    /// Şu an gizli olan satırlar; her düzenlemede yenilenir.
+    pub hidden: Option<Arc<Hidden>>,
+    pub hidden_key: Option<HiddenKey>,
 }
 
 impl Clone for Caches {
@@ -77,6 +82,7 @@ impl Caches {
             wrap,
             cols: &mut self.columns,
             wraps: &mut self.wraps,
+            hidden: self.hidden.as_deref(),
         }
     }
 }

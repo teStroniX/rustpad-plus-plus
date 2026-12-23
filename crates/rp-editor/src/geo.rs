@@ -2,6 +2,7 @@
 use crate::columns::Columns;
 use crate::metrics::Metrics;
 use crate::nav;
+use crate::rows::Hidden;
 use crate::unit::{Kind, decode};
 use rp_text::Snapshot;
 use std::collections::HashMap;
@@ -50,6 +51,7 @@ pub struct Geo<'a> {
     pub wrap: Option<f64>,
     pub cols: &'a mut Columns,
     pub wraps: &'a mut WrapCache,
+    pub hidden: Option<&'a Hidden>,
 }
 
 /// Yatayda görünen dilim.
@@ -63,6 +65,37 @@ pub struct Slice {
 impl Geo<'_> {
     pub fn lines(&self) -> usize {
         nav::known_lines(self.s)
+    }
+
+    /// Görünen satır sayısı.
+    pub fn rows(&self) -> usize {
+        let n = self.lines();
+        self.hidden.map_or(n, |h| h.rows(n)).max(1)
+    }
+
+    /// Satırın görünenler içindeki sırası.
+    pub fn index_of(&self, line: usize) -> usize {
+        self.hidden.map_or(line, |h| h.row_of(line))
+    }
+
+    /// `index`'inci görünen satır.
+    pub fn line_at(&self, index: usize) -> usize {
+        let last = self.lines() - 1;
+        let line = self.hidden.map_or(index, |h| h.line_at(index)).min(last);
+        self.shown(line)
+    }
+
+    fn shown(&self, line: usize) -> usize {
+        self.hidden.map_or(line, |h| h.shown(line, self.lines()))
+    }
+
+    /// `pos`'un satırı; gizliyse yakınındaki görünür satırın başı.
+    pub fn shown_row_at(&mut self, pos: usize) -> Row {
+        let row = self.row_at(pos);
+        match self.shown(row.line) {
+            l if l == row.line => row,
+            l => self.line_row(l),
+        }
     }
 
     pub fn line_row(&mut self, line: usize) -> Row {
@@ -130,7 +163,9 @@ impl Geo<'_> {
 
     pub fn next_row(&mut self, row: &Row) -> Option<Row> {
         if row.is_last() {
-            return (row.line + 1 < self.lines()).then(|| self.line_row(row.line + 1));
+            let next = row.line + 1;
+            let next = self.hidden.and_then(|h| h.around(next)).map_or(next, |r| r.end);
+            return (next < self.lines()).then(|| self.line_row(next));
         }
         Some(self.row_in(row.line, row.lr.clone(), row.r.end))
     }
@@ -138,6 +173,10 @@ impl Geo<'_> {
     pub fn prev_row(&mut self, row: &Row) -> Option<Row> {
         if row.is_first() {
             let line = row.line.checked_sub(1)?;
+            let line = match self.hidden.and_then(|h| h.around(line)) {
+                Some(r) => r.start.checked_sub(1)?,
+                None => line,
+            };
             let lr = nav::line_range(self.s, line);
             let end = lr.end;
             return Some(self.row_in(line, lr, end));
@@ -149,10 +188,11 @@ impl Geo<'_> {
     /// `n` görsel satır ilerler; (varılan satır, gerçek adım).
     pub fn step(&mut self, row: Row, n: i64) -> (Row, i64) {
         if self.wrap.is_none() || n.abs() > MAX_STEPS {
-            let last = self.lines() as i64 - 1;
-            let to = (row.line as i64).saturating_add(n).clamp(0, last);
-            let d = to - row.line as i64;
-            return (self.line_row(to as usize), d);
+            let last = self.rows() as i64 - 1;
+            let from = self.index_of(row.line) as i64;
+            let to = from.saturating_add(n).clamp(0, last);
+            let line = self.line_at(to as usize);
+            return (self.line_row(line), to - from);
         }
         let (mut row, mut done) = (row, 0);
         while done != n {
@@ -328,6 +368,7 @@ pub(crate) mod tests {
             wrap: wrap.map(|c| c * m.cell),
             cols: &mut cols,
             wraps: &mut wraps,
+            hidden: None,
         })
     }
 

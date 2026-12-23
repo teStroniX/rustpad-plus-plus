@@ -1,4 +1,5 @@
 //! Görünen satırların çizimi.
+use crate::folds;
 use crate::geo::Row;
 use crate::layout::RowLayout;
 use crate::metrics::Metrics;
@@ -13,6 +14,8 @@ use std::sync::Arc;
 pub const MARK_W: f32 = 14.0;
 /// Karşılaştırmada satır numarasının sağındaki fark simgesinin yeri.
 const DIFF_W: f32 = 14.0;
+/// Katlama oklarının yeri.
+const FOLD_W: f32 = 14.0;
 
 /// Ekrandaki bir görsel satır ve yerleştirilen dilimi.
 pub struct Painted {
@@ -26,13 +29,32 @@ pub struct Painted {
 }
 
 /// Son çizilen kare; fare isabeti bununla bulunur.
-#[derive(Default)]
 pub struct Frame {
     /// Çizilen bayt aralıkları: sıralı, ayrık, her biri sınırlı.
     pub visible: Vec<Range<usize>>,
     pub revision: Option<u64>,
     pub rows: Vec<Painted>,
     pub text_left: f32,
+    /// Kapalı blokların satır sonundaki kutuları ve satırları.
+    pub dots: Vec<(Rect, usize)>,
+    /// Oku çizilen satırların tıklanan alanları.
+    pub arrows: Vec<(Rect, usize)>,
+    /// Son satır görünüyordu.
+    pub at_end: bool,
+}
+
+impl Default for Frame {
+    fn default() -> Self {
+        Self {
+            visible: vec![],
+            revision: None,
+            rows: vec![],
+            text_left: 0.0,
+            dots: vec![],
+            arrows: vec![],
+            at_end: true,
+        }
+    }
 }
 
 pub struct Canvas<'a> {
@@ -207,6 +229,21 @@ impl Canvas<'_> {
         }
     }
 
+    /// Kapalı bloğun başlığının sonundaki "⋯" kutusu; yerini döner.
+    pub fn dots(&self, r: &Painted) -> Rect {
+        let h = (self.m.row_h * 0.62).round();
+        let left = self.x(r, r.row.r.end) + self.m.cell as f32 * 0.8;
+        let min = pos2(left, r.y + ((self.m.row_h - h) / 2.0).round());
+        let rect = Rect::from_min_size(min, vec2(h * 1.7, h));
+        self.p
+            .rect_filled(rect, 3.0, self.t.foreground.gamma_multiply(0.18));
+        for i in -1..=1 {
+            let c = rect.center() + vec2(i as f32 * h * 0.4, 0.0);
+            self.p.circle_filled(c, (h * 0.1).max(1.0), self.t.foreground);
+        }
+        rect
+    }
+
     /// `column` karakterlik genişliğin sonundaki dikey çizgi.
     pub fn ruler(&self, column: usize) {
         let x = self.text.left() + (column as f64 * self.m.cell - self.scroll_x) as f32;
@@ -283,19 +320,73 @@ pub fn colors(spans: &[Span], slice: Range<usize>, t: &EditorTheme) -> Vec<(usiz
 impl EditorView {
     pub(crate) fn gutter_width(&self, m: &Metrics, o: &EditorOptions, lines: usize) -> f32 {
         if !o.line_numbers {
-            return MARK_W + self.diff_width();
+            return MARK_W + self.diff_width() + self.fold_width(o);
         }
         let digits = (lines.max(1).ilog10() + 1).max(3) as f32;
-        MARK_W + digits * m.char_width('0') + 10.0 + self.diff_width()
+        MARK_W + digits * m.char_width('0') + 10.0 + self.diff_width() + self.fold_width(o)
     }
 
     fn diff_width(&self) -> f32 {
         if self.diff.is_some() { DIFF_W } else { 0.0 }
     }
 
-    pub(crate) fn paint_gutter(
+    /// Karşılaştırmada ve süzmede katlama yoktur.
+    fn fold_width(&self, o: &EditorOptions) -> f32 {
+        if o.folding && self.diff.is_none() && !self.is_filtered() {
+            FOLD_W
+        } else {
+            0.0
+        }
+    }
+
+    /// Bu noktadaki ok ya da kutunun satırı.
+    pub(crate) fn fold_at(&self, p: Pos2) -> Option<usize> {
+        let f = &self.caches.frame;
+        let hit = f.arrows.iter().chain(&f.dots).find(|(r, _)| r.contains(p));
+        hit.map(|h| h.1)
+    }
+
+    /// Kapalı bloklarda hep, açıklarda işaretçi kenardayken ok çizer.
+    fn paint_arrows(
         &self,
         ui: &egui::Ui,
+        s: &Snapshot,
+        rect: Rect,
+        m: &Metrics,
+        t: &EditorTheme,
+    ) -> Vec<(Rect, usize)> {
+        let hot = ui.rect_contains_pointer(rect);
+        let p = ui.painter_at(rect);
+        let mut out = vec![];
+        for r in self.caches.frame.rows.iter().filter(|r| r.row.is_first()) {
+            let folded = self.is_folded(&r.row.lr);
+            if !folded && !(hot && folds::opens(s, r.row.line, m.tab)) {
+                continue;
+            }
+            let area = Rect::from_min_size(pos2(rect.right() - FOLD_W - 2.0, r.y), vec2(FOLD_W, m.row_h));
+            let over = ui.rect_contains_pointer(area);
+            let color = if over || folded {
+                t.gutter_active
+            } else {
+                t.gutter_foreground
+            };
+            let (c, k) = (area.center(), (m.row_h * 0.2).min(4.0));
+            let tip = if folded {
+                [vec2(-0.5, -1.0), vec2(0.5, 0.0), vec2(-0.5, 1.0)]
+            } else {
+                [vec2(-1.0, -0.5), vec2(0.0, 0.5), vec2(1.0, -0.5)]
+            };
+            p.line(tip.map(|v| c + v * k).to_vec(), Stroke::new(1.5, color));
+            out.push((area, r.row.line));
+        }
+        out
+    }
+
+    #[expect(clippy::too_many_arguments)]
+    pub(crate) fn paint_gutter(
+        &mut self,
+        ui: &egui::Ui,
+        s: &Snapshot,
         rect: Rect,
         m: &Metrics,
         t: &EditorTheme,
@@ -304,6 +395,12 @@ impl EditorView {
     ) {
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 0.0, t.gutter_background);
+        let fold = self.fold_width(o);
+        self.caches.frame.arrows = if fold > 0.0 {
+            self.paint_arrows(ui, s, rect, m, t)
+        } else {
+            vec![]
+        };
         for r in self.caches.frame.rows.iter().filter(|r| r.row.is_first()) {
             if self.has_bookmark(&r.row.lr) {
                 let c = pos2(rect.left() + MARK_W / 2.0, r.y + m.row_h / 2.0);
@@ -317,7 +414,10 @@ impl EditorView {
                 };
                 let g = p.layout_no_wrap((r.row.line + 1).to_string(), m.font.clone(), color);
                 p.galley(
-                    pos2(rect.right() - 8.0 - self.diff_width() - g.size().x, r.y + m.pad),
+                    pos2(
+                        rect.right() - 8.0 - self.diff_width() - fold - g.size().x,
+                        r.y + m.pad,
+                    ),
                     g,
                     color,
                 );
