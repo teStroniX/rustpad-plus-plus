@@ -370,6 +370,32 @@ impl Buffer {
         }
         Ok(e)
     }
+    /// Sonraki düzenleme öncekine katılmaz. Dönen işaret `join_steps`e verilir.
+    pub fn seal(&mut self) -> usize {
+        self.sealed = true;
+        self.undo.len()
+    }
+    /// `mark`tan sonraki adımları tek geri alma adımı yapar.
+    pub fn join_steps(&mut self, mark: usize) {
+        self.sealed = true;
+        if self.undo.len() < mark + 2 {
+            return;
+        }
+        let mut steps: Vec<_> = self.undo.drain(mark..).collect();
+        let changes = steps.iter_mut().map(|s| std::mem::take(&mut s.changes));
+        let changes = join_all(changes.collect());
+        let (Some(last), Some(first)) = (steps.pop(), steps.into_iter().next()) else {
+            return;
+        };
+        self.undo.push(UndoStep {
+            before: first.before,
+            after: last.after,
+            changes,
+            sel_before: first.sel_before,
+            sel_after: last.sel_after,
+            kind: Kind::Other,
+        });
+    }
     /// Tüm imleçlerde aynı iş (yazma veya silme) yapılıyorsa o tür, değilse `Other`.
     fn kind_of(&self, edits: &[Edit]) -> Kind {
         let has_eol = |b: &[u8]| memchr::memchr2(b'\n', b'\r', b).is_some();
@@ -533,6 +559,63 @@ impl Shift {
         self.removed += c.end - c.start;
         start..start + c.inserted
     }
+}
+
+/// Art arda adımların değişikliklerini ilk belgenin koordinatlarında birleştirir. İkişer ikişer
+/// birleşir; adım sayısı çok olsa da toplam iş `n log n` kalır.
+fn join_all(mut steps: Vec<Vec<Change>>) -> Vec<Change> {
+    while steps.len() > 1 {
+        let mut it = steps.into_iter();
+        let mut next = vec![];
+        while let Some(a) = it.next() {
+            next.push(match it.next() {
+                Some(b) => join(&a, &b),
+                None => a,
+            });
+        }
+        steps = next;
+    }
+    steps.pop().unwrap_or_default()
+}
+
+/// `a`, sonra onun sonucuna `b`. Dokunan veya örtüşen değişiklikler tek değişiklik olur.
+fn join(a: &[Change], b: &[Change]) -> Vec<Change> {
+    let mut out = Vec::with_capacity(a.len() + b.len());
+    let (mut i, mut j) = (0, 0);
+    // `a`nın işlenen bölümünün kayması: ara belge = ilk belge + eklenen - silinen.
+    let (mut added, mut removed) = (0, 0);
+    while i < a.len() || j < b.len() {
+        let mid = a.get(i).map(|c| c.start + added - removed);
+        let lo = mid
+            .into_iter()
+            .chain(b.get(j).map(|c| c.start))
+            .min()
+            .unwrap_or(0);
+        let start = lo + removed - added;
+        let mut hi = lo;
+        let (mut plus, mut minus) = (0, 0);
+        loop {
+            if let Some(c) = a.get(i).filter(|c| c.start + added - removed <= hi) {
+                hi = hi.max(c.start + added - removed + c.inserted);
+                added += c.inserted;
+                removed += c.end - c.start;
+                i += 1;
+            } else if let Some(c) = b.get(j).filter(|c| c.start <= hi) {
+                hi = hi.max(c.end);
+                plus += c.inserted;
+                minus += c.end - c.start;
+                j += 1;
+            } else {
+                break;
+            }
+        }
+        out.push(Change {
+            start,
+            end: hi + removed - added,
+            inserted: hi - lo + plus - minus,
+        });
+    }
+    out
 }
 
 /// Her düzenleme önceki adımdaki karşılığının devamıysa hepsini değişikliklere katar ve yeni

@@ -372,6 +372,10 @@ impl App {
             insert: item.text.clone().into_bytes(),
         };
         let end = p.start + item.text.len();
+        self.macros.record(crate::macros::Step::Complete {
+            prefix: p.prefix.clone(),
+            text: item.text.clone(),
+        });
         self.apply_edits(&[edit], vec![Selection::caret(end)]);
         self.focus_editor = true;
     }

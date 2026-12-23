@@ -4,6 +4,7 @@ mod complete;
 mod files;
 mod follow;
 mod last;
+mod macros;
 mod preview;
 mod regress;
 mod sealed;

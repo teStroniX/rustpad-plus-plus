@@ -474,7 +474,7 @@ impl EditorView {
         out
     }
 
-    pub(crate) fn copy(&self, ctx: &egui::Context, b: &Buffer, o: &EditorOptions) {
+    pub(crate) fn copy(&mut self, ctx: &egui::Context, b: &Buffer, o: &EditorOptions) {
         let s = b.snapshot();
         let ranges = self.shown_parts(&s, self.copy_ranges(&s));
         let mut text = Vec::with_capacity(ranges.iter().map(|r| r.len() + 2).sum());
@@ -485,10 +485,14 @@ impl EditorView {
             s.chunks(r).for_each(|c| text.extend_from_slice(c));
         }
         if !text.is_empty() {
-            ctx.copy_text(match String::from_utf8(text) {
+            let text = match String::from_utf8(text) {
                 Ok(t) => t,
                 Err(e) => String::from_utf8_lossy(e.as_bytes()).into_owned(),
-            });
+            };
+            if self.state.keep_copies {
+                self.state.copied = Some(text.clone());
+            }
+            ctx.copy_text(text);
         }
     }
 

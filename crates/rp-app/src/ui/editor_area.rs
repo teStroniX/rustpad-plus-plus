@@ -3,6 +3,7 @@ use crate::app::App;
 use crate::commands::{self, Cmd};
 use crate::documents::{DiskAlert, DocId};
 use crate::i18n::T;
+use crate::macros::{Step, recordable};
 use crate::prompts::Prompt;
 use crate::theme;
 use crate::ui::preview::Mode;
@@ -213,6 +214,8 @@ impl App {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(100));
         }
+        options.read_only |= self.macros.playing.is_some();
+        tab.view.record_input(self.macros.recording.is_some());
         let builder = UiBuilder::new().max_rect(rect).id_salt(("editor", pane, id.0));
         let resp = ui
             .scope_builder(builder, |ui| {
@@ -220,6 +223,11 @@ impl App {
                 tab.view.ui(ui, &mut doc.buffer, &mut doc.hl, theme, &options)
             })
             .inner;
+        for e in tab.view.take_recorded() {
+            if recordable(&e) {
+                self.macros.record(Step::Input(e));
+            }
+        }
         let deferred = tab.view.take_deferred();
         if self.find.highlight_version(id) != 0 {
             let (key, s) = (doc.key(), doc.buffer.snapshot());

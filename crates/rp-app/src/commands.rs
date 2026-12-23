@@ -40,6 +40,10 @@ pub enum Cmd {
     MarkAll,
     /// Yalnızca aranan metni içeren satırları gösterir.
     FilterLines,
+    /// Makro kaydını başlatır ya da bitirir.
+    MacroRecord,
+    MacroPlay,
+    MacroRepeat,
     /// Yazılan sözcük için öneri listesi.
     Complete,
     /// Dosyanın sonuna eklenenleri canlı gösterir.
@@ -567,6 +571,11 @@ pub static COMMANDS: &[Def] = &[
     def(X, Cmd::NewTerminal, T::NewTerminal, &[shift(ctrl(Key::F5))]),
     def(X, Cmd::TerminalWindow, T::TerminalWindow, &[]),
     def(X, Cmd::PickTerminal, T::PickTerminal, &[]),
+    def(X, Cmd::MacroRecord, T::MacroRecord, &[shift(ctrl(Key::R))])
+        .sep()
+        .sub(T::SubMacro),
+    def(X, Cmd::MacroPlay, T::MacroPlay, &[ctrl(Key::R)]).sub(T::SubMacro),
+    def(X, Cmd::MacroRepeat, T::MacroRepeat, &[]).sub(T::SubMacro),
     def(X, Cmd::Compare, T::Compare, &[ctrl(Key::F7)]).sep(),
     def(X, Cmd::NextDiff, T::NextDiff, &[key(Key::F7)]),
     def(X, Cmd::PrevDiff, T::PrevDiff, &[shift(key(Key::F7))]),

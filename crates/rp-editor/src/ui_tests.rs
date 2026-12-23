@@ -1285,7 +1285,7 @@ fn a_filter_shows_and_copies_only_its_lines() {
     assert_eq!(shown(&h).last(), Some(&99_007));
     exec(&mut h, Command::SelectAll);
     let ctx = h.ctx.clone();
-    let T { v, b, o, .. } = &h.state().t;
+    let T { v, b, o, .. } = &mut h.state_mut().t;
     v.copy(&ctx, b, o);
     let copied = ctx.output(|out| match &out.commands[..] {
         [egui::OutputCommand::CopyText(t)] => t.clone(),

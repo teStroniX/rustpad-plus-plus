@@ -16,6 +16,7 @@ impl App {
     pub(super) fn status_bar(&mut self, ui: &mut Ui) {
         let p = theme::of(ui);
         let tab_width = self.settings.tab_width;
+        let macros = self.macro_status();
         let Some((tab, doc)) = self.ws.active_mut() else {
             return;
         };
@@ -52,6 +53,9 @@ impl App {
             }
             info(ui, T::Length, s.len());
             info(ui, T::Lines, s.line_count());
+            if let Some(text) = macros {
+                ui.colored_label(p.error, text);
+            }
             if follow {
                 ui.colored_label(p.accent, t(T::Following));
             }

@@ -31,6 +31,8 @@ pub enum Tool {
     Minimap,
     Filter,
     Follow,
+    Record,
+    PlayMacro,
     Split,
     Compare,
     Run,
@@ -300,6 +302,14 @@ pub fn paint(ui: &Ui, tool: Tool, center: Pos2, size: f32, color: Color32) {
                 (1.8, 2.5),
                 (14.2, 2.5),
             ]);
+        }
+        Tool::Record => {
+            circle(8.0, 8.0, 6.0);
+            ui.painter().circle_filled(p(8.0, 8.0), 3.2 * k, color);
+        }
+        Tool::PlayMacro => {
+            line(&[(2.5, 3.0), (2.5, 13.0)]);
+            slant(&[(5.5, 3.0), (13.5, 8.0), (5.5, 13.0), (5.5, 3.0), (13.5, 8.0)]);
         }
         Tool::Follow => {
             line(&[(2.0, 2.5), (14.0, 2.5)]);

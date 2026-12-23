@@ -55,6 +55,10 @@ const GROUPS: &[&[(Cmd, Tool)]] = &[
     ],
     &[(Cmd::Split, Tool::Split), (Cmd::Compare, Tool::Compare)],
     &[(Cmd::Run, Tool::Run), (Cmd::Terminal, Tool::Terminal)],
+    &[
+        (Cmd::MacroRecord, Tool::Record),
+        (Cmd::MacroPlay, Tool::PlayMacro),
+    ],
 ];
 
 /// Düğmelerin soldan uzaklıkları; sığmayanlar listede yoktur.

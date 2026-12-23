@@ -2,7 +2,8 @@
 use super::regress::dir;
 use super::{Env, start};
 use crate::app::App;
-use crate::commands::Cmd;
+use crate::commands::{self, Cmd};
+use crate::i18n::Lang;
 use egui::{Event, Key, Modifiers};
 use rp_ops::Op;
 use rp_text::Selection;
@@ -521,6 +522,12 @@ fn narrow_toolbar_moves_the_rest_into_a_menu() {
     use egui_kittest::kittest::Queryable;
     let dir = tempfile::tempdir().unwrap();
     let mut e = start(&dir.path().join("data"), &[]);
+    // Olağan pencerede yalnızca makro düğmeleri menüye geçer.
+    let name = commands::find(Cmd::Terminal).unwrap();
+    let name = format!("{} ({})", Lang::En.t(name.name), name.shortcut_text());
+    assert!(e.h.query_by_label(&name).is_some());
+    e.h.set_size(egui::vec2(1300.0, 500.0));
+    e.h.run_steps(3);
     assert!(e.h.query_by_label("More tools").is_none());
     e.h.set_size(egui::vec2(400.0, 500.0));
     e.h.run_steps(3);

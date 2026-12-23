@@ -1086,3 +1086,52 @@ fn verifier_matches_encoder_for_all_pairs() {
         }
     }
 }
+
+/// Düzenlemeleri sondan başa uygular.
+fn applied(text: &[u8], edits: &[Edit]) -> Vec<u8> {
+    let mut out = text.to_vec();
+    for e in edits.iter().rev() {
+        out.splice(e.range.clone(), e.insert.iter().copied());
+    }
+    out
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(300))]
+    /// Birleşen adımlar tek seferde geri alınır, yinelenir ve bildirdikleri düzenlemeler doğrudur.
+    #[test]
+    fn joined_steps_undo_together(
+        text in "[a-d\n]{0,40}",
+        steps in prop::collection::vec(
+            prop::collection::vec((0usize..60, 0usize..6, "[x-z]{0,4}"), 1..4), 1..9),
+    ) {
+        let mut b = Buffer::from_bytes(text.clone().into_bytes());
+        b.edit(&[Edit { range: 0..0, insert: b"ilk".to_vec() }], &[], &[], true).unwrap();
+        let before = b.snapshot().read(0..999);
+        let mark = b.seal();
+        for step in steps {
+            let len = b.snapshot().len();
+            let mut spots: Vec<_> = step.into_iter().map(|(at, n, s)| (at % (len + 1), n, s)).collect();
+            spots.sort();
+            let mut edits: Vec<Edit> = vec![];
+            for (at, n, s) in spots {
+                let at = at.max(edits.last().map_or(0, |e| e.range.end + 1));
+                if at <= len {
+                    edits.push(Edit { range: at..(at + n).min(len), insert: s.into_bytes() });
+                }
+            }
+            b.edit(&edits, &[], &[], true).unwrap();
+        }
+        let after = b.snapshot().read(0..999);
+        b.join_steps(mark);
+        if before != after {
+            let u = b.undo().unwrap();
+            prop_assert_eq!(b.snapshot().read(0..999), before.clone());
+            prop_assert_eq!(applied(&after, &u.edits), before.clone());
+            let r = b.redo().unwrap();
+            prop_assert_eq!(b.snapshot().read(0..999), after.clone());
+            prop_assert_eq!(applied(&before, &r.edits), after);
+            b.undo();
+        }
+    }
+}

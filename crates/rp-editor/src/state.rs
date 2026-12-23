@@ -135,6 +135,11 @@ pub struct State {
     pub log: Option<Vec<Step>>,
     /// Satır içi yapılamayacak kadar büyük komut.
     pub deferred: Option<Command>,
+    /// Makro kaydı açıkken işlenen girdiler.
+    pub recorded: Option<Vec<egui::Event>>,
+    /// Kopyalanan metin saklanır; pano ancak kare bitince değişir.
+    pub keep_copies: bool,
+    pub copied: Option<String>,
     /// Bu karede son olarak bir sözcük karakteri yazıldı.
     pub typed: bool,
     /// Bu karede bir düzenleme indeks bitmediği için reddedildi.
@@ -169,6 +174,9 @@ impl Default for State {
             rebased: false,
             log: None,
             deferred: None,
+            recorded: None,
+            keep_copies: false,
+            copied: None,
             typed: false,
             rejected: false,
             view: egui::vec2(800.0, 600.0),

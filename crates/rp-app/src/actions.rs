@@ -5,6 +5,7 @@ use crate::documents::{DiskAlert, DocId, DocKey, Document, Goto, IfMissing};
 use crate::files::DialogRequest;
 use crate::i18n::{Lang, T, fill};
 use crate::jobs::Msg;
+use crate::macros::Step;
 use crate::pick::{Item, Pick, PickAction, PickKind};
 use crate::prompts::Prompt;
 use crate::run::{self, Refused};
@@ -46,7 +47,13 @@ impl App {
                 _ => {}
             }
         }
+        self.macros.record_cmd(cmd);
         match cmd {
+            Cmd::MacroRecord => self.toggle_recording(),
+            Cmd::MacroPlay => self.play_macro(Some(1)),
+            Cmd::MacroRepeat => {
+                self.pick = Some(Pick::macro_times(self.lang));
+            }
             Cmd::Preview | Cmd::PreviewSide => {
                 let to = if cmd == Cmd::Preview {
                     Mode::Preview
@@ -460,6 +467,7 @@ impl App {
             Cmd::Split => self.ws.panes.len() > 1,
             Cmd::MarkAll => self.find.mark_all,
             Cmd::Compare => self.is_comparing(),
+            Cmd::MacroRecord => self.macros.recording.is_some(),
             Cmd::Follow => self.ws.active_doc().is_some_and(|d| d.follow),
             Cmd::FilterLines => self.ws.active_tab().is_some_and(|t| t.filter.is_some()),
             Cmd::Eol(e) => self.ws.active_doc().is_some_and(|d| d.format.eol == e),
@@ -481,6 +489,11 @@ impl App {
             | Cmd::ConvertEncoding
             | Cmd::Complete
             | Cmd::Edit(Command::Cut | Command::Indent | Command::Outdent) => !self.is_read_only(),
+            Cmd::MacroRecord => self.macros.playing.is_none(),
+            Cmd::MacroPlay | Cmd::MacroRepeat => {
+                let m = &self.macros;
+                !m.last.is_empty() && m.recording.is_none() && m.playing.is_none() && !self.is_read_only()
+            }
             Cmd::Follow => d.follow || self.can_follow(d),
             Cmd::FilterLines => !self.is_comparing(),
             Cmd::CopyPath | Cmd::AddQuick => d.path.is_some(),
@@ -581,6 +594,7 @@ impl App {
                 }
             }
             PickAction::Eol(e) => self.convert_eol(e),
+            PickAction::Macro(n) => self.play_macro(n),
             PickAction::Theme(t) => self.settings.theme = t,
             PickAction::Compare(other) => {
                 if let Some(id) = self.ws.active_id() {
@@ -682,6 +696,7 @@ impl App {
         if doc.format.eol == Eol::CrLf {
             text = text.replace('\n', "\r\n");
         }
+        self.macros.record(Step::Paste(text.clone()));
         let key = doc.key();
         match tab.view.paste(&mut doc.buffer, &mut doc.hl, &text) {
             Ok(()) => {
@@ -888,6 +903,7 @@ impl App {
         let from = t.view.primary().range();
         self.find.origin = from.start;
         self.find.seen = self.selected_range();
+        self.record_find(forward, false);
         self.jump_from(from, forward);
     }
 
@@ -899,7 +915,19 @@ impl App {
             self.find.seen = now;
         }
         let o = self.find.origin;
+        self.record_find(true, true);
         self.jump_from(o..o, true);
+    }
+
+    fn record_find(&mut self, forward: bool, typing: bool) {
+        let query = self.find.query.clone();
+        if !query.pattern.is_empty() {
+            self.macros.record(Step::Find {
+                query,
+                forward,
+                typing,
+            });
+        }
     }
 
     fn jump_from(&mut self, from: std::ops::Range<usize>, forward: bool) {

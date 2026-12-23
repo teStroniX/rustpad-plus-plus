@@ -86,6 +86,7 @@ impl App {
             PickKind::Compare => T::CompareWith,
             PickKind::Theme => T::PickTheme,
             PickKind::Terminal => T::PickTerminal,
+            PickKind::MacroTimes => T::MacroTimesHint,
         });
         // Denenen tema gölgesiz görünsün.
         let shade = if pick.kind == PickKind::Theme { 0 } else { 40 };

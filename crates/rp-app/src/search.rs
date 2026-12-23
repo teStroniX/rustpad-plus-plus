@@ -509,7 +509,7 @@ fn scan(
 }
 
 /// Seçimden sonraki/önceki eşleşme ve başa sarılıp sarılmadığı.
-fn find_from(
+pub fn find_from(
     m: &Matcher,
     s: &Snapshot,
     sel: Range<usize>,

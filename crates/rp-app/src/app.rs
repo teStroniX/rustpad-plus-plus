@@ -87,6 +87,7 @@ pub struct App {
     pub tree: Tree,
     pub quick: Quick,
     pub completion: crate::complete::Completion,
+    pub macros: crate::macros::Macros,
     /// Kolay erişim listesinin son karedeki yeri; bırakılan dosyalar oraya eklenir.
     pub quick_area: QuickArea,
     pub sealing: Sealing,
@@ -180,6 +181,7 @@ impl App {
             tree: Tree::default(),
             quick,
             completion: Default::default(),
+            macros: Default::default(),
             quick_area: QuickArea::default(),
             sealing: Sealing::default(),
             quick_dialog: None,
@@ -837,6 +839,7 @@ impl eframe::App for App {
         if !self.settings_open && !self.terminals.focused {
             self.menu_keys(ctx);
         }
+        self.pump_macro(ctx);
         self.shortcuts(ctx, frame);
         self.lifecycle(ctx, frame);
         self.watch_disk(ctx);

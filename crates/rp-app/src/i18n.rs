@@ -147,6 +147,17 @@ strings! {
     Follow: "Dosyayı canlı takip et", "Follow file live";
     Following: "Takip ediliyor · salt okunur", "Following · read-only";
     ReadOnlyNow: "Takip ya da süzme açıkken belge değiştirilemez", "The document cannot be edited while it is followed or filtered";
+    SubMacro: "Makro", "Macro";
+    MacroRecord: "Makro kaydet / bitir", "Record / stop macro";
+    MacroPlay: "Makroyu oynat", "Play macro";
+    MacroRepeat: "Makroyu tekrarla…", "Repeat macro…";
+    MacroEmpty: "Kayıtta hiçbir işlem yok; önceki makro duruyor", "Nothing was recorded; the previous macro is kept";
+    MacroRecorded: "Makro hazır: {} işlem", "Macro ready: {} actions";
+    MacroRecording: "● Makro kaydediliyor: {} işlem", "● Recording macro: {} actions";
+    MacroPlaying: "Makro oynatılıyor: {} tur · Esc durdurur", "Playing macro: {} rounds · Esc stops";
+    MacroTimes: "{} kez oynat", "Play {} times";
+    MacroToEnd: "Belgenin sonuna kadar oynat", "Play to the end of the document";
+    MacroTimesHint: "Kaç kez oynatılsın? Bir sayı yazın", "How many times? Type a number";
     CompleteWord: "Sözcüğü tamamla", "Complete word";
     Keyword: "Anahtar sözcük", "Keyword";
     Completion: "Sözcük önerileri", "Word suggestions";

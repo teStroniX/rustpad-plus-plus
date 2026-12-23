@@ -86,6 +86,7 @@ impl App {
         self.ws
             .active()
             .is_some_and(|(t, d)| d.read_only() || t.filter.is_some())
+            || self.macros.playing.is_some()
     }
 
     /// Takip ya da süzme açıksa kullanıcıya söyler ve `true` döndürür.

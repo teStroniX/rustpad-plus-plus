@@ -24,6 +24,7 @@ mod jobs;
 mod lifecycle;
 #[cfg(target_os = "macos")]
 mod macos;
+mod macros;
 mod markdown;
 mod pick;
 mod platform;

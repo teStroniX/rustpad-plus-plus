@@ -33,27 +33,12 @@ impl EditorView {
         let mut rest = Vec::with_capacity(events.len());
         let mut changed = false;
         for e in events {
-            let used = match &e {
-                Event::Key {
-                    key,
-                    pressed: true,
-                    modifiers,
-                    ..
-                } => self.key(ui.ctx(), m, *key, *modifiers, b, hl, o),
-                Event::Text(t) => {
-                    let changed = !o.read_only && self.type_text(b, hl, t, o);
-                    self.state.typed = changed && t.ends_with(|c: char| c.is_alphanumeric() || c == '_');
-                    Some(changed)
-                }
-                Event::Paste(t) => Some(!o.read_only && !t.is_empty() && self.paste(b, hl, t).is_ok()),
-                Event::Copy => {
-                    self.copy(ui.ctx(), b, o);
-                    Some(false)
-                }
-                Event::Cut => Some(self.cut(ui.ctx(), b, hl, o)),
-                Event::Ime(ime) => Some(self.ime(ime, b, hl, o)),
-                _ => None,
-            };
+            let used = self.event(ui.ctx(), m, &e, b, hl, o);
+            if used.is_some()
+                && let Some(r) = &mut self.state.recorded
+            {
+                r.push(e.clone());
+            }
             match used {
                 Some(c) => changed |= c,
                 None => rest.push(e),
@@ -65,6 +50,73 @@ impl EditorView {
             i.events = rest;
         });
         changed
+    }
+
+    /// Bir girdi olayını uygular. `None`: olay bize ait değil; `Some(true)`: metin değişti.
+    fn event(
+        &mut self,
+        ctx: &egui::Context,
+        m: &Metrics,
+        e: &Event,
+        b: &mut Buffer,
+        hl: &mut Highlighter,
+        o: &EditorOptions,
+    ) -> Option<bool> {
+        match e {
+            Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } => self.key(ctx, m, *key, *modifiers, b, hl, o),
+            Event::Text(t) => {
+                let changed = !o.read_only && self.type_text(b, hl, t, o);
+                self.state.typed = changed && t.ends_with(|c: char| c.is_alphanumeric() || c == '_');
+                Some(changed)
+            }
+            Event::Paste(t) => Some(!o.read_only && !t.is_empty() && self.paste(b, hl, t).is_ok()),
+            Event::Copy => {
+                self.copy(ctx, b, o);
+                Some(false)
+            }
+            Event::Cut => Some(self.cut(ctx, b, hl, o)),
+            Event::Ime(ime) => Some(self.ime(ime, b, hl, o)),
+            _ => None,
+        }
+    }
+
+    /// Kaydedilmiş bir girdiyi klavyeden gelmiş gibi, çizim beklemeden uygular.
+    pub fn replay(
+        &mut self,
+        ctx: &egui::Context,
+        e: &Event,
+        b: &mut Buffer,
+        hl: &mut Highlighter,
+        o: &EditorOptions,
+    ) -> bool {
+        let m = self.caches.metrics(ctx, o);
+        self.state.eol = Some(o.eol);
+        self.state.tab = m.tab;
+        self.sync(&b.snapshot());
+        self.event(ctx, &m, e, b, hl, o).unwrap_or(false)
+    }
+    /// Açıkken işlenen girdiler biriktirilir (makro kaydı).
+    pub fn record_input(&mut self, on: bool) {
+        self.state.recorded = on.then(|| self.state.recorded.take().unwrap_or_default());
+    }
+    pub fn take_recorded(&mut self) -> Vec<Event> {
+        self.state
+            .recorded
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
+    }
+    /// Açıkken kopyalanan metin `take_copied` ile de alınabilir.
+    pub fn keep_copies(&mut self, on: bool) {
+        (self.state.keep_copies, self.state.copied) = (on, None);
+    }
+    pub fn take_copied(&mut self) -> Option<String> {
+        self.state.copied.take()
     }
 
     fn ime(&mut self, e: &ImeEvent, b: &mut Buffer, hl: &mut Highlighter, o: &EditorOptions) -> bool {
