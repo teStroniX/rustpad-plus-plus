@@ -3,6 +3,7 @@ mod compare;
 mod complete;
 mod files;
 mod follow;
+mod json_tree;
 mod last;
 mod macros;
 mod preview;

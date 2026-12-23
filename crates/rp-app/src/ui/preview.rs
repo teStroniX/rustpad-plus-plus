@@ -46,6 +46,7 @@ pub enum Mode {
 pub enum Kind {
     Markdown,
     Table,
+    Tree,
 }
 
 /// Bir sekmenin önizlemesi.
@@ -67,6 +68,7 @@ pub struct Preview {
     /// Editör önizlemenin isteğiyle kayıyor; önizleme onu izlemesin.
     pub(super) quiet: bool,
     pub table: super::table::Table,
+    pub tree: super::json_tree::JsonTree,
     jump: Option<Jump>,
 }
 
@@ -551,6 +553,7 @@ impl App {
         let d = self.ws.docs.get(&id).filter(|d| d.opened && !d.locked)?;
         let kind = match d.hl.language().name {
             "Markdown" => Kind::Markdown,
+            "JSON" => Kind::Tree,
             "CSV" | "TSV" | "CSV (Semicolon)" | "CSV (Pipe)" => Kind::Table,
             _ => return None,
         };
@@ -567,6 +570,8 @@ impl App {
         };
         match (kind, cmd) {
             (Some(Kind::Table), Cmd::Find | Cmd::FilterLines) => tab.preview.table.focus_filter = true,
+            (Some(Kind::Tree), Cmd::Find | Cmd::FilterLines) => tab.preview.tree.focus_find = true,
+            (Some(Kind::Tree), Cmd::Edit(Command::Copy)) => tab.preview.tree.copy = true,
             (Some(Kind::Table), Cmd::Edit(Command::Copy)) => tab.preview.table.copy = true,
             _ => return false,
         }
@@ -604,6 +609,7 @@ impl App {
         let (only, icon) = match kind {
             Kind::Markdown => (T::PreviewOnly, Tool::Eye),
             Kind::Table => (T::TableOnly, Tool::Table),
+            Kind::Tree => (T::TreeOnly, Tool::Tree),
         };
         let p = theme::of(ui);
         let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), BAR), Sense::hover());
@@ -684,13 +690,21 @@ impl App {
             return;
         };
         let Some(doc) = self.ws.docs.get(&id) else { return };
-        let top = tab.view.visible_range().start;
+        // Tablo ve ağaç imlecin bulunduğu kaydı, Markdown ekranın üstünü izler.
+        let top = if kind == Some(Kind::Markdown) {
+            tab.view.visible_range().start
+        } else {
+            tab.view.primary().head
+        };
         if std::mem::take(&mut tab.preview.quiet) {
             tab.preview.followed = Some(top);
         }
         let follow = (mode == Mode::Both || tab.preview.followed.is_none()).then_some(top);
         if kind == Some(Kind::Table) {
             return self.table(ui, pane, size, alone, follow);
+        }
+        if kind == Some(Kind::Tree) {
+            return self.json_tree(ui, pane, size, alone, follow);
         }
         let s = doc.buffer.snapshot();
         let view = &mut tab.preview;

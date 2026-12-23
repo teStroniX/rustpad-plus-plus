@@ -41,6 +41,7 @@ pub enum Tool {
     TextAndPreview,
     Eye,
     Table,
+    Tree,
 }
 
 /// Çizgi kalınlığı (piksel) ve bir konumu o kalınlıktaki çizginin bulaşmadan oturacağı yere
@@ -343,6 +344,13 @@ pub fn paint(ui: &Ui, tool: Tool, center: Pos2, size: f32, color: Color32) {
             for (y, x) in [(5.6, 12.5), (8.0, 12.5), (10.4, 11.5)] {
                 line(&[(10.0, y), (x, y)]);
             }
+        }
+        Tool::Tree => {
+            line(&[(3.5, 2.0), (3.5, 12.5), (7.0, 12.5)]);
+            line(&[(3.5, 7.0), (7.0, 7.0)]);
+            line(&[(2.0, 2.5), (9.0, 2.5)]);
+            line(&[(9.0, 7.0), (14.0, 7.0)]);
+            line(&[(9.0, 12.5), (14.0, 12.5)]);
         }
         Tool::Table => {
             frame(1.5, 2.5, 14.5, 13.5);

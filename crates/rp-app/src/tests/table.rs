@@ -97,7 +97,11 @@ fn edits_beside_the_table_reach_it() {
 fn a_large_table_is_drawn_in_part() {
     let mut text = String::from("no,ad,tutar\n");
     for i in 0..400_000_u32 {
-        text.push_str(&format!("{i},ad {},{}\n", i % 977, (u64::from(i) * 7919) % 100_003));
+        text.push_str(&format!(
+            "{i},ad {},{}\n",
+            i % 977,
+            (u64::from(i) * 7919) % 100_003
+        ));
     }
     let (_d, mut e) = open(&text);
     let started = std::time::Instant::now();

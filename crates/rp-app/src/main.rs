@@ -22,6 +22,7 @@ mod icon;
 mod input;
 mod instance;
 mod jobs;
+mod json;
 mod lifecycle;
 #[cfg(target_os = "macos")]
 mod macos;

@@ -8,6 +8,7 @@ use egui::{
 pub enum Icon {
     Close,
     Dot,
+    Copy,
     Plus,
     Up,
     Down,
@@ -36,6 +37,11 @@ pub fn paint(ui: &Ui, icon: Icon, center: Pos2, size: f32, color: Color32) {
         }
         Icon::Dot => {
             g.circle_filled(center, 3.6 * k, color);
+        }
+        Icon::Copy => {
+            let r = |a, b| Rect::from_two_pos(a, b);
+            g.rect_stroke(r(p(5.5, 5.5), p(13.0, 13.5)), 1.5 * k, s, StrokeKind::Middle);
+            line(&[(3.0, 10.5), (3.0, 2.5), (10.5, 2.5)]);
         }
         Icon::Plus => {
             line(&[(8.0, 3.5), (8.0, 12.5)]);

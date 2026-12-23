@@ -178,7 +178,7 @@ strings! {
     ZoomOut: "Uzaklaştır", "Zoom out";
     ZoomReset: "Yakınlaştırmayı sıfırla", "Reset zoom";
     Zoom: "%{0}", "{0}%";
-    MdPreview: "Önizleme (Markdown, CSV)", "Preview (Markdown, CSV)";
+    MdPreview: "Önizleme (Markdown, CSV, JSON)", "Preview (Markdown, CSV, JSON)";
     PreviewSide: "Yan yana Markdown önizlemesi", "Markdown preview to the side";
     PreviewEdit: "Düzenle", "Edit";
     PreviewBoth: "Yan yana", "Side by side";
@@ -198,6 +198,14 @@ strings! {
     CopyRow: "Satırı kopyala", "Copy row";
     ShowInText: "Metinde göster", "Show in text";
     SortHint: "Sıralamak için tıklayın", "Click to sort";
+    TreeOnly: "Ağaç", "Tree";
+    TreeFindHint: "Alan veya değer ara", "Find a field or value";
+    TreeWorking: "Ağaç hazırlanıyor…", "Preparing the tree…";
+    TreeTooLarge: "Dosya ağaç olarak gösterilemeyecek kadar büyük", "The file is too large for the tree view";
+    TreeBroken: "{0}. satırda JSON hatası var; ağaç oraya kadar", "JSON error on line {0}; the tree ends there";
+    CopyFieldPath: "Alanın yolunu kopyala", "Copy field path";
+    CopyValue: "Değeri kopyala", "Copy value";
+    ExpandAll: "Altındakilerin hepsini aç", "Expand everything below";
     PreviewOnly: "Önizleme", "Preview";
     PreviewEmpty: "Önizlenecek bir şey yok", "Nothing to preview";
     PreviewTooLarge: "Belge önizleme için çok büyük", "The document is too large to preview";
