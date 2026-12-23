@@ -566,13 +566,13 @@ fn unicode_round_trips() {
     round_trip(&le, m, fmt(UTF_16LE, false, Eol::CrLf));
     round_trip(&be, m, fmt(UTF_16BE, false, Eol::CrLf));
     round_trip(b"", b"", FileFormat::default());
-    round_trip(b"\xFF\xFE", b"", fmt(UTF_16LE, true, Eol::CrLf));
+    round_trip(b"\xFF\xFE", b"", fmt(UTF_16LE, true, Eol::NATIVE));
     // Eşsiz vekil kaybolmaz.
     let lone = b"\xFF\xFEa\0\x00\xD8b\0\x01\xDC";
     round_trip(
         lone,
         b"a\xED\xA0\x80b\xED\xB0\x81",
-        fmt(UTF_16LE, true, Eol::CrLf),
+        fmt(UTF_16LE, true, Eol::NATIVE),
     );
 }
 

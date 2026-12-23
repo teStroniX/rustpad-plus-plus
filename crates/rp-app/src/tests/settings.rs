@@ -1,5 +1,5 @@
 //! Ayarlar sayfası, kısayollar ve kaydederken yapılan düzeltmeler.
-use super::{Env, start};
+use super::{Env, native, start};
 use crate::commands::{Cmd, find};
 use crate::settings::{NewEncoding, NewEol, SqlKeywords};
 #[cfg(windows)]
@@ -148,7 +148,7 @@ fn saving_formats_and_cleans() {
     (s.format.on_save, s.trim_on_save, s.final_newline) = (true, true, true);
     (s.format.sql_keywords, s.format.sql_columns) = (SqlKeywords::Upper, false);
     e.type_text("-- x \n");
-    assert_eq!(save(&mut e, &file), "-- x\r\nSELECT a, b\r\nFROM t\r\n");
+    assert_eq!(save(&mut e, &file), native("-- x\r\nSELECT a, b\r\nFROM t\r\n"));
     // Geçersiz içerik olduğu gibi, uyarıyla kaydedilir; tür kapalıysa biçimlenmez.
     e.app()
         .ws
@@ -158,7 +158,7 @@ fn saving_formats_and_cleans() {
         .view
         .set_selections(vec![rp_text::Selection::caret(0)]);
     e.type_text(")");
-    assert!(save(&mut e, &file).starts_with(")-- x\r\n"));
+    assert!(save(&mut e, &file).starts_with(&native(")-- x\r\n")));
     assert_eq!(e.app().toasts.0.len(), 1);
     e.keys(CTRL, Key::Z);
     e.app().settings.format.types.sql = false;
@@ -182,7 +182,7 @@ fn save_as_formats_by_the_new_name_and_background_tabs_stay_put() {
         a.ws.docs.values().all(|d| d.saving.is_none() && !d.is_dirty())
     });
     assert_eq!(fs::read_to_string(&new).unwrap(), "{\r\n    \"a\": 1\r\n}");
-    assert_eq!(fs::read_to_string(&file).unwrap(), " [\r\n    1\r\n]");
+    assert_eq!(fs::read_to_string(&file).unwrap(), native(" [\r\n    1\r\n]"));
     assert_eq!(e.text(), "{\r\n    \"a\": 1\r\n}");
 }
 

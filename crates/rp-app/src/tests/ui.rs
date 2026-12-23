@@ -99,7 +99,7 @@ fn u3_events_around_shortcuts_keep_their_order() {
             key(Key::Z, CTRL),
         ],
     );
-    assert_eq!(e.text(), "oneABCDP\r\noneABCDP");
+    assert_eq!(e.text(), super::native("oneABCDP\r\noneABCDP"));
 }
 
 #[test]

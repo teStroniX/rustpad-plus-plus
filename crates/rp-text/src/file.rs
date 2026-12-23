@@ -28,12 +28,17 @@ pub struct FileFormat {
     pub eol: Eol,
 }
 
+impl Eol {
+    /// Satır sonu içermeyen dosyaya eklenecek satırlar için.
+    pub const NATIVE: Self = if cfg!(windows) { Self::CrLf } else { Self::Lf };
+}
+
 impl Default for FileFormat {
     fn default() -> Self {
         Self {
             encoding: encoding_rs::UTF_8,
             bom: false,
-            eol: Eol::CrLf,
+            eol: Eol::NATIVE,
         }
     }
 }

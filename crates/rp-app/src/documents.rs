@@ -813,7 +813,7 @@ mod tests {
         assert!(d.is_dirty());
         d.begin_save("x".into()).unwrap();
         // Kayıt sürerken biçim yeniden değişti.
-        d.format.eol = Eol::Lf;
+        d.format.eol = Eol::Cr;
         d.finish_save(STAMP);
         assert!(d.is_dirty());
         d.format.eol = d.saved_format.eol;

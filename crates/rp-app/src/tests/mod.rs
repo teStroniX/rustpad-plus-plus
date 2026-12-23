@@ -178,3 +178,12 @@ fn replace() -> (egui::Modifiers, egui::Key) {
         (egui::Modifiers::COMMAND, egui::Key::H)
     }
 }
+
+/// Satır sonu içermeyen dosyaya eklenen satırlar sistemin satır sonunu alır.
+fn native(crlf: &str) -> String {
+    if rp_text::Eol::NATIVE == rp_text::Eol::CrLf {
+        crlf.into()
+    } else {
+        crlf.replace("\r\n", "\n")
+    }
+}
