@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The installation script adds Rustpad++ to the Start menu, so Windows search shows it by name
+
 ## 0.1.0
 
 First public release.

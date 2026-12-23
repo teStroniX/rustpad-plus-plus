@@ -25,13 +25,13 @@ The program is not code-signed, so Windows SmartScreen may warn you the first ti
 Get-FileHash .\rustpad.exe
 ```
 
-To install it for your user, extract the zip and run the script in it. It copies the program to `%USERPROFILE%\Apps\Rustpad++` and adds "Open with Rustpad++" to the context menu of files. It does not need administrator rights.
+To install it for your user, extract the zip and run the script in it. It copies the program to `%USERPROFILE%\Apps\Rustpad++`, adds Rustpad++ to the Start menu and "Open with Rustpad++" to the context menu of files. It does not need administrator rights.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-The menu text and messages follow the Windows display language; choose one yourself with `-Language tr` or `-Language en`. To update, close Rustpad++ and run the script of the new version. `-Uninstall` removes the program and the menu entry, and keeps your settings and backups.
+The menu text and messages follow the Windows display language; choose one yourself with `-Language tr` or `-Language en`. To update, close Rustpad++ and run the script of the new version. `-Uninstall` removes the program and the menu entries, and keeps your settings and backups.
 
 The same files are also available as the NuGet package `RustpadPlusPlus` in [Packages](https://github.com/teStroniX/rustpad-plus-plus/pkgs/nuget/RustpadPlusPlus). GitHub asks for an account and a token with the `read:packages` permission to download NuGet packages.
 

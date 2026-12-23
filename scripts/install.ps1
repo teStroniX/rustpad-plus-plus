@@ -1,7 +1,7 @@
-﻿# Rustpad++'ı kullanıcı klasörüne kopyalar ve dosyaların sağ tık menüsüne ekler. Yönetici izni gerekmez.
+﻿# Rustpad++'ı kullanıcı klasörüne kopyalar, Başlat menüsüne ve dosyaların sağ tık menüsüne ekler. Yönetici izni gerekmez.
 #   .\scripts\install.ps1               kurar veya günceller
 #   .\scripts\install.ps1 -Language tr  menü yazısının ve mesajların dilini seçer (tr, en); verilmezse Windows'un dili
-#   .\scripts\install.ps1 -Uninstall    menüyü ve kopyayı kaldırır; ayarlara dokunmaz
+#   .\scripts\install.ps1 -Uninstall    menüleri ve kopyayı kaldırır; ayarlara dokunmaz
 param(
     [string]$Source,
     [string]$Target = (Join-Path $env:USERPROFILE 'Apps\Rustpad++'),
@@ -31,9 +31,12 @@ $exe = Join-Path $Target 'rustpad.exe'
 # PowerShell'in kayıt sürücüsü '*' adını joker sayar; bu yüzden .NET kullanılır.
 $key = 'Software\Classes\*\shell\RustpadPlusPlus'
 $user = [Microsoft.Win32.Registry]::CurrentUser
+# Kısayol olmadan Windows araması uygulamayı dosya adıyla (rustpad.exe) gösterir.
+$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Rustpad++.lnk'
 
 if ($Uninstall) {
     $user.DeleteSubKeyTree($key, $false)
+    if (Test-Path -LiteralPath $shortcut) { Remove-Item -LiteralPath $shortcut }
     if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe }
     Write-Output $text.Removed
     return
@@ -62,4 +65,10 @@ $command = $menu.CreateSubKey('command')
 $command.SetValue('', "`"$exe`" `"%1`"")
 $command.Close()
 $menu.Close()
+
+$link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
+$link.TargetPath = $exe
+$link.WorkingDirectory = $env:USERPROFILE
+$link.IconLocation = "$exe,0"
+$link.Save()
 Write-Output "$($text.Done) $exe"
