@@ -1,7 +1,7 @@
 //! CSV belgesinin tablo görünümü: sabit başlık, sıralama, süzme ve sütun genişliği.
 use super::find_bar::select_all;
 use super::scroll;
-use super::widgets::toggle;
+use super::widgets::{self, toggle};
 use crate::app::App;
 use crate::csv::{self, Sort};
 use crate::documents::{DocKey, Goto, Tab};
@@ -451,7 +451,7 @@ fn table_bar(ui: &mut Ui, t: &mut Table, input: Id, lang: Lang) {
                         s
                     }
                 };
-                let b = ui.add(Button::new(format!("{} ⏷", cut(name(t.want.column)))));
+                let b = drop_button(ui, &cut(name(t.want.column)));
                 Popup::menu(&b).style(theme::menu_style).show(|ui| {
                     egui::ScrollArea::vertical().max_height(400.0).show(ui, |ui| {
                         for c in std::iter::once(None).chain((0..titles.len()).map(Some)) {
@@ -464,7 +464,7 @@ fn table_bar(ui: &mut Ui, t: &mut Table, input: Id, lang: Lang) {
                     });
                 });
                 if let Some(now) = t.index.as_ref().map(|i| i.delim) {
-                    let b = ui.add(Button::new(format!("{} ⏷", delimiter_name(now, lang))));
+                    let b = drop_button(ui, &delimiter_name(now, lang));
                     let b = b.on_hover_text(lang.t(T::Delimiter));
                     Popup::menu(&b).style(theme::menu_style).show(|ui| {
                         for d in csv::DELIMITERS {
@@ -778,4 +778,13 @@ fn grid(ui: &mut Ui, t: &mut Table, pane: usize, size: f32, alone: bool, lang: L
         act = Some(Act::Show(t.cell.0, t.cell.1, true));
     }
     act
+}
+
+/// Menü açan düğme. Ok çizilir, çünkü bu işaret her sistemin yazı tipinde yoktur.
+fn drop_button(ui: &mut Ui, text: &str) -> egui::Response {
+    let b = ui.add(Button::new(format!("{text}      ")));
+    let at = egui::pos2(b.rect.right() - 13.0, b.rect.center().y);
+    let color = ui.style().interact(&b).text_color();
+    widgets::paint(ui, widgets::Icon::Down, at, 12.0, color);
+    b
 }
