@@ -747,6 +747,12 @@ impl App {
 
     /// Yolu açar: klasörse kenar paneline, olmayan dosyaysa yeni belgeye.
     pub fn open_target(&mut self, path: PathBuf, goto: Option<Goto>) {
+        // Dosya türü seçiminin örneği: sayfa açık kalır ve yeni durumu gösterir.
+        #[cfg(windows)]
+        if crate::filetypes::is_sample(&path) {
+            self.settings_ui.refresh_types();
+            return;
+        }
         self.close_settings();
         // Ayraçlar ve `..` düzelsin; başlıkta ve son dosyalarda bu yol görünür.
         let path = std::path::absolute(&path).unwrap_or(path);

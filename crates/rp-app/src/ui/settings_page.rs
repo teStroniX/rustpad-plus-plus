@@ -65,6 +65,13 @@ pub struct SettingsUi {
     auto_terminal: [String; 2],
 }
 
+#[cfg(windows)]
+impl SettingsUi {
+    pub fn refresh_types(&mut self) {
+        self.types = None;
+    }
+}
+
 impl App {
     pub fn open_settings(&mut self, page: Page) {
         self.settings_open = true;

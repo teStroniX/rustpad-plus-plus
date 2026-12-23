@@ -58,7 +58,7 @@ impl App {
         let lang = self.lang;
         let t = |k| lang.t(k);
         let mut change: Option<(Vec<&'static Family>, bool)> = None;
-        let mut windows = false;
+        let mut ask = None;
         let mut list = |ui: &mut Ui, title: T, rows: &[Row]| {
             card(ui, p, Some(t(title)), |ui| {
                 for r in rows {
@@ -78,8 +78,24 @@ impl App {
                                 change = Some((vec![r.family], on));
                             }
                         }
-                        if !r.locked.is_empty() || !r.free {
-                            windows |= ui.button(t(T::TypesWindows)).clicked();
+                        let all: Vec<&'static str> = r.family.types.split(' ').collect();
+                        match if r.free { &r.locked } else { &all }[..] {
+                            [] => {}
+                            [one] => {
+                                if ui.button(t(T::TypesWindows)).clicked() {
+                                    ask = Some(one);
+                                }
+                            }
+                            ref many => {
+                                // Windows her türü ayrı sorar.
+                                ui.menu_button(t(T::TypesWindows), |ui| {
+                                    for &ext in many {
+                                        if ui.button(ext).clicked() {
+                                            ask = Some(ext);
+                                        }
+                                    }
+                                });
+                            }
                         }
                         let apps = r.apps.join(", ");
                         let apps = if apps.is_empty() && r.on && !r.free {
@@ -112,8 +128,8 @@ impl App {
         if let Some((families, on)) = change {
             result = state.store.set(families, on, lang);
         }
-        if windows {
-            result = result.and(state.store.open_windows_settings(lang));
+        if let Some(ext) = ask {
+            result = result.and(state.store.choose_in_windows(ext, lang));
         }
         if let Err(e) = result {
             self.toasts.error(e.to_string());

@@ -502,6 +502,11 @@ fn file_types_are_turned_on_and_off() {
     assert!(on(".txt") && !on(".log"));
     e.click("Open text and code with Rustpad++");
     assert!(on(".txt") && on(".log"));
+    // Windows'un seçim penceresinden dönen örnek dosya sekme açmaz, sayfayı kapatmaz.
+    e.app()
+        .open_target(r"C:\Temp\rustpad-file-type\sample.txt".into(), None);
+    e.h.run_steps(2);
+    assert!(e.app().settings_open && e.app().ws.docs.len() == 1);
     e.click("Turn all off");
     assert!(!on(".txt") && !on(".log"));
     Store::system().forget();

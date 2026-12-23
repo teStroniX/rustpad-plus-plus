@@ -2,27 +2,30 @@
 #[cfg(windows)]
 pub use list::{Family, Name, OTHER, TEXT};
 #[cfg(windows)]
-pub use windows::{Row, Store};
+pub use windows::{Row, Store, is_sample};
 
 #[cfg(windows)]
 mod windows {
     use super::{Family, OTHER, TEXT};
     use crate::i18n::Lang;
     use std::io;
+    use std::path::{Path, PathBuf};
     use std::ptr::{null, null_mut};
     use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
     use windows_sys::Win32::System::Registry::{
         HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
     };
     use windows_sys::Win32::UI::Shell::{
-        ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_FRIENDLYAPPNAME, AssocQueryStringW, SHCNE_ASSOCCHANGED,
-        SHCNF_IDLIST, SHChangeNotify, ShellExecuteW,
+        ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_FRIENDLYAPPNAME, AssocQueryStringW, SEE_MASK_FLAG_NO_UI,
+        SEE_MASK_INVOKEIDLIST, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify, SHELLEXECUTEINFOW,
+        ShellExecuteExW, ShellExecuteW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
     // Kurulum betiği aynı adları kullanır ve kaldırırken temizler.
     const PROG_ID: &str = "RustpadPlusPlus.File";
     const APP: &str = "Rustpad++";
+    const SAMPLES: &str = "rustpad-file-type";
 
     /// Bir ailenin şu anki durumu.
     pub struct Row {
@@ -209,9 +212,19 @@ mod windows {
             Ok(())
         }
 
-        /// Windows'un varsayılan uygulamalar sayfasını açar.
-        pub fn open_windows_settings(&self, lang: Lang) -> io::Result<()> {
+        /// Windows'un bu tür için uygulama seçme penceresini, olmazsa Ayarlar sayfasını açar.
+        /// Seçimi yalnızca kullanıcı yapabilir; Windows başkasının yazdığını geçersiz sayar.
+        pub fn choose_in_windows(&self, ext: &str, lang: Lang) -> io::Result<()> {
             self.register(lang)?;
+            if let Ok(sample) = sample(ext)
+                && ask(&sample)
+            {
+                return Ok(());
+            }
+            Self::open_windows_settings()
+        }
+
+        fn open_windows_settings() -> io::Result<()> {
             let page = wide("ms-settings:defaultapps?registeredAppUser=Rustpad%2B%2B");
             let verb = wide("open");
             // SAFETY: Metinler sıfırla biter ve çağrı boyunca yaşar; ötekiler boş olabilir.
@@ -232,6 +245,39 @@ mod windows {
                 Err(io::Error::last_os_error())
             }
         }
+    }
+
+    /// Pencere bir dosya ister; seçilen uygulama da onu açar. Boş bir örnek verilir.
+    fn sample(ext: &str) -> io::Result<PathBuf> {
+        let dir = std::env::temp_dir().join(SAMPLES);
+        std::fs::create_dir_all(&dir)?;
+        let file = dir.join(format!("sample{ext}"));
+        std::fs::write(&file, "")?;
+        Ok(file)
+    }
+
+    /// Rustpad++ seçilince geri gelen örnek mi? Sekme olarak açılmamalı.
+    pub fn is_sample(path: &Path) -> bool {
+        let dir = path.parent().and_then(Path::file_name);
+        dir.is_some_and(|d| d == SAMPLES) && path.file_stem().is_some_and(|s| s == "sample")
+    }
+
+    /// Dosya Gezgini'ndeki "Başka bir uygulama seç". `rundll32` ile açılan pencerede
+    /// "her zaman kullan" seçeneği olmaz.
+    fn ask(file: &Path) -> bool {
+        use std::os::windows::ffi::OsStrExt;
+        let file: Vec<u16> = file.as_os_str().encode_wide().chain([0]).collect();
+        let verb = wide("openas");
+        let mut info = SHELLEXECUTEINFOW {
+            cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+            fMask: SEE_MASK_INVOKEIDLIST | SEE_MASK_FLAG_NO_UI,
+            lpVerb: verb.as_ptr(),
+            lpFile: file.as_ptr(),
+            nShow: SW_SHOWNORMAL,
+            ..Default::default()
+        };
+        // SAFETY: Yapının boyutu verilir; metinler sıfırla biter ve çağrı boyunca yaşar.
+        unsafe { ShellExecuteExW(&mut info) != 0 }
     }
 
     /// Türü şu anda açan uygulamanın adı.
@@ -421,6 +467,14 @@ mod tests {
             .filter(|t| !t.is_empty() && *t != "text/html")
             .collect();
         assert_eq!(linux::MIME.split_whitespace().collect::<Vec<_>>(), types);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn only_the_sample_is_recognized() {
+        let is = |p: &str| is_sample(std::path::Path::new(p));
+        assert!(is(r"C:\Temp\rustpad-file-type\sample.txt"));
+        assert!(!is(r"C:\Temp\sample.txt") && !is(r"C:\rustpad-file-type\a.txt") && !is("sample.txt"));
     }
 
     #[cfg(windows)]

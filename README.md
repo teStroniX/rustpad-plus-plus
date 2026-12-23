@@ -152,7 +152,7 @@ To make it the default app for a file type, select a file in Finder, choose File
 
 - 16 themes with live preview, or follow the system: our own dark and light, Dracula, One Dark, One Light, Monokai, Nord, Tokyo Night, Catppuccin Mocha and Latte, Gruvbox and Solarized in dark and light, GitHub Dark and Light. Some colors are adjusted for readability.
 - A full-screen settings page for the font, line height, ruler, cursor, whitespace marks, word wrap, defaults for new files and more. Changes apply immediately.
-- **File types:** choose which types open with Rustpad++ when you double-click them. A type you turn off returns to its previous app (Windows; on Linux, all text and code types are set together).
+- **File types:** choose which types open with Rustpad++ when you double-click them. A type you turn off returns to its previous app. For types that already have an app chosen in Windows, the page opens the Windows window for choosing another one (Windows; on Linux, all text and code types are set together).
 - Every shortcut can be changed.
 
 ## Shortcuts
