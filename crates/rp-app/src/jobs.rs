@@ -32,6 +32,12 @@ pub enum Msg {
     },
     /// Diskteki hali değişen belgeler; `None` dosya silinmiş demektir.
     Disk(Vec<DiskChange>),
+    /// Takip edilen dosyanın yeni bölümü; `None` ise baştan yüklenmelidir.
+    Grown {
+        key: DocKey,
+        result: Option<rp_text::Appended>,
+    },
+    Filtered(crate::filter::Filtered),
     Dialog(DialogResult),
     Op {
         key: DocKey,

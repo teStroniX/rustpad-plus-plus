@@ -83,6 +83,7 @@ impl App {
                 return;
             };
             self.alert_bar(ui, id);
+            self.filter_bar(ui, pane);
             let mode = self.preview_bar(ui, pane, id);
             // Kip düğmesi başka belgeye dokunmaz ama sekme bu arada kapanmış olabilir.
             if mode == Mode::Edit {
@@ -171,6 +172,20 @@ impl App {
             return;
         };
         tab.resolve_goto(doc, options.tab_width);
+        if let Some(f) = &mut tab.filter {
+            options.read_only = true;
+            f.refresh(&self.jobs, doc, &mut tab.view);
+            if f.is_empty() {
+                ui.painter().text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    self.lang.t(T::NoMatches),
+                    egui::FontId::proportional(14.0),
+                    p.weak,
+                );
+                return;
+            }
+        }
         let version = self.find.highlight_version(id);
         if tab.matches_seen != version {
             tab.matches_seen = version;

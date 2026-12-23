@@ -270,7 +270,8 @@ impl App {
             folding: self.settings.folding,
             line_numbers: self.settings.line_numbers,
             minimap: self.settings.minimap,
-            read_only: doc.loading,
+            read_only: doc.read_only(),
+            log_levels: doc.follow || matches!(doc.hl.language().name, "Log" | "Syslog"),
             eol: memory_eol(doc.format.eol),
             font_version: self.font_version,
             line_height: self.settings.line_height,
@@ -413,6 +414,9 @@ impl App {
         after: Vec<Selection>,
         known: Vec<(usize, usize)>,
     ) -> bool {
+        if self.refuse_edit() {
+            return false;
+        }
         let places = self.places();
         let pane = self.ws.focused;
         let Some((tab, doc)) = self.ws.active_mut() else {
@@ -493,8 +497,12 @@ impl App {
                     if d.stamp != Some(old) || d.path != Some(path) || d.saving.is_some() || d.loading {
                         continue;
                     }
-                    let alert = Some(now.map_or(DiskAlert::Deleted, DiskAlert::Changed));
+                    if d.follow && !d.is_dirty() {
+                        self.on_followed(id, now);
+                        continue;
+                    }
                     // Yüklenemeyen sürüm için yeniden denenmez; uyarı kalır.
+                    let alert = Some(now.map_or(DiskAlert::Deleted, DiskAlert::Changed));
                     let fresh = std::mem::replace(&mut d.alert, alert) != alert;
                     if now.is_none() {
                         d.force_dirty();
@@ -503,6 +511,8 @@ impl App {
                     }
                 }
             }
+            Msg::Grown { key, result } => self.on_grown(key, result),
+            Msg::Filtered(r) => self.on_filtered(r),
             Msg::Dialog(r) => self.on_dialog(r, frame),
             Msg::Op { key, result, eol } => {
                 self.op_running = false;
@@ -644,15 +654,15 @@ impl App {
 
     fn watch_disk(&mut self, ctx: &Context) {
         let focused = ctx.input(|i| i.viewport().focused).unwrap_or(true);
-        let files = self
-            .ws
-            .docs
-            .values()
-            .filter(|d| !d.loading)
-            .filter_map(|d| Some((d.id, d.path.clone()?, d.stamp?)))
-            .collect();
+        let (mut files, mut followed) = (vec![], vec![]);
+        for d in self.ws.docs.values().filter(|d| !d.loading) {
+            if let (Some(path), Some(stamp)) = (d.path.clone(), d.stamp) {
+                let list = if d.follow { &mut followed } else { &mut files };
+                list.push((d.id, path, stamp));
+            }
+        }
         let gained = focused && !self.was_focused;
-        self.watcher.update(files, focused, gained);
+        self.watcher.update(files, followed, focused, gained);
         if gained {
             self.tree.refresh(&self.jobs);
             let r = self.quick.refresh();

@@ -36,6 +36,7 @@ impl App {
                 Cmd::Edit(_)
                 | Cmd::Paste
                 | Cmd::Op(_)
+                | Cmd::FilterLines
                 | Cmd::Find
                 | Cmd::Replace
                 | Cmd::FindNext
@@ -109,6 +110,8 @@ impl App {
             Cmd::Edit(c) => self.editor_command(c, ctx),
             Cmd::Paste => self.paste(),
             Cmd::Op(op) => self.run_op(op, None),
+            Cmd::Follow => self.toggle_follow(),
+            Cmd::FilterLines => self.toggle_filter(),
             Cmd::Find | Cmd::Replace => self.open_find(cmd == Cmd::Replace),
             Cmd::FindNext | Cmd::FindPrev => {
                 if self.find.query.pattern.is_empty() {
@@ -455,6 +458,8 @@ impl App {
             Cmd::Split => self.ws.panes.len() > 1,
             Cmd::MarkAll => self.find.mark_all,
             Cmd::Compare => self.is_comparing(),
+            Cmd::Follow => self.ws.active_doc().is_some_and(|d| d.follow),
+            Cmd::FilterLines => self.ws.active_tab().is_some_and(|t| t.filter.is_some()),
             Cmd::Eol(e) => self.ws.active_doc().is_some_and(|d| d.format.eol == e),
             _ => false,
         }
@@ -465,13 +470,16 @@ impl App {
             return true;
         };
         match cmd {
-            Cmd::Edit(Command::Undo) => d.buffer.can_undo() && !d.loading,
-            Cmd::Edit(Command::Redo) => d.buffer.can_redo() && !d.loading,
+            Cmd::Edit(Command::Undo) => d.buffer.can_undo() && !self.is_read_only(),
+            Cmd::Edit(Command::Redo) => d.buffer.can_redo() && !self.is_read_only(),
+            Cmd::Run => !d.loading,
             Cmd::Paste
-            | Cmd::Run
             | Cmd::Op(_)
             | Cmd::Eol(_)
-            | Cmd::Edit(Command::Cut | Command::Indent | Command::Outdent) => !d.loading,
+            | Cmd::ConvertEncoding
+            | Cmd::Edit(Command::Cut | Command::Indent | Command::Outdent) => !self.is_read_only(),
+            Cmd::Follow => d.follow || self.can_follow(d),
+            Cmd::FilterLines => !self.is_comparing(),
             Cmd::CopyPath | Cmd::AddQuick => d.path.is_some(),
             Cmd::Rename => self.can_rename(d.id),
             Cmd::Preview | Cmd::PreviewSide => self.has_preview(d.id),
@@ -563,7 +571,7 @@ impl App {
             PickAction::Reopen(e) => self.revert(Some(e)),
             PickAction::Convert(e, bom) => {
                 if let Some((_, d)) = self.ws.active_mut()
-                    && !d.loading
+                    && !d.read_only()
                 {
                     d.format.encoding = e;
                     d.format.bom = bom;
@@ -609,12 +617,13 @@ impl App {
         let places = matches!(c, Command::Undo | Command::Redo)
             .then(|| self.places())
             .flatten();
-        let (Some(options), Some((tab, doc))) = (options, self.ws.active_mut()) else {
+        let (Some(mut options), Some((tab, doc))) = (options, self.ws.active_mut()) else {
             return;
         };
         if doc.loading {
             return;
         }
+        options.read_only |= tab.filter.is_some();
         let (key, ready) = (doc.key(), doc.buffer.snapshot().index_ready());
         let changed = tab.view.exec(ctx, c, &mut doc.buffer, &mut doc.hl, &options);
         let deferred = tab.view.take_deferred();
@@ -654,12 +663,18 @@ impl App {
     /// Satır sonları belgeninkine çevrilerek yapıştırılır.
     pub fn paste_text(&mut self, text: &str) {
         let pane = self.ws.focused;
-        let Some((tab, doc)) = self.ws.active_mut() else {
+        let Some(doc) = self.ws.active_doc() else {
             return;
         };
         if doc.loading || text.is_empty() {
             return;
         }
+        if self.refuse_edit() {
+            return;
+        }
+        let Some((tab, doc)) = self.ws.active_mut() else {
+            return;
+        };
         let mut text = text.replace("\r\n", "\n").replace('\r', "\n");
         if doc.format.eol == Eol::CrLf {
             text = text.replace('\n', "\r\n");
@@ -684,12 +699,18 @@ impl App {
         if self.op_running {
             return;
         }
-        let Some((tab, doc)) = self.ws.active() else {
+        let Some(doc) = self.ws.active_doc() else {
             return;
         };
         if doc.loading {
             return;
         }
+        if self.refuse_edit() {
+            return;
+        }
+        let Some((tab, doc)) = self.ws.active() else {
+            return;
+        };
         let s = doc.buffer.snapshot();
         if !s.index_ready() {
             self.edit_error(&EditError::NotReady);
@@ -791,7 +812,7 @@ impl App {
     }
 
     /// Tek satırlık, makul uzunluktaki seçim.
-    fn selected_line_text(&self) -> Option<String> {
+    pub fn selected_line_text(&self) -> Option<String> {
         let r = self.ws.active_tab()?.view.primary().range();
         if r.is_empty() || r.len() > 500 {
             return None;

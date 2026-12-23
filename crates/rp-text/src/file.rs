@@ -152,6 +152,11 @@ pub(crate) fn open_with(
         file.read_to_end(&mut v)?;
         Data::Mem(v)
     };
+    // Dosya bu arada büyümüş olabilir; damga okunan kadarını anlatır.
+    let stamp = FileStamp {
+        len: data.bytes().len() as u64,
+        ..stamp
+    };
     load(data, stamp, wanted, big)
 }
 

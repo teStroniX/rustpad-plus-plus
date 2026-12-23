@@ -38,6 +38,10 @@ pub enum Cmd {
     FindNext,
     FindPrev,
     MarkAll,
+    /// Yalnızca aranan metni içeren satırları gösterir.
+    FilterLines,
+    /// Dosyanın sonuna eklenenleri canlı gösterir.
+    Follow,
     FindInFolder,
     GoToLine,
     /// Markdown önizlemesini açıp kapatır.
@@ -464,6 +468,7 @@ pub static COMMANDS: &[Def] = &[
     def(S, Cmd::FindPrev, T::FindPrev, &[shift(key(Key::F3))])
         .mac(&[shift(ctrl(Key::G)), shift(key(Key::F3))]),
     def(S, Cmd::MarkAll, T::MarkAll, &[]),
+    def(S, Cmd::FilterLines, T::FilterLines, &[shift(ctrl(Key::L))]),
     def(S, Cmd::FindInFolder, T::FindInFolder, &[shift(ctrl(Key::F))]).sep(),
     def(S, Cmd::GoToLine, T::GoToLine, &[ctrl(Key::G)])
         .mac(&[alt(ctrl(Key::G))])
@@ -492,6 +497,7 @@ pub static COMMANDS: &[Def] = &[
     def(S, Cmd::Edit(C::ClearBookmarks), T::ClearBookmarks, &[]),
     //
     def(V, Cmd::Palette, T::Palette, &[shift(ctrl(Key::P))]),
+    def(V, Cmd::Follow, T::Follow, &[]),
     def(V, Cmd::Toolbar, T::Toolbar, &[]).sep(),
     def(V, Cmd::Sidebar, T::Sidebar, &[shift(ctrl(Key::E))]),
     def(V, Cmd::QuickAccess, T::QuickAccess, &[shift(ctrl(Key::K))]),

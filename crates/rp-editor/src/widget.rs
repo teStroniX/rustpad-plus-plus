@@ -1,5 +1,6 @@
 //! Bir karenin akışı: alanlar, odak, girdi, kaydırma, yerleşim, çizim.
 use crate::layout::Request;
+use crate::levels::{self, Level, level};
 use crate::metrics::Metrics;
 use crate::paint::{Canvas, Painted, colors};
 use crate::scroll::line_pos;
@@ -100,7 +101,7 @@ impl EditorView {
         }
         self.reveal_now(&s, &m);
         self.clamp_scroll(&s, &m);
-        let more = self.lay_out(&ctx, &s, &m, a.text, hl, t);
+        let more = self.lay_out(&ctx, &s, &m, a.text, hl, t, o);
 
         self.paint(ui, &s, &m, &a, focused, t, o);
         self.bars(ui, &s, &m, &a, t);
@@ -231,6 +232,7 @@ impl EditorView {
         text: Rect,
         hl: &mut Highlighter,
         t: &EditorTheme,
+        o: &EditorOptions,
     ) -> bool {
         let sc = self.state.scroll;
         let aligned = self.aligned();
@@ -269,7 +271,8 @@ impl EditorView {
         }
         let (started, mut more) = (Instant::now(), false);
         let mut spans = vec![];
-        for r in &runs {
+        // Süzülen satırlar dağınıktır; her biri için uzaktan okumaya değmez.
+        for r in runs.iter().filter(|_| self.filter.is_none()) {
             let left = HIGHLIGHT_BUDGET.saturating_sub(started.elapsed());
             let (part, pending) = hl.highlight(s, r.clone(), left);
             spans.push(part);
@@ -285,9 +288,20 @@ impl EditorView {
         for (row, y, slice) in list {
             let base = row.lr.start;
             let line = spans_of(row.line).unwrap_or_default();
+            let slice_colors = slice.r.start - base..slice.r.end - base;
+            let level = o
+                .log_levels
+                .then(|| level(&s.read(base..row.lr.end.min(base + levels::HEAD))))
+                .flatten();
+            let colors = match level {
+                Some(Level::Error) => vec![(slice_colors.len(), t.levels[0])],
+                Some(Level::Warn) => vec![(slice_colors.len(), t.levels[1])],
+                Some(Level::Debug) => vec![(slice_colors.len(), t.levels[2])],
+                _ => colors(line, slice_colors, t),
+            };
             let q = Request {
                 bytes: s.read(slice.r.clone()),
-                colors: colors(line, slice.r.start - base..slice.r.end - base, t),
+                colors,
                 special: t.whitespace,
                 col: slice.col,
                 grid: slice.grid,

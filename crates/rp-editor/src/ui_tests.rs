@@ -16,6 +16,7 @@ pub fn theme() -> EditorTheme {
         bracket: Color32::GREEN,
         whitespace: Color32::DARK_GRAY,
         bookmark: Color32::RED,
+        levels: [Color32::RED, Color32::YELLOW, Color32::GRAY],
         diff: crate::DiffColors {
             added: Color32::from_rgb(0, 40, 0),
             removed: Color32::from_rgb(40, 0, 0),

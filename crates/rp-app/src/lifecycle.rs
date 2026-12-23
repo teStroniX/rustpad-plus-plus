@@ -294,7 +294,10 @@ impl App {
                 }
                 if !first {
                     // Görünümler eski içeriğe ait durum taşır; imlecin satırı korunur.
+                    let follow = self.ws.docs.get(&id).is_some_and(|d| d.follow);
                     for t in self.ws.tabs_of(id) {
+                        let end = follow && t.view.at_end();
+                        let filter = t.filter.take();
                         let head = t.view.primary().head;
                         let line = old.line_of(head);
                         let col = head - old.line_start(line).unwrap_or(head);
@@ -302,7 +305,12 @@ impl App {
                         let marks = Marks::Lines(lines.collect());
                         *t = Tab::new(id);
                         t.marks = Some(marks);
-                        t.goto = Some(Goto::Line(line, col));
+                        t.filter = filter;
+                        if end {
+                            t.view.scroll_to_end();
+                        } else {
+                            t.goto = Some(Goto::Line(line, col));
+                        }
                     }
                 }
             }
@@ -398,6 +406,10 @@ impl App {
         };
         if d.lossy {
             self.ask_lossy(id, path);
+            return;
+        }
+        // Takip edilen dosyaya başka bir program yazıyor; eski içeriği geri konmaz.
+        if d.follow && !d.is_dirty() {
             return;
         }
         let expect = d.stamp.map_or(Expect::Missing, Expect::Stamp);

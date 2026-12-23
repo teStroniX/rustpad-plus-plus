@@ -1,6 +1,7 @@
 //! Arayüzün yerleşimi.
 mod compare_bar;
 mod editor_area;
+mod filter_bar;
 mod find_bar;
 mod folder_panel;
 pub(crate) mod keys_page;

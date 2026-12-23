@@ -139,6 +139,18 @@ impl EditorView {
         self.filter = f.filter(|h| !h.is_empty());
         self.caches.hidden_key = None;
     }
+    /// `set_filter` gibi, ama aynı süzgeç yeniden verilirse bir şey yapmaz. Değiştiyse `true`.
+    pub fn set_filter_if_changed(&mut self, f: Option<Arc<Hidden>>) -> bool {
+        let same = match (&self.filter, &f) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b) || b.is_empty(),
+            (None, Some(b)) => b.is_empty(),
+            (a, None) => a.is_none(),
+        };
+        if !same {
+            self.set_filter(f);
+        }
+        !same
+    }
     pub fn is_filtered(&self) -> bool {
         self.filter.is_some()
     }

@@ -3,7 +3,9 @@ use crate::diff;
 use crate::vault::{Secret, plain_path};
 use rp_editor::{EditSpan, EditorView};
 use rp_syntax::{Highlighter, Language};
-use rp_text::{Buffer, Encoding, Eol, FileFormat, FileStamp, LoadedFile, Selection, Snapshot};
+use rp_text::{
+    Buffer, Edit, EditError, Encoding, Eol, FileFormat, FileStamp, LoadedFile, Selection, Snapshot,
+};
 use std::collections::BTreeMap;
 use std::hash::{BuildHasher, Hasher};
 use std::path::{Path, PathBuf};
@@ -123,6 +125,14 @@ pub struct Document {
     pub tried: bool,
     /// Dosyası şifreleniyor ya da şifresi kaldırılıyor.
     pub sealing: bool,
+    /// Dosya canlı takip ediliyor: sonuna eklenenler görünür, belge salt okunurdur.
+    pub follow: bool,
+    /// Dosyanın yeni bölümü okunuyor.
+    pub growing: bool,
+    /// Aralarında yalnızca sona ekleme yapılmış sürümler.
+    grown: Option<(u64, u64)>,
+    /// Son eklemelerden önceki sürümler ve uzunlukları.
+    grown_from: Vec<(u64, usize)>,
 }
 
 impl Document {
@@ -156,6 +166,10 @@ impl Document {
             locked: false,
             tried: false,
             sealing: false,
+            follow: false,
+            growing: false,
+            grown: None,
+            grown_from: vec![],
         }
     }
     pub fn key(&self) -> DocKey {
@@ -188,12 +202,49 @@ impl Document {
         self.stamp = Some(file.stamp);
         self.eol_steps.clear();
         self.moves.clear();
+        self.growing = false;
+        self.grown = None;
+        self.grown_from.clear();
         self.lossy = file.lossy;
         self.generation += 1;
         self.loading = false;
         self.opened = true;
         self.alert = None;
         self.reset_language();
+    }
+    /// Metni şu an değiştirilemez.
+    pub fn read_only(&self) -> bool {
+        self.loading || self.follow
+    }
+    /// Takip edilen dosyaya eklenenleri belgenin sonuna koyar.
+    pub fn append(&mut self, a: rp_text::Appended) -> Result<Edit, EditError> {
+        let before = self.buffer.snapshot();
+        let edit = self.buffer.append(a.text)?;
+        let after = self.buffer.snapshot();
+        self.hl.edited(&before, std::slice::from_ref(&edit), &after);
+        let first = self.grown.filter(|g| g.1 == before.revision()).map(|g| g.0);
+        self.grown = Some((first.unwrap_or(before.revision()), after.revision()));
+        // Süzme birkaç eklemeden daha geride kalırsa baştan tarar.
+        if self.grown_from.len() == 64 {
+            self.grown_from.remove(0);
+        }
+        self.grown_from.push((before.revision(), before.len()));
+        self.stamp = Some(a.stamp);
+        self.alert = None;
+        Ok(edit)
+    }
+    /// `old` sürümünden beri yalnızca sona mı eklendi?
+    pub fn only_grew(&self, old: DocKey) -> bool {
+        let now = self.key();
+        old.generation == now.generation
+            && self
+                .grown
+                .is_some_and(|(a, b)| (a..=b).contains(&old.revision) && b == now.revision)
+    }
+    /// `only_grew` ise `old` sürümünün son satırı; oradan sonrası yenidir.
+    pub fn grown_line(&self, old: DocKey) -> usize {
+        let len = self.grown_from.iter().find(|g| g.0 == old.revision);
+        len.map_or(0, |g| self.buffer.snapshot().line_of(g.1))
     }
     /// Dosya adı ve ilk satıra göre dili seçer; elle seçilmişse korur ama renklendiriciyi yeniler.
     pub fn reset_language(&mut self) {
@@ -346,6 +397,8 @@ pub struct Tab {
     pub matches_seen: u64,
     /// İçerik hazır olunca konacak yer imleri.
     pub marks: Option<Marks>,
+    /// Yalnızca aranan metni içeren satırları gösteren süzgeç.
+    pub filter: Option<crate::filter::LineFilter>,
     /// Markdown önizlemesi.
     pub preview: crate::ui::preview::Preview,
 }
@@ -368,6 +421,7 @@ impl Tab {
             goto: None,
             matches_seen: 0,
             marks: None,
+            filter: None,
             preview: Default::default(),
         }
     }
@@ -669,12 +723,16 @@ impl Workspace {
                 self.focus(id);
             }
         } else if let Some(t) = self.active_tab() {
+            // Süzgeç yalnızca kendi bölmesindedir.
+            let mut view = t.view.clone();
+            view.set_filter(None);
             let copy = Tab {
                 doc: t.doc,
-                view: t.view.clone(),
+                view,
                 goto: None,
                 matches_seen: 0,
                 marks: t.marks.clone(),
+                filter: None,
                 preview: Default::default(),
             };
             self.panes.push(Pane {

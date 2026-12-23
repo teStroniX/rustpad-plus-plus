@@ -32,6 +32,7 @@ const GROUPS: &[&[(Cmd, Tool)]] = &[
         (Cmd::Find, Tool::Find),
         (Cmd::Replace, Tool::Replace),
         (Cmd::FindInFolder, Tool::FindInFolder),
+        (Cmd::FilterLines, Tool::Filter),
     ],
     &[(Cmd::ZoomIn, Tool::ZoomIn), (Cmd::ZoomOut, Tool::ZoomOut)],
     &[
@@ -50,6 +51,7 @@ const GROUPS: &[&[(Cmd, Tool)]] = &[
         (Cmd::Whitespace, Tool::Whitespace),
         (Cmd::IndentGuides, Tool::Guides),
         (Cmd::Minimap, Tool::Minimap),
+        (Cmd::Follow, Tool::Follow),
     ],
     &[(Cmd::Split, Tool::Split), (Cmd::Compare, Tool::Compare)],
     &[(Cmd::Run, Tool::Run), (Cmd::Terminal, Tool::Terminal)],

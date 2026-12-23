@@ -27,7 +27,7 @@ impl App {
         let (format, on_disk) = (doc.format, doc.stamp.is_some());
         let language = doc.hl.language().name;
         let progress = (!s.index_ready()).then(|| s.index_progress());
-        let saving = doc.saving.is_some();
+        let (saving, follow) = (doc.saving.is_some(), doc.follow);
         let lang = self.lang;
         let t = |k| lang.t(k);
 
@@ -52,6 +52,9 @@ impl App {
             }
             info(ui, T::Length, s.len());
             info(ui, T::Lines, s.line_count());
+            if follow {
+                ui.colored_label(p.accent, t(T::Following));
+            }
             if let Some(f) = progress {
                 let percent = ((f * 100.0) as u32).to_string();
                 ui.colored_label(p.accent, fill(t(T::Indexing), &[&percent]));

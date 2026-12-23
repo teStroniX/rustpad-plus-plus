@@ -248,6 +248,7 @@ fn own_editor(p: &Palette, dark: bool) -> EditorTheme {
                 ticks: [rgb(0x2f9e58), rgb(0xe03e4c), rgb(0x4a7fd0)],
             }
         },
+        levels: [p.error, p.warn, rgb(if dark { 0x737a89 } else { 0x7b8292 })],
         tokens: TokenKind::ALL.map(if dark { token_dark } else { token_light }),
     }
 }

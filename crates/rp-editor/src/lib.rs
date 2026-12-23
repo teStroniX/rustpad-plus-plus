@@ -10,6 +10,7 @@ mod geo;
 mod guides;
 mod input;
 mod layout;
+mod levels;
 mod mapping;
 mod metrics;
 mod minimap;
@@ -53,6 +54,8 @@ pub struct EditorTheme {
     pub whitespace: Color32,
     pub bookmark: Color32,
     pub diff: DiffColors,
+    /// Günlük satırları: hata, uyarı, ayrıntı.
+    pub levels: [Color32; 3],
     /// `TokenKind::ALL` sırasıyla.
     pub tokens: [Color32; TokenKind::ALL.len()],
 }
@@ -95,6 +98,8 @@ pub struct EditorOptions {
     pub show_whitespace: bool,
     /// Blokları kapatıp açan oklar.
     pub folding: bool,
+    /// Günlük satırları düzeylerine (hata, uyarı) göre boyanır.
+    pub log_levels: bool,
     /// Girinti düzeylerinin renkli dikey çizgileri.
     pub indent_guides: bool,
     pub line_numbers: bool,

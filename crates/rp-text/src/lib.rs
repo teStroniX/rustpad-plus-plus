@@ -7,6 +7,7 @@
 //! `encoding` (algılama, dönüştürme), `file` (açma, kaydetme), `replace` (atomik yer değiştirme).
 
 mod adds;
+mod append;
 mod buffer;
 mod encoding;
 mod file;
@@ -16,6 +17,7 @@ mod source;
 mod tests;
 mod tree;
 
+pub use append::{Appended, read_appended};
 pub use buffer::{Buffer, Edit, EditError, Selection, Snapshot, UndoOutcome};
 pub use file::{
     Encoding, Eol, FileError, FileFormat, FileStamp, LoadedFile, open, open_bytes, save, save_bytes,

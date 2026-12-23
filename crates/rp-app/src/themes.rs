@@ -216,6 +216,7 @@ fn build(s: &Spec) -> Theme {
             gap: panel,
             ticks: [green, red, blue],
         },
+        levels: [palette.error, palette.warn, readable(c(s.comment), base, 3.0)],
         tokens,
     };
     Theme {

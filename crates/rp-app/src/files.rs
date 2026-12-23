@@ -7,7 +7,7 @@ use rp_text::{Encoding, FileError, FileFormat, FileStamp, LoadedFile, Snapshot};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Bir yolu açmanın sonucu. Yolun ne olduğuna da arka planda bakılır; ölü ağ yolu arayüzü kilitlemesin.
 pub enum Opened {
@@ -89,6 +89,23 @@ pub fn restore(jobs: &Jobs, doc: DocId, path: PathBuf, sealed: bool, known: Vec<
             doc,
             result: Err(Fault::Panic),
         },
+    );
+}
+
+/// Takip edilen dosyanın yeni bölümünü okur. Sonuç `None` ise dosya yalnızca büyümemiştir ya da
+/// okunamamıştır; baştan yüklenmesi gerekir.
+pub fn grow(jobs: &Jobs, doc: &mut Document) {
+    let (Some(path), Some(stamp)) = (doc.path.clone(), doc.stamp) else {
+        return;
+    };
+    doc.growing = true;
+    let (key, s, format) = (doc.key(), doc.buffer.snapshot(), doc.format);
+    jobs.spawn(
+        move |_| Msg::Grown {
+            key,
+            result: rp_text::read_appended(&path, &s, &format, stamp).ok().flatten(),
+        },
+        move || Msg::Grown { key, result: None },
     );
 }
 
@@ -245,12 +262,16 @@ impl Dialogs for NativeDialogs {
 }
 
 type Watched = Vec<(DocId, PathBuf, FileStamp)>;
+/// Takip edilen dosyalara en geç bu aralıkla bakılır.
+const FOLLOW: Duration = Duration::from_millis(400);
 /// (belge, bakılan yol, bilinen hal, şimdiki hal)
 pub type DiskChange = (DocId, PathBuf, FileStamp, Option<FileStamp>);
 
 #[derive(Default)]
 struct WatchState {
     files: Watched,
+    /// Büyümesi beklenenler; pencere arkadayken de bakılır.
+    followed: Watched,
     focused: bool,
     poke: bool,
     stop: bool,
@@ -267,20 +288,38 @@ impl Watcher {
             let (m, cv) = &*s;
             // Aynı değişiklik tekrar tekrar bildirilmesin.
             let mut told: Vec<DiskChange> = vec![];
+            let mut checked = Instant::now();
             loop {
                 let files = {
+                    let wait = |followed: &Watched| {
+                        if followed.is_empty() {
+                            interval
+                        } else {
+                            interval.min(FOLLOW)
+                        }
+                    };
                     let Ok(g) = m.lock() else { return };
-                    let Ok((mut g, _)) = cv.wait_timeout_while(g, interval, |g| !g.poke && !g.stop) else {
+                    let time = wait(&g.followed);
+                    let Ok((mut g, _)) = cv.wait_timeout_while(g, time, |g| !g.poke && !g.stop) else {
                         return;
                     };
                     if g.stop {
                         return;
                     }
-                    let run = std::mem::take(&mut g.poke) || g.focused;
-                    if run { g.files.clone() } else { continue }
+                    let due = g.focused && checked.elapsed() >= interval;
+                    let mut files = g.followed.clone();
+                    if std::mem::take(&mut g.poke) || due {
+                        checked = Instant::now();
+                        files.extend(g.files.iter().cloned());
+                    }
+                    if files.is_empty() {
+                        continue;
+                    }
+                    files
                 };
                 let changed = changes(&files);
-                told.retain(|t| changed.contains(t));
+                // Bu turda bakılmayan dosyaların bildirimi de unutulmaz.
+                told.retain(|t| changed.contains(t) || !files.iter().any(|f| f.0 == t.0));
                 let fresh: Vec<_> = changed.into_iter().filter(|c| !told.contains(c)).collect();
                 if !fresh.is_empty() {
                     told.extend(fresh.iter().cloned());
@@ -291,8 +330,10 @@ impl Watcher {
         Self(shared)
     }
     /// `poke`: hemen denetle (pencere odağı aldı).
-    pub fn update(&self, files: Watched, focused: bool, poke: bool) {
+    pub fn update(&self, files: Watched, followed: Watched, focused: bool, mut poke: bool) {
         if let Ok(mut g) = self.0.0.lock() {
+            poke |= g.followed.is_empty() && !followed.is_empty();
+            g.followed = followed;
             g.files = files;
             g.focused = focused;
             g.poke |= poke;

@@ -353,6 +353,23 @@ impl Buffer {
         });
         Ok(())
     }
+    /// Belgenin sonuna, geri alma adımı oluşturmadan ekler: dosyaya başka bir programın yazdıkları.
+    /// Geçmiş silinir; temiz belge temiz kalır.
+    pub fn append(&mut self, bytes: Vec<u8>) -> Result<Edit, EditError> {
+        let clean = !self.is_dirty();
+        let end = self.snap.len();
+        let e = Edit {
+            range: end..end,
+            insert: bytes,
+        };
+        self.edit(std::slice::from_ref(&e), &[], &[], false)?;
+        self.undo.clear();
+        self.redo.clear();
+        if clean {
+            self.saved_revision = self.snap.revision;
+        }
+        Ok(e)
+    }
     /// Tüm imleçlerde aynı iş (yazma veya silme) yapılıyorsa o tür, değilse `Other`.
     fn kind_of(&self, edits: &[Edit]) -> Kind {
         let has_eol = |b: &[u8]| memchr::memchr2(b'\n', b'\r', b).is_some();

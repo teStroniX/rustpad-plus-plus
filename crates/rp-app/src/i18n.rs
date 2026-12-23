@@ -141,6 +141,12 @@ strings! {
     QuickAccess: "Kolay erişim", "Quick access";
     WordWrap: "Sözcük kaydırma", "Word wrap";
     Whitespace: "Boşlukları göster", "Show whitespace";
+    FilterLines: "Satırları süz", "Filter lines";
+    FilterHint: "Gösterilecek satırlarda geçen metin", "Text the shown lines contain";
+    FilterCount: "{} / {} satır", "{} of {} lines";
+    Follow: "Dosyayı canlı takip et", "Follow file live";
+    Following: "Takip ediliyor · salt okunur", "Following · read-only";
+    ReadOnlyNow: "Takip ya da süzme açıkken belge değiştirilemez", "The document cannot be edited while it is followed or filtered";
     SubFold: "Katlama", "Folding";
     ToggleFold: "Bloğu kapat / aç", "Fold / unfold block";
     FoldAll: "Tüm blokları kapat", "Fold all blocks";
