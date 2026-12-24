@@ -66,6 +66,14 @@ pub enum Cmd {
     GitPush,
     GitFetch,
     GitBranch,
+    /// Dalın commit'leri.
+    GitHistory,
+    /// Etkin dosyanın eski halleri.
+    FileHistory,
+    /// İmleçteki satırı değiştiren commit.
+    LineCommit,
+    /// Satırın sahibini satırın sonunda gösterir.
+    Blame,
     GoToLine,
     /// Markdown önizlemesini açıp kapatır.
     Preview,
@@ -615,6 +623,10 @@ pub static COMMANDS: &[Def] = &[
     def(X, Cmd::GitPush, T::GitPush, &[]).sub(T::SubGit),
     def(X, Cmd::GitFetch, T::GitFetch, &[]).sub(T::SubGit),
     def(X, Cmd::GitBranch, T::GitBranch, &[]).sub(T::SubGit),
+    def(X, Cmd::GitHistory, T::GitHistory, &[]).sub(T::SubGit).sep(),
+    def(X, Cmd::FileHistory, T::FileHistory, &[]).sub(T::SubGit),
+    def(X, Cmd::LineCommit, T::LineCommit, &[]).sub(T::SubGit),
+    def(X, Cmd::Blame, T::GitBlame, &[]).sub(T::SubGit),
     def(X, Cmd::CompareCommit, T::CompareCommit, &[shift(ctrl(Key::F7))]),
     def(X, Cmd::ShowChange, T::ShowChange, &[]),
     def(X, Cmd::RevertChange, T::RevertChange, &[alt(ctrl(Key::Z))]),

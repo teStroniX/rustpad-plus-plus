@@ -222,6 +222,8 @@ pub struct Settings {
     pub folding: bool,
     /// Son commit'ten beri değişen satırlar kenarda işaretlenir.
     pub git_marks: bool,
+    /// İmlecin satırını en son kimin değiştirdiği satırın sonunda yazar.
+    pub git_blame: bool,
     /// Kod yazarken öneri listesi kendiliğinden açılır.
     pub completion: bool,
     pub line_numbers: bool,
@@ -275,6 +277,7 @@ impl Default for Settings {
             indent_guides: true,
             folding: true,
             git_marks: true,
+            git_blame: true,
             completion: true,
             line_numbers: true,
             minimap: false,

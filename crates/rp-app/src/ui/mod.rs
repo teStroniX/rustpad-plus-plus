@@ -1,10 +1,12 @@
 //! Arayüzün yerleşimi.
+mod blame_note;
 mod compare_bar;
 mod complete_list;
 mod editor_area;
 mod filter_bar;
 mod find_bar;
 mod git_peek;
+mod history_panel;
 pub(crate) mod json_tree;
 pub(crate) mod keys_page;
 mod menu;

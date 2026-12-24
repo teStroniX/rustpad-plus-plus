@@ -3,7 +3,8 @@
 use crate::app::App;
 use crate::documents::{DocId, Document};
 use crate::files::DiskChange;
-use crate::git::{command, find_repo};
+use crate::git::{Head, command, find_repo};
+use crate::history::HistoryMsg;
 use crate::i18n::{T, fill};
 use crate::jobs::Msg;
 use crate::pick::{Item, Pick, PickAction, PickKind};
@@ -184,12 +185,12 @@ pub enum Fail {
     Panic,
 }
 
-type Cancel = Arc<AtomicBool>;
+pub type Cancel = Arc<AtomicBool>;
 
 /// Depoda çalıştırılan Git komutları.
-struct Runner<'a> {
-    root: &'a Path,
-    cancel: Option<&'a Cancel>,
+pub struct Runner<'a> {
+    pub root: &'a Path,
+    pub cancel: Option<&'a Cancel>,
 }
 
 /// Akışı ayrı iş parçacığında okur; Git'in arkada bıraktığı süreç akışı açık tutarsa beklenmez.
@@ -223,7 +224,7 @@ impl Runner<'_> {
         Ok(())
     }
 
-    fn exec(&self, args: &[&str], input: Option<Vec<u8>>, literal: bool) -> Result<Vec<u8>, Fail> {
+    pub fn exec(&self, args: &[&str], input: Option<Vec<u8>>, literal: bool) -> Result<Vec<u8>, Fail> {
         let mut c = command(self.root);
         // İletiler tanınabilsin; düzenleyici açılıp beklenmesin.
         c.args(args).env("LANGUAGE", "en");
@@ -328,7 +329,7 @@ impl Runner<'_> {
         })
     }
 
-    fn head(&self) -> String {
+    pub fn head(&self) -> String {
         self.run(&["rev-parse", "-q", "--verify", "HEAD"])
             .unwrap_or_default()
     }
@@ -616,6 +617,7 @@ pub struct Checked {
 struct Found {
     root: PathBuf,
     head: Option<String>,
+    stamp: Head,
     /// Yalnızca panel açıkken ya da depoda işlem yapıldıysa okunur.
     status: Option<Result<Status, Fail>>,
     merge: Option<String>,
@@ -624,6 +626,7 @@ struct Found {
 type Open = (DocId, PathBuf, FileStamp);
 
 pub enum ScmMsg {
+    History(HistoryMsg),
     Checked(Checked),
     Done {
         root: PathBuf,
@@ -650,6 +653,8 @@ type Key = (Option<PathBuf>, Option<PathBuf>, bool);
 pub struct Scm {
     pub root: Option<PathBuf>,
     pub head: Option<String>,
+    /// Dal ya da commit değişince değişir.
+    pub stamp: Option<Head>,
     pub status: Option<Result<Status, Fail>>,
     /// İlk okuma bitti.
     pub known: bool,
@@ -702,7 +707,13 @@ impl App {
     /// Depoyu ve durumunu güncel tutar, sıradaki işlemi başlatır.
     pub fn sync_scm(&mut self, ctx: &egui::Context) {
         let visible = self.scm_visible();
-        let key = (self.active_path(), self.tree.root.clone(), visible);
+        // Eski sürüm açıkken panel, onun açıldığı depoda kalır.
+        let old = self.ws.active_doc().is_some_and(|d| d.base_of.is_some());
+        let file = match &self.scm.key {
+            Some(k) if old => k.0.clone(),
+            _ => self.active_path(),
+        };
+        let key = (file, self.tree.root.clone(), visible);
         if self.scm.key.as_ref() != Some(&key) {
             self.scm.key = Some(key);
             self.scm.stale = true;
@@ -768,6 +779,7 @@ impl App {
                     let merge = ongoing.filter(|o| *o == Ongoing::Merge);
                     Found {
                         head: head_name(&r.git_dir),
+                        stamp: Head::of(&r.git_dir),
                         merge: merge.and_then(|_| merge_message(&r.git_dir)),
                         root: r.root,
                         status,
@@ -828,10 +840,12 @@ impl App {
 
     pub fn on_scm(&mut self, m: ScmMsg) {
         match m {
+            ScmMsg::History(h) => self.on_history(h),
             ScmMsg::Checked(c) => self.on_checked(c),
             ScmMsg::Done { root, result, moved } => {
                 self.scm.busy = None;
                 self.scm.stale = true;
+                self.history.refresh();
                 self.tree.refresh(&self.jobs);
                 // Kaydedilmemiş belge için olağan "dosya değişti" sorusu sorulur.
                 for (id, path, old, now) in moved {
@@ -867,7 +881,7 @@ impl App {
         (s.checking, s.known) = (false, true);
         s.last = Some((Instant::now(), c.took));
         let Some(f) = c.repo else {
-            (s.root, s.head, s.status) = (None, None, None);
+            (s.root, s.head, s.status, s.stamp) = (None, None, None, None);
             return;
         };
         if s.root.as_ref() != Some(&f.root) {
@@ -875,7 +889,7 @@ impl App {
         }
         // Birleştirme başlayınca Git'in iletisi önerilir; silinirse yeniden yazılmaz.
         let was = s.ready().and_then(|s| s.ongoing);
-        (s.head, s.status) = (f.head, f.status);
+        (s.head, s.status, s.stamp) = (f.head, f.status, Some(f.stamp));
         if let (Some(text), None) = (f.merge, was)
             && let Some(d) = s.draft().filter(|d| d.trim().is_empty())
         {

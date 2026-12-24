@@ -367,6 +367,7 @@ impl App {
             );
             check(ui, lang, T::Folding, Some(T::FoldingHint), &mut s.folding);
             check(ui, lang, T::GitMarks, Some(T::GitMarksHint), &mut s.git_marks);
+            check(ui, lang, T::GitBlame, Some(T::GitBlameHint), &mut s.git_blame);
             check(ui, lang, T::Whitespace, None, &mut s.show_whitespace);
             slide(
                 ui,
@@ -398,6 +399,7 @@ impl App {
             (s.show_whitespace, s.ruler) = (d.show_whitespace, d.ruler);
             (s.indent_guides, s.folding) = (d.indent_guides, d.folding);
             s.git_marks = d.git_marks;
+            s.git_blame = d.git_blame;
             (s.caret_width, s.caret_blink) = (d.caret_width, d.caret_blink);
         });
     }

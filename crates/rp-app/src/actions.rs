@@ -161,6 +161,10 @@ impl App {
             Cmd::GitPush => self.git_act(Act::Push),
             Cmd::GitFetch => self.git_act(Act::Fetch),
             Cmd::GitBranch => self.open_branches(),
+            Cmd::GitHistory => self.open_history(false),
+            Cmd::FileHistory => self.open_history(true),
+            Cmd::LineCommit => self.show_line_commit(),
+            Cmd::Blame => self.settings.git_blame ^= true,
             Cmd::AddQuick => {
                 if let Some(p) = self.active_path() {
                     self.add_quick(&[p], None);
@@ -478,6 +482,7 @@ impl App {
             Cmd::OpenTabs => s.sidebar && s.sidebar_view == SidebarView::Tabs,
             Cmd::Outline => s.sidebar && s.sidebar_view == SidebarView::Outline,
             Cmd::GitPanel => self.scm_visible(),
+            Cmd::Blame => s.git_blame,
             Cmd::FindInFolder => s.sidebar && s.sidebar_view == SidebarView::Search,
             Cmd::WordWrap => s.word_wrap,
             Cmd::Whitespace => s.show_whitespace,
@@ -501,6 +506,9 @@ impl App {
     pub fn enabled(&self, cmd: Cmd) -> bool {
         if matches!(cmd, Cmd::GitPull | Cmd::GitPush | Cmd::GitFetch | Cmd::GitBranch) {
             return self.scm.root.is_some() && self.scm.busy.is_none();
+        }
+        if cmd == Cmd::GitHistory {
+            return self.scm.root.is_some();
         }
         let Some(d) = self.ws.active_doc() else {
             return true;
@@ -535,7 +543,8 @@ impl App {
             Cmd::ReopenClosed => !self.closed.is_empty(),
             Cmd::NextResult | Cmd::PrevResult => self.folder.total > 0,
             Cmd::ShowChange | Cmd::RevertChange => self.has_git_marks(),
-            Cmd::CompareCommit => self.has_commit_text(),
+            Cmd::CompareCommit | Cmd::FileHistory => self.has_commit_text(),
+            Cmd::LineCommit => self.has_commit_text() && self.settings.git_blame,
             Cmd::Recent => !self.state.recent.is_empty(),
             _ => true,
         }

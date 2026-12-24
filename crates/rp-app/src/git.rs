@@ -1,4 +1,6 @@
 //! Git işaretleri: belgenin son commit'teki halinden farklı satırları.
+mod blame;
+
 use crate::app::{App, memory_eol};
 use crate::compare::transfer;
 use crate::documents::{DocId, DocKey, Document};
@@ -48,6 +50,12 @@ pub enum GitMsg {
         layer: Option<Arc<DiffLayer>>,
         hunks: Vec<Hunk>,
     },
+    /// Satırların sahipleri; sorulamadıysa `None`.
+    Blamed {
+        doc: DocId,
+        id: u64,
+        found: Option<blame::Blamed>,
+    },
     /// Bu depolarda HEAD değişti.
     Moved(Vec<PathBuf>),
 }
@@ -75,6 +83,7 @@ struct Tracked {
     lines: usize,
     /// Bekleyen sürüm ve ilk görüldüğü an.
     pending: Option<(DocKey, Instant)>,
+    blame: Option<blame::Blame>,
 }
 
 #[derive(Default)]
@@ -140,6 +149,22 @@ fn git(dir: &Path, args: &[&str]) -> io::Result<Output> {
     command(dir).args(args).env("GIT_OPTIONAL_LOCKS", "0").output()
 }
 
+/// Depodaki bir dosya sürümü: `commit:yol`.
+pub fn open_blob(dir: &Path, name: &str, encoding: Option<Encoding>) -> Option<rp_text::LoadedFile> {
+    // `cat-file` depodaki ayarlardan süzgeç ya da dönüştürücü çalıştırmaz.
+    let out = git(dir, &["cat-file", "blob", name]).ok()?;
+    // Büyük dosya deposunda (LFS) yalnızca bir işaretçi tutulur.
+    let pointer = out.stdout.starts_with(b"version https://git-lfs");
+    if !out.status.success() || pointer || out.stdout.len() > MAX_BYTES {
+        return None;
+    }
+    let stamp = FileStamp {
+        len: out.stdout.len() as u64,
+        modified: None,
+    };
+    rp_text::open_bytes(out.stdout, stamp, encoding).ok()
+}
+
 /// Dosyanın HEAD'deki hali. Git yoksa, dosya depoda değilse ya da henüz eklenmemişse `base` yoktur.
 fn load(source: &Source) -> Loaded {
     let Some(repo) = find_repo(&source.path).map(|r| r.git_dir) else {
@@ -152,18 +177,7 @@ fn load(source: &Source) -> Loaded {
     let head = Head::of(&repo);
     let base = || {
         let (dir, name) = (source.path.parent()?, source.path.file_name()?.to_str()?);
-        // `cat-file` depodaki ayarlardan süzgeç ya da dönüştürücü çalıştırmaz.
-        let out = git(dir, &["cat-file", "blob", &format!("HEAD:./{name}")]).ok()?;
-        // Büyük dosya deposunda (LFS) yalnızca bir işaretçi tutulur.
-        let pointer = out.stdout.starts_with(b"version https://git-lfs");
-        if !out.status.success() || pointer || out.stdout.len() > MAX_BYTES {
-            return None;
-        }
-        let stamp = FileStamp {
-            len: out.stdout.len() as u64,
-            modified: None,
-        };
-        let file = rp_text::open_bytes(out.stdout, stamp, Some(source.encoding)).ok()?;
+        let file = open_blob(dir, &format!("HEAD:./{name}"), Some(source.encoding))?;
         Some(file.buffer.snapshot())
     };
     let base = base();
@@ -249,6 +263,7 @@ impl App {
         heads.sort_by(|a, b| a.0.cmp(&b.0));
         heads.dedup();
         self.watcher.watch_heads(heads);
+        self.sync_blame();
     }
 
     fn git_layer(&mut self, id: DocId, pane: usize) -> Option<Arc<DiffLayer>> {
@@ -270,6 +285,7 @@ impl App {
                 hunks: Arc::default(),
                 lines: 0,
                 pending: None,
+                blame: None,
             };
             self.start_git_load(id, new.id, source);
             self.git.docs.insert(id, new);
@@ -356,6 +372,7 @@ impl App {
                 if let Some(t) = self.git.docs.get_mut(&doc).filter(|t| t.loading && t.id == id) {
                     (t.loading, t.loaded) = (false, Some(loaded));
                     (t.compared, t.comparing) = (None, false);
+                    t.blame = None;
                 }
             }
             GitMsg::Marked {
@@ -384,6 +401,7 @@ impl App {
                     }
                 }
             }
+            GitMsg::Blamed { doc, id, found } => self.on_blamed(doc, id, found),
             GitMsg::Moved(repos) => {
                 self.scm.refresh();
                 let mut again = vec![];
@@ -547,7 +565,10 @@ impl App {
         old.buffer = rp_text::Buffer::from_bytes(base.read(0..base.len()));
         (old.format, old.saved_format) = (d.format, d.format);
         old.set_language(d.hl.language());
-        old.base_of = Some(self.doc_name(d));
+        old.base_of = Some(crate::documents::OldVersion {
+            name: self.doc_name(d),
+            commit: None,
+        });
         let id = d.id;
         let old = self.ws.add(old);
         self.start_compare(old, id);

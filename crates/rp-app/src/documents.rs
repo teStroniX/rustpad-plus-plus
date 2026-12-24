@@ -83,6 +83,13 @@ struct Moves {
     pairs: Vec<(usize, usize)>,
 }
 
+/// Karşılaştırmak için açılan eski sürüm.
+pub struct OldVersion {
+    pub name: String,
+    /// Commit'in kısa adı; `None` ise son commit.
+    pub commit: Option<String>,
+}
+
 pub struct Document {
     pub id: DocId,
     pub generation: u32,
@@ -128,7 +135,7 @@ pub struct Document {
     /// Dosya canlı takip ediliyor: sonuna eklenenler görünür, belge salt okunurdur.
     pub follow: bool,
     /// Bu addaki dosyanın son commit'teki hali; geçici ve salt okunur.
-    pub base_of: Option<String>,
+    pub base_of: Option<OldVersion>,
     /// Dosyanın yeni bölümü okunuyor.
     pub growing: bool,
     /// Aralarında yalnızca sona ekleme yapılmış sürümler.

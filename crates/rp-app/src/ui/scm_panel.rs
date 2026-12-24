@@ -72,6 +72,11 @@ impl App {
         };
         self.scm_branch(ui, &status);
         self.scm_remote(ui, &status);
+        self.scm_tabs(ui);
+        if self.history.open {
+            self.scm_error(ui);
+            return self.history_panel(ui);
+        }
         if let Some(o) = status.ongoing {
             self.scm_ongoing(ui, o, status.count(Area::Conflict) == 0);
         }

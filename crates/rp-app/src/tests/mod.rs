@@ -4,6 +4,7 @@ mod complete;
 mod files;
 mod follow;
 mod git;
+mod history;
 mod json_tree;
 mod jump;
 mod last;

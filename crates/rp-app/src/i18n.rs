@@ -454,6 +454,35 @@ strings! {
     KeyAltMenus: "Alt tek başına menüleri açar; Ctrl ile birlikte kullanın", "Alt alone opens the menus; combine it with Ctrl";
     KeyNeedsCtrl: "Ctrl ile birlikte bir tuş veya F1-F24 kullanın", "Use a key together with Ctrl, or F1-F24";
     KeyTypes: "Bu tuşlar klavyenizde bir karakter yazıyor", "These keys type a character on your keyboard";
+    // Git geçmişi
+    GitHistory: "Geçmiş", "History";
+    FileHistory: "Bu dosyanın geçmişi", "History of this file";
+    LineCommit: "Satırı değiştiren commit'i göster", "Show the commit that changed this line";
+    GitBlame: "Satırı kimin değiştirdiğini göster", "Show who changed the line";
+    GitBlameHint: "İmlecin satırının sonunda yazar, zaman ve commit iletisi görünür", "Shows the author, time and commit message at the end of the line with the caret";
+    BlameHint: "Sağ tık: satırı değiştiren commit'i göster", "Right-click to show the commit that changed this line";
+    BlameNone: "Bu satır için commit bilgisi yok", "There is no commit information for this line";
+    HistoryAll: "Bütün commit'leri göster", "Show all commits";
+    HistoryEmpty: "Henüz commit yok", "No commits yet";
+    HistoryNoFiles: "Değişen dosya yok", "No files changed";
+    CompareToday: "Bugünkü haliyle karşılaştır", "Compare with the current file";
+    CommitChange: "Bu commit'in yaptığını göster", "Show what this commit changed";
+    CopyCommitId: "Commit kimliğini kopyala", "Copy commit ID";
+    CopyCommitMessage: "Commit iletisini kopyala", "Copy commit message";
+    VersionNone: "yok", "none";
+    VersionGone: "Bu dosya artık diskte yok", "This file is no longer on the disk";
+    VersionUnread: "Dosyanın bu sürümü okunamadı", "Could not read this version of the file";
+    AgoNow: "az önce", "just now";
+    AgoMinute: "{0} dakika önce", "{0} minute ago";
+    AgoMinutes: "{0} dakika önce", "{0} minutes ago";
+    AgoHour: "{0} saat önce", "{0} hour ago";
+    AgoHours: "{0} saat önce", "{0} hours ago";
+    AgoDay: "{0} gün önce", "{0} day ago";
+    AgoDays: "{0} gün önce", "{0} days ago";
+    AgoMonth: "{0} ay önce", "{0} month ago";
+    AgoMonths: "{0} ay önce", "{0} months ago";
+    AgoYear: "{0} yıl önce", "{0} year ago";
+    AgoYears: "{0} yıl önce", "{0} years ago";
     // Git paneli
     SubGit: "Git", "Git";
     GitPanel: "Git paneli", "Git panel";

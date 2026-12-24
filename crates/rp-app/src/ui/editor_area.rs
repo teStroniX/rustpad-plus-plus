@@ -239,6 +239,7 @@ impl App {
         self.run_deferred(deferred);
         self.track_completion(pane, id, &resp);
         self.completion_list(ui, pane);
+        self.blame_note(ui, pane, id, rect);
         if let Some(line) = resp.change {
             self.ws.focused = pane;
             self.open_change(line);
@@ -288,7 +289,13 @@ impl App {
             (Cmd::Op(Op::Upper), true),
             (Cmd::Op(Op::Lower), false),
             (Cmd::Op(Op::ToggleLineComment), true),
+            (Cmd::FileHistory, true),
+            (Cmd::LineCommit, false),
         ] {
+            // Depoda olmayan dosyada Git satırları görünmez.
+            if matches!(cmd, Cmd::FileHistory | Cmd::LineCommit) && !self.has_commit_text() {
+                continue;
+            }
             if let Some(d) = commands::find(cmd) {
                 self.menu_entry(ui, d, sep);
             }

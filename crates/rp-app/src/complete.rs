@@ -215,6 +215,10 @@ fn is_code(d: &Document) -> bool {
 }
 
 impl Completion {
+    pub fn is_shown(&self) -> bool {
+        self.popup.as_ref().is_some_and(|p| !p.items.is_empty())
+    }
+
     fn add(&mut self, w: Words) {
         self.running = false;
         if let Some(set) = w.set {

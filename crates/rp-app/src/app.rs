@@ -96,6 +96,7 @@ pub struct App {
     pub macros: crate::macros::Macros,
     pub git: crate::git::Git,
     pub scm: crate::scm::Scm,
+    pub history: crate::history::History,
     /// Kolay erişim listesinin son karedeki yeri; bırakılan dosyalar oraya eklenir.
     pub quick_area: QuickArea,
     pub sealing: Sealing,
@@ -196,6 +197,7 @@ impl App {
             macros: Default::default(),
             git: Default::default(),
             scm: Default::default(),
+            history: Default::default(),
             quick_area: QuickArea::default(),
             sealing: Sealing::default(),
             quick_dialog: None,
@@ -760,8 +762,11 @@ impl App {
 
     /// Sekmede görünen ad.
     pub fn doc_name(&self, d: &Document) -> String {
-        if let Some(name) = &d.base_of {
-            return fill(self.t(T::LastCommitOf), &[name]);
+        if let Some(o) = &d.base_of {
+            return match &o.commit {
+                Some(c) => format!("{} ({c})", o.name),
+                None => fill(self.t(T::LastCommitOf), &[&o.name]),
+            };
         }
         d.file_name()
             .unwrap_or_else(|| fill(self.t(T::Untitled), &[&d.untitled.to_string()]))
@@ -883,6 +888,7 @@ impl eframe::App for App {
         self.lifecycle(ctx, frame);
         self.sync_git();
         self.sync_scm(ctx);
+        self.sync_history();
         self.sync_folder();
         self.sync_outline();
         self.watch_disk(ctx);

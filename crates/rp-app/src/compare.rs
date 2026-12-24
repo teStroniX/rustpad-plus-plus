@@ -53,6 +53,8 @@ pub struct Compare {
     began: Option<Place>,
     /// Son gidilen fark ve imlecin konduğu yer; aynı satıra düşen iki fark böyle ayrılır.
     at: Option<(usize, usize, usize)>,
+    /// İlk sonuçta ilk fark yerine gidilecek satır; odaktaki bölmede.
+    pub line: Option<usize>,
 }
 
 type Place = ([DocKey; 2], usize, Selection);
@@ -163,6 +165,7 @@ impl App {
             scroll: None,
             began: None,
             at: None,
+            line: None,
         });
         self.show_active();
     }
@@ -351,7 +354,14 @@ impl App {
         let began = c.began;
         let still = began == self.compare_place();
         if first && still && self.is_comparing() {
-            self.go_to_diff_at(0);
+            match self.compare.as_mut().and_then(|c| c.line.take()) {
+                Some(line) => {
+                    if let Some((tab, d)) = self.ws.active_mut() {
+                        tab.view.go_to_line(&d.buffer, line);
+                    }
+                }
+                None => self.go_to_diff_at(0),
+            }
         }
     }
 

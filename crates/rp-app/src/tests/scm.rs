@@ -33,7 +33,7 @@ fn configure(dir: &Path) {
 }
 
 /// Uzak depo ve onun iki kopyası; ilkinde tek commit vardır.
-fn world(root: &Path) -> [PathBuf; 3] {
+pub fn world(root: &Path) -> [PathBuf; 3] {
     let at = ["uzak.git", "bir depo", "iki"].map(|n| root.join(n));
     fs::create_dir_all(&at[1]).unwrap();
     git(root, &["init", "-q", "--bare", "uzak.git"]);
@@ -53,7 +53,7 @@ fn clone(root: &Path, at: &[PathBuf; 3]) {
     configure(&at[2]);
 }
 
-fn open(root: &Path, file: &Path) -> Env {
+pub fn open(root: &Path, file: &Path) -> Env {
     let mut e = start(&root.join("data"), &[file]);
     e.app().queue.push(Cmd::GitPanel);
     settle(&mut e);
