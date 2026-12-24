@@ -127,6 +127,8 @@ pub struct Document {
     pub sealing: bool,
     /// Dosya canlı takip ediliyor: sonuna eklenenler görünür, belge salt okunurdur.
     pub follow: bool,
+    /// Bu addaki dosyanın son commit'teki hali; geçici ve salt okunur.
+    pub base_of: Option<String>,
     /// Dosyanın yeni bölümü okunuyor.
     pub growing: bool,
     /// Aralarında yalnızca sona ekleme yapılmış sürümler.
@@ -167,6 +169,7 @@ impl Document {
             tried: false,
             sealing: false,
             follow: false,
+            base_of: None,
             growing: false,
             grown: None,
             grown_from: vec![],
@@ -214,7 +217,7 @@ impl Document {
     }
     /// Metni şu an değiştirilemez.
     pub fn read_only(&self) -> bool {
-        self.loading || self.follow
+        self.loading || self.follow || self.base_of.is_some()
     }
     /// Takip edilen dosyaya eklenenleri belgenin sonuna koyar.
     pub fn append(&mut self, a: rp_text::Appended) -> Result<Edit, EditError> {
@@ -349,6 +352,7 @@ impl Document {
         if self.path.as_ref() != Some(&t.path) {
             self.path = Some(t.path);
             self.canonical = None;
+            self.base_of = None;
             if !self.language_manual {
                 self.reset_language();
             }

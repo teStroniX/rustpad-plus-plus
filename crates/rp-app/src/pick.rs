@@ -1,8 +1,9 @@
 //! Komut paleti ve diğer aranabilir listelerin modeli.
 use crate::commands::{COMMANDS, Cmd};
-use crate::documents::{DocId, Document, eol_name};
+use crate::documents::{DocId, Document, Goto, eol_name};
 use crate::fuzzy;
 use crate::i18n::{Lang, T, fill, number};
+use crate::quick_open::Source;
 use crate::settings::ThemePref;
 use crate::terminal::Terminal;
 use rp_syntax::Language;
@@ -22,6 +23,10 @@ pub enum PickKind {
     Terminal,
     /// Makronun kaç kez oynatılacağı; yazılan sayı da seçenek olur.
     MacroTimes,
+    /// Klasördeki dosyalar.
+    Files,
+    /// Belgenin ana hattı.
+    Symbols,
 }
 
 #[derive(Clone, Debug)]
@@ -38,6 +43,8 @@ pub enum PickAction {
     Terminal(Terminal, PathBuf),
     /// `None`: belgenin sonuna kadar.
     Macro(Option<usize>),
+    OpenAt(PathBuf, Option<Goto>),
+    Symbol(std::ops::Range<usize>, usize),
 }
 
 pub struct Item {
@@ -75,6 +82,8 @@ pub struct Pick {
     pub scroll: bool,
     /// Yazılan sayıdan üretilen satırın kalıbı.
     times: Option<&'static str>,
+    /// Satırlar her sorguda buradan üretilir.
+    pub source: Option<Source>,
 }
 
 /// Sık kullanılan kodlamalar.
@@ -198,7 +207,12 @@ impl Pick {
                 })
                 .collect(),
             // Belgeleri bilen uygulama kurar.
-            PickKind::Compare | PickKind::Theme | PickKind::Terminal | PickKind::MacroTimes => vec![],
+            PickKind::Compare
+            | PickKind::Theme
+            | PickKind::Terminal
+            | PickKind::MacroTimes
+            | PickKind::Files
+            | PickKind::Symbols => vec![],
         };
         Self::from_items(kind, items)
     }
@@ -211,10 +225,24 @@ impl Pick {
             shown: vec![],
             scroll: true,
             times: None,
+            source: None,
         };
         p.filter();
         p.selected = p.shown.iter().position(|&i| p.items[i].current).unwrap_or(0);
         p
+    }
+    pub fn files(source: Source) -> Self {
+        let mut p = Self::from_items(PickKind::Files, vec![]);
+        p.source = Some(source);
+        p.filter();
+        p
+    }
+    /// Kaynak değişti; seçim yerinde kalır.
+    pub fn refresh(&mut self) {
+        let (at, scroll) = (self.selected, self.scroll);
+        self.filter();
+        self.selected = at.min(self.shown.len().saturating_sub(1));
+        self.scroll = scroll;
     }
     pub fn macro_times(lang: Lang) -> Self {
         let times = lang.t(T::MacroTimes);
@@ -225,6 +253,12 @@ impl Pick {
         p
     }
     pub fn filter(&mut self) {
+        if let Some(s) = &self.source {
+            self.items = s.find(&self.query);
+            self.shown = (0..self.items.len()).collect();
+            (self.selected, self.scroll) = (0, true);
+            return;
+        }
         if let (Some(times), Ok(n @ 1..)) = (self.times, self.query.trim().parse::<usize>()) {
             // Yazılan sayı hep son satırdadır.
             self.items.truncate(4);

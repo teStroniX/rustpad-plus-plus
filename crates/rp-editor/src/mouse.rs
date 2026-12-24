@@ -6,6 +6,8 @@ use egui::{Event, PointerButton, Pos2, Rect};
 use rp_text::{Selection, Snapshot};
 use std::ops::Range;
 
+/// Değişiklik işaretinin tıklanan genişliği.
+const CHANGE_W: f32 = 8.0;
 /// Sütun seçiminin kapsayacağı en fazla görsel satır.
 const MAX_COLUMN_ROWS: usize = 10_000;
 
@@ -34,6 +36,8 @@ enum Drag {
 pub struct Mouse {
     drag: Option<Drag>,
     last: Option<(f64, Pos2, u32)>,
+    /// Tıklanan değişiklik işaretinin satırı.
+    pub change: Option<usize>,
 }
 
 struct Hit {
@@ -96,6 +100,32 @@ impl EditorView {
             under: near,
             x,
         }
+    }
+
+    /// İşaretçinin üstünde durduğu değişiklik işaretinin satırı.
+    pub(crate) fn change_at(&self, pos: Pos2) -> Option<usize> {
+        let d = self.changes.as_ref().filter(|_| self.diff.is_none())?;
+        let f = &self.caches.frame;
+        if !(f.text_left - CHANGE_W..f.text_left).contains(&pos.x) {
+            return None;
+        }
+        let h = self.caches.row_height()?;
+        let at = |y: f32| {
+            let r = f.rows.iter().find(|r| r.y <= y && y < r.y + h)?;
+            d.kind_of(r.row.line).map(|k| (r.row.line, k))
+        };
+        // Silinen satırın oku iki satırın sınırındadır.
+        at(pos.y).map(|x| x.0).or_else(|| {
+            let below = at(pos.y + 5.0).filter(|x| x.1 == crate::DiffKind::Removed);
+            below.map(|x| x.0)
+        })
+    }
+
+    /// Verilen satırlardan ekranda görünenlerin alt kenarı, metnin sol kenarında.
+    pub fn below_lines(&self, lines: Range<usize>) -> Option<Pos2> {
+        let f = &self.caches.frame;
+        let last = f.rows.iter().rfind(|r| lines.contains(&r.row.line))?;
+        Some(Pos2::new(f.text_left, last.y + self.caches.row_height()?))
     }
 
     pub(crate) fn mouse(&mut self, ui: &egui::Ui, s: &Snapshot, m: &Metrics, text: Rect, over: bool) {
@@ -163,6 +193,11 @@ impl EditorView {
         if let Some(line) = self.fold_at(pos) {
             self.state.mouse.last = None;
             self.toggle_fold(s, line);
+            return;
+        }
+        if let Some(line) = self.change_at(pos) {
+            self.state.mouse.last = None;
+            self.state.mouse.change = Some(line);
             return;
         }
         let h = self.hit(s, m, text, pos);

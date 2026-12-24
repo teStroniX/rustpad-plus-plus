@@ -19,6 +19,10 @@ pub enum Icon {
     Refresh,
     More,
     Lock,
+    /// Eskisinin yerine yenisi.
+    Replace,
+    Collapse,
+    Stop,
 }
 
 /// Simgeyi 16x16'lık bir alana göre çizer.
@@ -80,6 +84,20 @@ pub fn paint(ui: &Ui, icon: Icon, center: Pos2, size: f32, color: Color32) {
                 .collect();
             g.add(Shape::line(arc, s));
             line(&[(12.9, 1.8), (12.0, 5.0), (8.9, 4.2)]);
+        }
+        Icon::Replace => {
+            line(&[(2.5, 5.0), (13.0, 5.0)]);
+            line(&[(10.4, 2.4), (13.0, 5.0), (10.4, 7.6)]);
+            line(&[(13.5, 11.0), (3.0, 11.0)]);
+            line(&[(5.6, 8.4), (3.0, 11.0), (5.6, 13.6)]);
+        }
+        Icon::Collapse => {
+            line(&[(3.0, 8.0), (13.0, 8.0)]);
+            line(&[(5.4, 2.6), (8.0, 5.2), (10.6, 2.6)]);
+            line(&[(5.4, 13.4), (8.0, 10.8), (10.6, 13.4)]);
+        }
+        Icon::Stop => {
+            g.rect_filled(Rect::from_two_pos(p(4.5, 4.5), p(11.5, 11.5)), 1.0, color);
         }
         Icon::Lock => {
             let body = Rect::from_two_pos(p(3.5, 7.5), p(12.5, 14.0));

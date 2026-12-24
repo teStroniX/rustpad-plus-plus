@@ -233,31 +233,6 @@ fn quit_discard_drops_changes() {
 }
 
 #[test]
-fn folder_search_jumps_to_hit() {
-    let (d, data, _) = setup("");
-    let src = d.path().join("src");
-    fs::create_dir(&src).unwrap();
-    fs::write(src.join("a.txt"), "x\ny iğne z\n").unwrap();
-    let mut e = start(&data, &[]);
-    let a = e.app();
-    a.folder.root = src.to_string_lossy().into_owned();
-    a.folder.query.pattern = "iğne".into();
-    a.folder.open = true;
-    let jobs = a.jobs.clone();
-    a.folder.start(&jobs, true);
-    e.until("sonuç", |a| !a.folder.running);
-    assert_eq!(e.app().folder.total, 1);
-    e.app().open_hit(0, 0);
-    e.until("açılış", |a| !a.ws.active_doc().unwrap().loading);
-    e.h.run_steps(2);
-    assert_eq!(e.app().ws.active_tab().unwrap().view.primary().range(), 4..9);
-    e.app().folder.root = "Q:/yok/yok".into();
-    e.app().folder.start(&jobs, true);
-    e.until("hata", |a| !a.folder.running);
-    assert!(e.app().folder.error.is_some());
-}
-
-#[test]
 fn close_all_asks_one_by_one() {
     let (_d, data, _) = setup("");
     let mut e = start(&data, &[]);

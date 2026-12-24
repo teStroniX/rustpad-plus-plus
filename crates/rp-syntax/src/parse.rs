@@ -36,7 +36,7 @@ pub fn same(a: &Arc<State>, b: &Arc<State>) -> bool {
 }
 
 /// syntect çıktısı; ayrıştırma hata verdiyse `None`.
-type Parsed = Option<(ParseState, Vec<(usize, ScopeStackOp)>)>;
+pub type Parsed = Option<(ParseState, Vec<(usize, ScopeStackOp)>)>;
 
 fn run(mut state: ParseState, text: &str, set: &SyntaxSet) -> Parsed {
     let ops = catch_unwind(AssertUnwindSafe(|| state.parse_line(text, set)));
@@ -71,14 +71,21 @@ pub struct Parser {
     slow: HashSet<u64>,
 }
 
+impl State {
+    /// Yalnızca ayrıştırma durumu; renk yığını boştur.
+    pub fn bare(parse: ParseState) -> Self {
+        Self {
+            parse,
+            stack: vec![],
+            cleared: vec![],
+        }
+    }
+}
+
 impl Parser {
     pub fn new(language: Language) -> Option<Self> {
         let grammar = lang::grammar(language)?;
-        let initial = Arc::new(State {
-            parse: ParseState::new(grammar.syntax),
-            stack: vec![],
-            cleared: vec![],
-        });
+        let initial = Arc::new(State::bare(ParseState::new(grammar.syntax)));
         Some(Self {
             grammar,
             kinds: KindCache::default(),
@@ -98,23 +105,7 @@ impl Parser {
         line: &[u8],
         deadline: Option<Instant>,
     ) -> Option<(Arc<State>, Vec<Span>)> {
-        if line.len() > MAX_LINE {
-            return Some((start.clone(), vec![]));
-        }
-        self.text.clear();
-        for chunk in line.utf8_chunks() {
-            self.text.push_str(chunk.valid());
-            // Bozuk her bayt tek baytlık bir yer tutucu olur; ofsetler değişmez.
-            self.text.extend(chunk.invalid().iter().map(|_| '\u{1A}'));
-        }
-        self.text.push('\n');
-
-        let parsed = if line.len() <= INLINE_LINE {
-            run(start.parse.clone(), &self.text, self.grammar.set)
-        } else {
-            self.run_aside(start, deadline)?
-        };
-        let Some((parse, ops)) = parsed else {
+        let Some((parse, ops)) = self.ops(start, line, deadline)? else {
             return Some((start.clone(), vec![]));
         };
         let mut state = State {
@@ -143,6 +134,27 @@ impl Parser {
             Arc::new(state)
         };
         Some((end, spans))
+    }
+
+    /// Satırın kapsam işlemleri ve sonraki satırın ayrıştırma durumu. Dış `None`: henüz bitmedi;
+    /// iç `None`: satır ayrıştırılamadı, durum değişmez.
+    pub fn ops(&mut self, start: &Arc<State>, line: &[u8], deadline: Option<Instant>) -> Option<Parsed> {
+        if line.len() > MAX_LINE {
+            return Some(None);
+        }
+        self.text.clear();
+        for chunk in line.utf8_chunks() {
+            self.text.push_str(chunk.valid());
+            // Bozuk her bayt tek baytlık bir yer tutucu olur; ofsetler değişmez.
+            self.text.extend(chunk.invalid().iter().map(|_| '\u{1A}'));
+        }
+        self.text.push('\n');
+
+        if line.len() <= INLINE_LINE {
+            Some(run(start.parse.clone(), &self.text, self.grammar.set))
+        } else {
+            self.run_aside(start, deadline)
+        }
     }
 
     /// `self.text` satırını ayrı iş parçacığında ayrıştırır. Dış `None`: henüz bitmedi.

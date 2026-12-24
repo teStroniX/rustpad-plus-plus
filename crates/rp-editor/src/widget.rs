@@ -107,7 +107,7 @@ impl EditorView {
         self.paint(ui, &s, &m, &a, focused, t, o);
         self.bars(ui, &s, &m, &a, t);
         if over && let Some(p) = ui.input(|i| i.pointer.hover_pos()) {
-            ui.set_cursor_icon(if self.fold_at(p).is_some() {
+            ui.set_cursor_icon(if self.fold_at(p).is_some() || self.change_at(p).is_some() {
                 CursorIcon::PointingHand
             } else if p.x < a.text.left() {
                 CursorIcon::Default
@@ -128,6 +128,7 @@ impl EditorView {
             zoom_steps,
             rejected: self.state.rejected,
             typed: self.state.typed,
+            change: self.state.mouse.change.take(),
             response: Some(main),
         }
     }

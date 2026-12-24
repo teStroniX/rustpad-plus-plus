@@ -91,3 +91,59 @@ fn files_outside_a_commit_have_no_marks() {
     e.h.run_steps(5);
     assert_eq!(marks(&e), []);
 }
+
+#[test]
+fn changes_are_shown_reverted_and_compared() {
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("a.txt");
+    fs::write(&file, "bir\r\niki\r\nüç\r\ndört\r\nbeş\r\n").unwrap();
+    git(d.path(), &["init", "-q"]);
+    git(d.path(), &["add", "."]);
+    git(d.path(), &["commit", "-qm", "ilk"]);
+    fs::write(&file, "yeni\r\nbir\r\nİKİ\r\ndört\r\nbeş\r\n").unwrap();
+    let mut e = start(&d.path().join("data"), &[&file]);
+    wait(&mut e, &[(0..1, Added), (2..3, Changed)]);
+    // İşarete tıklayınca eski metin açılır.
+    let at = |e: &mut Env, line: usize| {
+        let v = &e.app().ws.active_tab().unwrap().view;
+        v.below_lines(line..line + 1).unwrap() - egui::vec2(3.0, 5.0)
+    };
+    let p = at(&mut e, 2);
+    e.press_at(p);
+    assert_eq!(e.app().peek.as_ref().map(|p| p.at), Some(1));
+    assert!(e.sees("iki") && e.sees("üç"));
+    e.click("Previous change");
+    assert_eq!(e.app().peek.as_ref().map(|p| p.at), Some(0));
+    e.click("Next change");
+    e.click("Revert");
+    assert!(e.app().peek.is_none());
+    assert_eq!(e.text(), "yeni\r\nbir\r\niki\r\nüç\r\ndört\r\nbeş\r\n");
+    wait(&mut e, &[(0..1, Added)]);
+    // Geri alma tek adımdır.
+    e.keys(egui::Modifiers::COMMAND, egui::Key::Z);
+    wait(&mut e, &[(0..1, Added), (2..3, Changed)]);
+    // Seçimin değdiği bütün değişiklikler birlikte döner.
+    e.keys(egui::Modifiers::COMMAND, egui::Key::A);
+    e.app().queue.push(Cmd::RevertChange);
+    e.h.run_steps(3);
+    assert_eq!(e.text(), "bir\r\niki\r\nüç\r\ndört\r\nbeş\r\n");
+    e.keys(egui::Modifiers::COMMAND, egui::Key::Z);
+    wait(&mut e, &[(0..1, Added), (2..3, Changed)]);
+
+    // Bütün dosya son commit'teki haliyle karşılaştırılır; eski hal değiştirilemez.
+    e.app().queue.push(Cmd::CompareCommit);
+    e.until("karşılaştırma", |a| a.compare_is_current());
+    assert_eq!((e.app().ws.docs.len(), e.app().ws.focused), (2, 1));
+    e.app().copy_diff(false, true);
+    let base = |a: &crate::app::App| {
+        a.ws.docs
+            .values()
+            .find(|d| d.base_of.is_some())
+            .map(|d| d.is_dirty())
+    };
+    assert_eq!(base(e.app()), Some(false));
+    e.app().end_compare();
+    e.h.run_steps(3);
+    assert_eq!((base(e.app()), e.app().ws.panes.len()), (None, 1));
+    assert_eq!(e.app().ws.docs.len(), 1);
+}

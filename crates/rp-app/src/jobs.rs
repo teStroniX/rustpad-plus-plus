@@ -63,6 +63,9 @@ pub enum Msg {
     },
     Search(SearchMsg),
     Folder(FolderMsg),
+    FolderReplace(crate::folder_replace::ReplaceMsg),
+    Files(crate::quick_open::Listed),
+    Outlined(crate::outline::Outlined),
     Dir(DirMsg),
     /// Kolay erişimdeki dosyaların durumu.
     Quick(HashMap<PathBuf, FileState>),

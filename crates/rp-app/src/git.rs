@@ -1,9 +1,12 @@
 //! Git işaretleri: belgenin son commit'teki halinden farklı satırları.
-use crate::app::App;
+use crate::app::{App, memory_eol};
+use crate::compare::transfer;
 use crate::documents::{DocId, DocKey, Document};
+use crate::i18n::T;
 use crate::jobs::Msg;
+use rp_diff::Hunk;
 use rp_editor::{DiffKind, DiffLayer};
-use rp_text::{Encoding, FileStamp, Snapshot};
+use rp_text::{Edit, Encoding, FileStamp, Selection, Snapshot};
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -43,6 +46,7 @@ pub enum GitMsg {
         key: DocKey,
         id: u64,
         layer: Option<Arc<DiffLayer>>,
+        hunks: Vec<Hunk>,
     },
     /// Bu depolarda HEAD değişti.
     Moved(Vec<PathBuf>),
@@ -65,6 +69,8 @@ struct Tracked {
     compared: Option<DocKey>,
     comparing: bool,
     layer: Option<Arc<DiffLayer>>,
+    /// `compared` sürümündeki farklar: solda eski hal.
+    hunks: Arc<Vec<Hunk>>,
     /// `layer`ın anlattığı satır sayısı.
     lines: usize,
     /// Bekleyen sürüm ve ilk görüldüğü an.
@@ -152,21 +158,42 @@ fn load(source: &Source) -> Loaded {
 }
 
 /// Değişen satırlar. Silinen satırlar, yerlerinden sonraki satıra işaretlenir.
-fn layer(base: &Snapshot, now: &Snapshot) -> DiffLayer {
+fn layer(base: &Snapshot, now: &Snapshot) -> (DiffLayer, Vec<Hunk>) {
     let c = rp_diff::compare(base, now, rp_diff::Options::default());
     let last = now.line_count() - 1;
     let mut d = DiffLayer::default();
-    for h in c.hunks {
+    for h in &c.hunks {
         if h.right.is_empty() {
             let at = h.right.start.min(last);
             d.mark(at..at + 1, DiffKind::Removed);
         } else if h.left.is_empty() {
-            d.mark(h.right, DiffKind::Added);
+            d.mark(h.right.clone(), DiffKind::Added);
         } else {
-            d.mark(h.right, DiffKind::Changed);
+            d.mark(h.right.clone(), DiffKind::Changed);
         }
     }
-    d
+    (d, c.hunks)
+}
+
+/// Farkın kenarda işaretlendiği satırlar.
+pub fn marked(h: &Hunk, now: &Snapshot) -> std::ops::Range<usize> {
+    if h.right.is_empty() {
+        let at = h.right.start.min(now.line_count() - 1);
+        at..at + 1
+    } else {
+        h.right.clone()
+    }
+}
+
+/// Açık değişiklik penceresi.
+pub struct Peek {
+    pub key: DocKey,
+    /// Farkın sırası.
+    pub at: usize,
+    /// Pencerenin son yeri; satır görünmüyorsa orada kalır.
+    pub pos: Option<egui::Pos2>,
+    /// Bu karede açıldı; açan tıklama onu kapatmaz.
+    pub fresh: bool,
 }
 
 fn source_of(d: &Document) -> Option<Source> {
@@ -224,6 +251,7 @@ impl App {
                 compared: None,
                 comparing: false,
                 layer: None,
+                hunks: Arc::default(),
                 lines: 0,
                 pending: None,
             };
@@ -268,14 +296,20 @@ impl App {
         let job = t.id;
         self.jobs.spawn(
             move |_| {
-                let layer = Some(Arc::new(layer(&base, &s)));
-                Msg::Git(GitMsg::Marked { key, id: job, layer })
+                let (layer, hunks) = layer(&base, &s);
+                Msg::Git(GitMsg::Marked {
+                    key,
+                    id: job,
+                    layer: Some(Arc::new(layer)),
+                    hunks,
+                })
             },
             move || {
                 Msg::Git(GitMsg::Marked {
                     key,
                     id: job,
                     layer: None,
+                    hunks: vec![],
                 })
             },
         );
@@ -307,7 +341,12 @@ impl App {
                     (t.compared, t.comparing) = (None, false);
                 }
             }
-            GitMsg::Marked { key, id, layer } => {
+            GitMsg::Marked {
+                key,
+                id,
+                layer,
+                hunks,
+            } => {
                 let lines = self
                     .ws
                     .docs
@@ -324,6 +363,7 @@ impl App {
                     // Bu arada yazıldıysa hemen yenisi hesaplanır; kaymış eski işaretler o ana dek durur.
                     if same {
                         (t.layer, t.lines) = (layer, lines);
+                        t.hunks = Arc::new(hunks);
                     }
                 }
             }
@@ -375,6 +415,128 @@ impl App {
             self.focus_editor = true;
         }
     }
+
+    /// Görünen metne ait farklar ve metinler (eski, yeni). Sonuç henüz eskiyse `None`.
+    pub fn git_hunks(&self) -> Option<(Arc<Vec<Hunk>>, [Snapshot; 2])> {
+        self.git_marks()?;
+        let d = self.ws.active_doc()?;
+        let t = self.git.docs.get(&d.id)?;
+        let base = t.loaded.as_ref()?.base.clone()?;
+        (t.compared == Some(d.key())).then(|| (t.hunks.clone(), [base, d.buffer.snapshot()]))
+    }
+
+    /// Satırdaki değişikliği gösterir.
+    pub fn open_change(&mut self, line: usize) {
+        let Some((hunks, [_, now])) = self.git_hunks() else {
+            return self.toasts.info(self.t(T::Comparing));
+        };
+        let Some(d) = self.ws.active_doc() else { return };
+        match hunks.iter().position(|h| marked(h, &now).contains(&line)) {
+            Some(at) => {
+                self.peek = Some(Peek {
+                    key: d.key(),
+                    at,
+                    pos: None,
+                    fresh: true,
+                });
+            }
+            None => self.toasts.info(self.t(T::NoDiffHere)),
+        }
+    }
+
+    pub fn show_change(&mut self) {
+        self.open_change(self.caret_line());
+    }
+
+    /// Penceredeki değişiklikten sonrakine (öncekine) geçer.
+    pub fn step_change(&mut self, forward: bool) {
+        let Some((hunks, [_, now])) = self.git_hunks() else {
+            return;
+        };
+        let Some(p) = self.peek.as_mut().filter(|_| !hunks.is_empty()) else {
+            return;
+        };
+        let n = hunks.len();
+        p.at = (p.at + if forward { 1 } else { n - 1 }) % n;
+        let line = marked(&hunks[p.at], &now).start;
+        if let Some((tab, d)) = self.ws.active_mut() {
+            tab.view.go_to_line(&d.buffer, line);
+        }
+    }
+
+    /// Seçimin değdiği değişiklikleri, seçim yoksa imleçtekini son commit'teki haline döndürür.
+    pub fn revert_change(&mut self) {
+        let Some((hunks, [_, now])) = self.git_hunks() else {
+            return self.toasts.info(self.t(T::Comparing));
+        };
+        let Some(tab) = self.ws.active_tab() else { return };
+        let r = tab.view.primary().range();
+        // Satır başında biten seçim o satırı kapsamaz.
+        let last = if r.is_empty() { r.end } else { r.end - 1 };
+        let lines = now.line_of(r.start)..now.line_of(last) + 1;
+        let touched = |h: &Hunk| {
+            let m = marked(h, &now);
+            m.start < lines.end && lines.start < m.end
+        };
+        let chosen: Vec<_> = (0..hunks.len()).filter(|&i| touched(&hunks[i])).collect();
+        if chosen.is_empty() {
+            return self.toasts.info(self.t(T::NoDiffHere));
+        }
+        self.revert_hunks(&chosen);
+    }
+
+    pub fn revert_hunks(&mut self, chosen: &[usize]) {
+        if self.refuse_edit() {
+            return;
+        }
+        let (Some((hunks, texts)), Some(d)) = (self.git_hunks(), self.ws.active_doc()) else {
+            return;
+        };
+        let eol = match memory_eol(d.format.eol) {
+            rp_text::Eol::CrLf => &b"\r\n"[..],
+            _ => b"\n",
+        };
+        let edits = chosen.iter().map(|&i| transfer::edit(&texts, &hunks[i], 1, eol));
+        let edits: Vec<(Edit, usize)> = edits.collect();
+        let Some((first, skip)) = edits.first() else {
+            return;
+        };
+        let caret = Selection::caret(first.range.start + skip);
+        let edits: Vec<_> = edits.into_iter().map(|e| e.0).collect();
+        self.apply_edits(&edits, vec![caret]);
+        self.focus_editor = true;
+    }
+
+    pub fn has_commit_text(&self) -> bool {
+        let t = self.ws.active_id().and_then(|id| self.git.docs.get(&id));
+        let base = t.and_then(|t| t.loaded.as_ref()?.base.as_ref());
+        base.is_some() && !self.is_comparing()
+    }
+
+    /// Belgenin son commit'teki halini solda açar ve karşılaştırır.
+    pub fn compare_with_commit(&mut self) {
+        if !self.has_commit_text() {
+            return;
+        }
+        let Some(d) = self.ws.active_doc() else { return };
+        let base = self
+            .git
+            .docs
+            .get(&d.id)
+            .and_then(|t| t.loaded.as_ref()?.base.clone());
+        let Some(base) = base else { return };
+        let mut old = Document::new(0);
+        old.buffer = rp_text::Buffer::from_bytes(base.read(0..base.len()));
+        (old.format, old.saved_format) = (d.format, d.format);
+        old.set_language(d.hl.language());
+        old.base_of = Some(self.doc_name(d));
+        let id = d.id;
+        let old = self.ws.add(old);
+        self.start_compare(old, id);
+        // Düzenlenebilen taraf odakta kalır.
+        self.ws.focused = 1;
+        self.show_active();
+    }
 }
 
 #[cfg(test)]
@@ -385,7 +547,7 @@ mod tests {
     #[test]
     fn lines_are_marked_by_what_happened_to_them() {
         let snap = |t: &str| Buffer::from_bytes(t.into()).snapshot();
-        let marks = |a, b| layer(&snap(a), &snap(b)).marks().cloned().collect::<Vec<_>>();
+        let marks = |a, b| layer(&snap(a), &snap(b)).0.marks().cloned().collect::<Vec<_>>();
         use DiffKind::*;
         assert_eq!(
             marks("a\nb\nc\nd\ne\n", "a\nB\nc\ne\nyeni\n"),

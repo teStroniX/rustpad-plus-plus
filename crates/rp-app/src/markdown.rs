@@ -82,6 +82,34 @@ pub fn parse(text: &str) -> Vec<Top> {
     Reader { it }.blocks(0, &mut None)
 }
 
+/// Başlıkların düzeyi, düz metni ve kaynaktaki yeri; alıntı ve listedekiler dahil.
+pub fn headings(text: &str) -> Vec<(u8, String, std::ops::Range<usize>)> {
+    let options = Options::ENABLE_TABLES | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
+    let mut out = vec![];
+    let mut open: Option<(u8, String, std::ops::Range<usize>)> = None;
+    for (e, at) in Parser::new_ext(text, options).into_offset_iter() {
+        match e {
+            Event::Start(Tag::Heading { level, .. }) => {
+                let line = text[at.clone()].lines().next().unwrap_or_default();
+                open = Some((level as u8, String::new(), at.start..at.start + line.len()));
+            }
+            Event::End(TagEnd::Heading(_)) => out.extend(open.take().filter(|h| !h.1.trim().is_empty())),
+            Event::Text(t) | Event::Code(t) => {
+                if let Some(h) = &mut open {
+                    h.1.push_str(&t);
+                }
+            }
+            Event::SoftBreak | Event::HardBreak => {
+                if let Some(h) = &mut open {
+                    h.1.push(' ');
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 fn plain(tops: Vec<Top>) -> Vec<Block> {
     tops.into_iter().map(|t| t.block).collect()
 }
@@ -493,6 +521,19 @@ mod tests {
         assert!(matches!(&b[5], Block::Table { rows, align } if rows.len() == 2 && align.len() == 2));
         assert_eq!(b[6], Block::Rule);
         assert!(matches!(&b[7], Block::Para(i) if text_of(i) == "html"));
+    }
+
+    #[test]
+    fn headings_are_listed_with_their_places() {
+        let text = "---\na: b\n---\n# Bir `iki`\n\nx\n\nÜç\n===\n\n```\n# kod\n```\n### *Dört*\n#\n";
+        let all = headings(text);
+        let show: Vec<_> = all.iter().map(|h| (h.0, &*h.1, &text[h.2.clone()])).collect();
+        let want = [
+            (1, "Bir iki", "# Bir `iki`"),
+            (1, "Üç", "Üç"),
+            (3, "Dört", "### *Dört*"),
+        ];
+        assert_eq!(show, want);
     }
 
     #[test]

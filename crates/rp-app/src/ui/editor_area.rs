@@ -239,6 +239,10 @@ impl App {
         self.run_deferred(deferred);
         self.track_completion(pane, id, &resp);
         self.completion_list(ui, pane);
+        if let Some(line) = resp.change {
+            self.ws.focused = pane;
+            self.open_change(line);
+        }
         if resp.rejected {
             self.edit_error(&rp_text::EditError::NotReady);
         }

@@ -37,6 +37,8 @@ pub enum SidebarView {
     Folder,
     Quick,
     Tabs,
+    Search,
+    Outline,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

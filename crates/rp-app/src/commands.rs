@@ -49,6 +49,17 @@ pub enum Cmd {
     /// Dosyanın sonuna eklenenleri canlı gösterir.
     Follow,
     FindInFolder,
+    ReplaceInFolder,
+    /// Klasör aramasının sonraki sonucu.
+    NextResult,
+    PrevResult,
+    GoToFile,
+    GoToSymbol,
+    Outline,
+    /// İmleçteki Git değişikliği.
+    ShowChange,
+    RevertChange,
+    CompareCommit,
     GoToLine,
     /// Markdown önizlemesini açıp kapatır.
     Preview,
@@ -481,9 +492,17 @@ pub static COMMANDS: &[Def] = &[
     def(S, Cmd::MarkAll, T::MarkAll, &[]),
     def(S, Cmd::FilterLines, T::FilterLines, &[shift(ctrl(Key::L))]),
     def(S, Cmd::FindInFolder, T::FindInFolder, &[shift(ctrl(Key::F))]).sep(),
-    def(S, Cmd::GoToLine, T::GoToLine, &[ctrl(Key::G)])
-        .mac(&[alt(ctrl(Key::G))])
-        .sep(),
+    def(
+        S,
+        Cmd::ReplaceInFolder,
+        T::ReplaceInFolder,
+        &[shift(ctrl(Key::H))],
+    ),
+    def(S, Cmd::NextResult, T::NextResult, &[key(Key::F4)]),
+    def(S, Cmd::PrevResult, T::PrevResult, &[shift(key(Key::F4))]),
+    def(S, Cmd::GoToFile, T::GoToFile, &[ctrl(Key::P)]).sep(),
+    def(S, Cmd::GoToSymbol, T::GoToSymbol, &[alt(ctrl(Key::O))]),
+    def(S, Cmd::GoToLine, T::GoToLine, &[ctrl(Key::G)]).mac(&[alt(ctrl(Key::G))]),
     def(
         S,
         Cmd::Edit(C::MatchingBracket),
@@ -513,6 +532,7 @@ pub static COMMANDS: &[Def] = &[
     def(V, Cmd::Sidebar, T::Sidebar, &[shift(ctrl(Key::E))]),
     def(V, Cmd::QuickAccess, T::QuickAccess, &[shift(ctrl(Key::K))]),
     def(V, Cmd::OpenTabs, T::OpenTabs, &[shift(ctrl(Key::B))]),
+    def(V, Cmd::Outline, T::Outline, &[]),
     def(V, Cmd::WordWrap, T::WordWrap, &[]),
     def(V, Cmd::Whitespace, T::Whitespace, &[]),
     def(V, Cmd::IndentGuides, T::IndentGuides, &[]),
@@ -581,6 +601,9 @@ pub static COMMANDS: &[Def] = &[
     def(X, Cmd::Compare, T::Compare, &[ctrl(Key::F7)]).sep(),
     def(X, Cmd::NextDiff, T::NextDiff, &[key(Key::F7)]),
     def(X, Cmd::PrevDiff, T::PrevDiff, &[shift(key(Key::F7))]),
+    def(X, Cmd::CompareCommit, T::CompareCommit, &[shift(ctrl(Key::F7))]),
+    def(X, Cmd::ShowChange, T::ShowChange, &[]),
+    def(X, Cmd::RevertChange, T::RevertChange, &[alt(ctrl(Key::Z))]),
     def(X, COPY_RIGHT, T::CopyDiffRight, &[key(Key::F9)]).sep(),
     def(X, COPY_LEFT, T::CopyDiffLeft, &[shift(key(Key::F9))]),
     def(

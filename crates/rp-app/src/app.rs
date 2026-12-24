@@ -84,6 +84,12 @@ pub struct App {
     pub dialog_open: bool,
     pub find: Find,
     pub folder: FolderSearch,
+    /// Son klasörde değiştirmenin geri alınması istendi.
+    pub undo_replace: bool,
+    pub files: crate::quick_open::Files,
+    pub outline: crate::outline::Outline,
+    /// Açık Git değişikliği penceresi.
+    pub peek: Option<crate::git::Peek>,
     pub tree: Tree,
     pub quick: Quick,
     pub completion: crate::complete::Completion,
@@ -179,6 +185,10 @@ impl App {
             dialog_open: false,
             find: Find::new(),
             folder: FolderSearch::default(),
+            undo_replace: false,
+            files: Default::default(),
+            outline: Default::default(),
+            peek: None,
             tree: Tree::default(),
             quick,
             completion: Default::default(),
@@ -535,6 +545,9 @@ impl App {
             Msg::Compared { id, options, result } => self.on_compared(id, options, result),
             Msg::Search(m) => self.on_search(m),
             Msg::Folder(m) => self.folder.on_msg(m),
+            Msg::Files(m) => self.on_files(m),
+            Msg::Outlined(m) => self.on_outlined(m),
+            Msg::FolderReplace(m) => self.on_folder_replace(m, frame),
             Msg::Dir(m) => self.tree.on_msg(m),
             Msg::Quick(s) => self.quick.on_states(s),
             Msg::Sealed { path, asked, result } => self.on_sealed(path, asked, result),
@@ -731,6 +744,9 @@ impl App {
 
     /// Sekmede görünen ad.
     pub fn doc_name(&self, d: &Document) -> String {
+        if let Some(name) = &d.base_of {
+            return fill(self.t(T::LastCommitOf), &[name]);
+        }
         d.file_name()
             .unwrap_or_else(|| fill(self.t(T::Untitled), &[&d.untitled.to_string()]))
     }
@@ -785,6 +801,8 @@ impl App {
 
     pub fn set_folder(&mut self, path: PathBuf) {
         self.tree.set_root(Some(path), &self.jobs);
+        self.folder.root = None;
+        self.folder.clear();
         self.settings.sidebar = true;
         self.settings.sidebar_view = crate::settings::SidebarView::Folder;
         self.backup.touch();
@@ -848,6 +866,8 @@ impl eframe::App for App {
         self.shortcuts(ctx, frame);
         self.lifecycle(ctx, frame);
         self.sync_git();
+        self.sync_folder();
+        self.sync_outline();
         self.watch_disk(ctx);
         self.remember_window(ctx);
         if let Some(d) = self.toasts.expire() {
@@ -867,6 +887,9 @@ impl eframe::App for App {
         for (p, a) in std::mem::take(&mut self.answers) {
             self.answer(p, a, &ctx, frame);
             ctx.request_repaint();
+        }
+        if std::mem::take(&mut self.undo_replace) {
+            self.undo_folder_replace(frame);
         }
         if let Some(r) = self.dialog_request.take() {
             self.dialog(r, frame);

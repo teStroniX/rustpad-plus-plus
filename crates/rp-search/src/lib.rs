@@ -20,13 +20,13 @@ mod replace;
 mod scan;
 
 pub use error::{PatternError, SearchError};
-pub use folder::search_folder;
+pub use folder::{list_files, search_file, search_folder};
 
 use pattern::Compiled;
-use rp_text::{Edit, Snapshot};
+use rp_text::{Edit, FileStamp, Snapshot};
 use scan::{Limits, Scan};
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -120,10 +120,39 @@ impl Matcher {
     ) -> Option<Replacements> {
         replace::replace_all(&self.scan(s, c), range, replacement, positions, merge::MAX_EDITS)
     }
+    /// Yalnızca verilen eşleşmeleri değiştirir; `ranges` sıralı ve ayrık olmalı, `s` üzerinde
+    /// bulunmuş olmalıdır. İptal edilirse `None`.
+    pub fn replace_ranges(
+        &self,
+        s: &Snapshot,
+        ranges: &[Range<usize>],
+        with: &Replacement,
+        positions: &[usize],
+        c: &Cancel,
+    ) -> Option<(Replacements, Vec<Range<usize>>)> {
+        replace::replace_ranges(&self.scan(s, c), ranges, with, positions, merge::MAX_EDITS)
+    }
+    /// `text` içindeki eşleşmenin yerine geçecek metin (önizleme).
+    pub fn preview(&self, text: &str, m: Range<usize>, with: &Replacement) -> String {
+        let b = text.as_bytes();
+        let mut out = replace::expand(&self.c, &b, m.clone(), &with.text);
+        if with.preserve_case {
+            out = replace::keep_case(&b[m], out);
+        }
+        String::from_utf8_lossy(&out).into_owned()
+    }
     /// Tek eşleşmenin değiştirme metni.
     pub fn expand(&self, s: &Snapshot, m: Range<usize>, replacement: &str) -> Vec<u8> {
         replace::expand(&self.c, s, m, replacement)
     }
+}
+
+/// Klasörde değiştirmenin yeni metni.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Replacement {
+    pub text: String,
+    /// Eşleşmenin büyük/küçük harf düzeni yeni metne uygulanır.
+    pub preserve_case: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -139,14 +168,33 @@ pub struct Replacements {
 pub struct FolderQuery {
     pub root: PathBuf,
     pub query: Query,
-    /// `*.rs;*.toml` gibi; boşsa tüm dosyalar.
-    pub globs: String,
+    /// `*.rs, src` gibi; boşsa tüm dosyalar.
+    pub include: String,
+    /// Aranmayacak dosya ve klasörler.
+    pub exclude: String,
     pub respect_gitignore: bool,
+    /// Yalnızca açık belgeler aranır; `root` yalnızca kalıplar içindir.
+    pub open_only: bool,
+}
+
+/// Editörde açık dosya; diskteki yerine bu metin aranır.
+#[derive(Clone)]
+pub struct OpenFile {
+    pub path: PathBuf,
+    pub text: Snapshot,
+}
+
+/// Bir dosyadaki eşleşmeler; sıralıdır.
+#[derive(Clone, Debug)]
+pub struct FileHits {
+    pub path: Arc<Path>,
+    /// Aranan içeriğin diskteki damgası; açık belgede `None`.
+    pub stamp: Option<FileStamp>,
+    pub hits: Vec<FolderHit>,
 }
 
 #[derive(Clone, Debug)]
 pub struct FolderHit {
-    pub path: PathBuf,
     /// 0 tabanlı satır.
     pub line: usize,
     /// Satır metni, uzun satırda eşleşme çevresinden kırpılmış.

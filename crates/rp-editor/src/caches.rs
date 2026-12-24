@@ -51,6 +51,10 @@ impl std::fmt::Debug for Caches {
 }
 
 impl Caches {
+    /// Son karedeki satır yüksekliği.
+    pub fn row_height(&self) -> Option<f32> {
+        self.metrics.as_ref().map(|m| m.row_h)
+    }
     pub fn metrics(&mut self, ctx: &egui::Context, o: &EditorOptions) -> Arc<Metrics> {
         let tab = o.tab_width.max(1);
         let style = (o.font_version, o.line_height);

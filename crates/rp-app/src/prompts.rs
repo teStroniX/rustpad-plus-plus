@@ -32,6 +32,8 @@ pub enum Prompt {
     Unseal { path: PathBuf, wrong: bool },
     /// İçinde öğe bulunan kolay erişim klasörü listeden kaldırılıyor.
     RemoveFolder { id: u64, name: String },
+    /// Klasör aramasının bütün sonuçları değiştirilecek.
+    ReplaceInFolder,
     /// Çıkışta yedek yazılamadı.
     BackupFailed { error: String },
 }

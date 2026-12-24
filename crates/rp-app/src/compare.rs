@@ -1,5 +1,5 @@
 //! İki belgeyi yan yana karşılaştırma.
-mod transfer;
+pub mod transfer;
 
 use crate::app::App;
 use crate::documents::{DocId, DocKey};
@@ -149,7 +149,7 @@ impl App {
         if left == right || !self.ws.docs.contains_key(&left) || !self.ws.docs.contains_key(&right) {
             return;
         }
-        self.end_compare();
+        self.end_compare_keeping(&[left, right]);
         let split = self.ws.panes.len() == 1;
         self.ws.show_pair(left, right);
         self.next_compare += 1;
@@ -168,11 +168,21 @@ impl App {
     }
 
     pub fn end_compare(&mut self) {
+        self.end_compare_keeping(&[]);
+    }
+
+    fn end_compare_keeping(&mut self, keep: &[DocId]) {
         // Gizliyken bölmeler artık kullanıcının başka işi içindir.
         let shown = self.is_comparing();
         let Some(c) = self.compare.take() else { return };
         for t in self.ws.panes.iter_mut().flat_map(|p| &mut p.tabs) {
             t.view.set_diff(None);
+        }
+        // Son commit'teki hal yalnızca karşılaştırma için açılmıştı.
+        for id in c.docs {
+            if !keep.contains(&id) && self.ws.docs.get(&id).is_some_and(|d| d.base_of.is_some()) {
+                self.ws.remove_doc(id);
+            }
         }
         if c.split && shown && self.ws.panes.len() > 1 {
             self.ws.toggle_split();
@@ -355,7 +365,7 @@ impl App {
         side(h, self.ws.focused).start.min(last)
     }
 
-    fn caret_line(&self) -> usize {
+    pub fn caret_line(&self) -> usize {
         let caret = |t: &crate::documents::Tab| t.view.primary().head;
         match (self.ws.active_tab(), self.ws.active_doc()) {
             (Some(t), Some(d)) => d.buffer.snapshot().line_of(caret(t)),

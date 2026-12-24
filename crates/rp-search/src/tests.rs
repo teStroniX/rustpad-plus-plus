@@ -514,21 +514,52 @@ fn bad_patterns() {
     assert_eq!(texts("(a", "", "((a"), ["(a"]);
 }
 
-fn folder(root: &std::path::Path, q: Query, globs: &str, gitignore: bool, large: u64) -> Vec<FolderHit> {
-    let hits = Mutex::new(vec![]);
-    let q = FolderQuery {
+struct Hit {
+    path: std::path::PathBuf,
+    hit: FolderHit,
+}
+
+impl std::ops::Deref for Hit {
+    type Target = FolderHit;
+    fn deref(&self) -> &FolderHit {
+        &self.hit
+    }
+}
+
+fn folder_query(root: &std::path::Path, q: Query) -> FolderQuery {
+    FolderQuery {
         root: root.into(),
         query: q,
-        globs: globs.into(),
-        respect_gitignore: gitignore,
+        include: String::new(),
+        exclude: String::new(),
+        respect_gitignore: true,
+        open_only: false,
+    }
+}
+
+fn run_folder(q: &FolderQuery, open: &[OpenFile], large: u64) -> Vec<Hit> {
+    let hits = Mutex::new(vec![]);
+    let sink = |f: FileHits| {
+        let path = f.path.to_path_buf();
+        let of = |hit| Hit {
+            path: path.clone(),
+            hit,
+        };
+        hits.lock().unwrap().extend(f.hits.into_iter().map(of));
     };
-    folder::search_with(&q, &Cancel::default(), &|h| hits.lock().unwrap().push(h), large).unwrap();
+    folder::search_with(q, open, &Cancel::default(), &sink, large).unwrap();
     let mut hits = hits.into_inner().unwrap();
     hits.sort_by(|a, b| (&a.path, a.range.start).cmp(&(&b.path, b.range.start)));
     hits
 }
 
-fn names(hits: &[FolderHit]) -> Vec<&str> {
+fn folder(root: &std::path::Path, q: Query, globs: &str, gitignore: bool, large: u64) -> Vec<Hit> {
+    let mut q = folder_query(root, q);
+    (q.include, q.respect_gitignore) = (globs.into(), gitignore);
+    run_folder(&q, &[], large)
+}
+
+fn names(hits: &[Hit]) -> Vec<&str> {
     let mut v: Vec<_> = hits
         .iter()
         .map(|h| h.path.file_name().unwrap().to_str().unwrap())
@@ -571,13 +602,21 @@ fn folder_filters() {
         assert_eq!((h.line, h.text.as_str()), (1, "hedef bir"));
         assert_eq!((h.highlight.clone(), h.range.clone()), (0..5, 5..10));
     }
-    let bad = FolderQuery {
-        root: dir.path().into(),
-        query: q(),
-        globs: "{a".into(),
-        respect_gitignore: true,
+    let both = |inc: &str, exc: &str| {
+        let mut f = folder_query(dir.path(), q());
+        (f.include, f.exclude, f.respect_gitignore) = (inc.into(), exc.into(), false);
+        names(&run_folder(&f, &[], LARGE)).join(" ")
     };
-    let e = search_folder(&bad, &Cancel::default(), &|_| {}).unwrap_err();
+    // Klasör adı içindekileri kapsar; `./` kökü gösterir, virgül `{}` içinde ayırmaz.
+    w("src/yok/f.rs", b"hedef");
+    assert_eq!(both("yok", ""), "f.rs d.rs");
+    assert_eq!(both("./yok", ""), "d.rs");
+    assert_eq!(both("src/yok/", ""), "f.rs");
+    assert_eq!(both("*.{rs,toml}, *.txt", "yok, .g*"), "a.rs b.TOML c.txt");
+    assert_eq!(both("", "./yok; *.t*"), ".gizli.rs a.rs f.rs");
+    let mut bad = folder_query(dir.path(), q());
+    bad.include = "{a".into();
+    let e = search_folder(&bad, &[], &Cancel::default(), &|_| {}).unwrap_err();
     assert_eq!(e.to_string(), "geçersiz dosya süzgeci: {a");
     assert_eq!(e.message(false), "invalid file filter: {a");
 }
@@ -629,13 +668,8 @@ fn folder_cancel_stops() {
     fs::write(dir.path().join("a.txt"), "a".repeat(10_000)).unwrap();
     let c = Cancel::default();
     let n = Mutex::new(0);
-    let q = FolderQuery {
-        root: dir.path().into(),
-        query: query("a", ""),
-        globs: String::new(),
-        respect_gitignore: true,
-    };
-    search_folder(&q, &c, &|_| {
+    let q = folder_query(dir.path(), query("a", ""));
+    search_folder(&q, &[], &c, &|_| {
         *n.lock().unwrap() += 1;
         c.cancel();
     })
@@ -645,10 +679,97 @@ fn folder_cancel_stops() {
         root: dir.path().join("yok"),
         ..q
     };
-    let e = search_folder(&missing, &Cancel::default(), &|_| panic!()).unwrap_err();
+    let e = search_folder(&missing, &[], &Cancel::default(), &|_| panic!()).unwrap_err();
     assert_eq!(e, SearchError::MissingRoot(missing.root.clone()));
     assert!(e.message(false).starts_with("folder not found"));
     assert!(e.message(true).starts_with("klasör bulunamadı"));
+}
+
+#[test]
+fn folder_uses_the_text_of_open_files() {
+    let dir = tempfile::tempdir().unwrap();
+    for (n, t) in [
+        ("a.txt", "hedef"),
+        ("b.txt", "hedef"),
+        ("c.txt", "yok"),
+        ("d.md", "hedef"),
+    ] {
+        fs::write(dir.path().join(n), t).unwrap();
+    }
+    let open = |n: &str, t: &str| OpenFile {
+        path: dir
+            .path()
+            .join(if cfg!(windows) { n.to_uppercase() } else { n.into() }),
+        text: Buffer::from_bytes(t.into()).snapshot(),
+    };
+    let open = [open("a.txt", "boş"), open("c.txt", "yeni\nhedef")];
+    let mut q = folder_query(dir.path(), query("hedef", ""));
+    let hits = run_folder(&q, &open, 1 << 20);
+    assert_eq!(names(&hits), ["b.txt", "c.txt", "d.md"]);
+    assert_eq!((hits[1].line, hits[1].range.clone()), (1, 5..10));
+    // Yalnızca açık belgeler: klasör yürünmez, var olmasa da olur.
+    q.open_only = true;
+    assert_eq!(run_folder(&q, &open, 0).len(), 1);
+    q.exclude = "c.*".into();
+    assert_eq!(run_folder(&q, &open, 0).len(), 0);
+}
+
+#[test]
+fn folder_lists_files_like_it_searches() {
+    let dir = tempfile::tempdir().unwrap();
+    for f in ["a.txt", ".gizli", "x/b.rs", "atla/c.rs", ".git/HEAD"] {
+        let p = dir.path().join(f);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, "").unwrap();
+    }
+    fs::write(dir.path().join(".gitignore"), "atla\n").unwrap();
+    let list = |ignore| {
+        let out = Mutex::new(vec![]);
+        list_files(dir.path(), ignore, &Cancel::default(), &|v| {
+            out.lock().unwrap().extend(v)
+        })
+        .unwrap();
+        let mut v = out.into_inner().unwrap();
+        v.sort();
+        let name = |p: &std::path::PathBuf| p.file_name().unwrap().to_str().unwrap().to_owned();
+        v.iter().map(name).collect::<Vec<_>>().join(" ")
+    };
+    assert_eq!(list(true), ".gitignore .gizli a.txt b.rs");
+    assert_eq!(list(false), ".gitignore .gizli a.txt c.rs b.rs");
+}
+
+#[test]
+fn selected_matches_are_replaced() {
+    let s = Buffer::from_bytes("foo1 foo2 FOO3".into()).snapshot();
+    let m = matcher(r"foo(\d)", "r");
+    let with = |text: &str, preserve_case| Replacement {
+        text: text.into(),
+        preserve_case,
+    };
+    let c = Cancel::default();
+    let (r, places) = m
+        .replace_ranges(&s, &[0..4, 10..14], &with("[$1]bar", true), &[7], &c)
+        .unwrap();
+    let mut b = Buffer::from_bytes(s.read(0..s.len()));
+    b.edit(&r.edits, &[], &[], false).unwrap();
+    let now = b.snapshot();
+    assert_eq!(now.read(0..now.len()), b"[1]bar foo2 [3]BAR");
+    assert_eq!((r.count, r.positions, places), (2, vec![9], vec![0..6, 12..18]));
+    assert_eq!(m.preview("x foo7;", 2..6, &with("$1-$0", false)), "7-foo7");
+    let kept = |found: &str, new: &str| {
+        String::from_utf8(crate::replace::keep_case(found.as_bytes(), new.into())).unwrap()
+    };
+    for (found, new, out) in [
+        ("FOO", "bar", "BAR"),
+        ("foo", "BAR", "bar"),
+        ("Foo", "barBaz", "BarBaz"),
+        ("fooBar", "Baz", "baz"),
+        ("Foo-BAR", "ab-cd", "Ab-CD"),
+        ("foo_Bar", "x_y", "x_Y"),
+        ("123", "aB", "aB"),
+    ] {
+        assert_eq!(kept(found, new), out, "{found}");
+    }
 }
 
 /// Elle çalıştırılır; 5 milyon eşleşmede üretme ve uygulama süresi.

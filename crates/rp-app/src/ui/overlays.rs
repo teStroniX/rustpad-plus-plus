@@ -3,7 +3,8 @@ use super::find_bar::select_chars;
 use super::widgets::{primary_button, row, text_in};
 use crate::app::App;
 use crate::documents::DocId;
-use crate::i18n::{Lang, T, fill};
+use crate::i18n::{Lang, T, fill, number};
+use crate::outline::Status;
 use crate::pick::{Pick, PickKind};
 use crate::prompts::{Answer, Prompt};
 use crate::rename::stem_len;
@@ -48,6 +49,7 @@ impl App {
     }
 
     pub(super) fn overlays(&mut self, ctx: &Context, p: &Palette) {
+        self.git_peek(ctx);
         self.pick_window(ctx, p);
         self.goto_window(ctx);
         self.rename_window(ctx);
@@ -60,7 +62,7 @@ impl App {
         let Some(mut pick) = self.pick.take() else {
             return;
         };
-        let (mut run, mut close) = (false, false);
+        let (mut run, mut close, mut switch) = (false, false, false);
         ctx.input_mut(|i| {
             for (key, d) in [
                 (Key::ArrowDown, 1),
@@ -87,6 +89,8 @@ impl App {
             PickKind::Theme => T::PickTheme,
             PickKind::Terminal => T::PickTerminal,
             PickKind::MacroTimes => T::MacroTimesHint,
+            PickKind::Files => T::PickFileHint,
+            PickKind::Symbols => T::PickSymbolHint,
         });
         // Denenen tema gölgesiz görünsün.
         let shade = if pick.kind == PickKind::Theme { 0 } else { 40 };
@@ -106,14 +110,26 @@ impl App {
             input.request_focus();
             if input.changed() {
                 pick.filter();
+                switch = true;
             }
             ui.add_space(4.0);
             if pick.shown.is_empty() {
-                ui.weak(self.t(T::NoMatches));
+                let working = match pick.kind {
+                    PickKind::Files => self.files.loading,
+                    PickKind::Symbols => {
+                        let d = self.ws.active_doc();
+                        d.is_some_and(|d| matches!(self.outline_of(d), Status::Working))
+                    }
+                    _ => false,
+                };
+                ui.weak(self.t(if working { T::OutlineWorking } else { T::NoMatches }));
             } else {
                 run |= pick_rows(ui, id, &mut pick, p);
             }
         });
+        if switch && self.switch_pick(&pick) {
+            return;
+        }
         if run && let Some(a) = pick.action() {
             self.run_pick(a);
         } else if close || resp.backdrop_response.clicked() {
@@ -304,6 +320,17 @@ impl App {
                 T::QuickRemove,
                 None,
             ),
+            Prompt::ReplaceInFolder => {
+                let f = &self.folder;
+                let new = &f.replacement.text;
+                let body = if new.is_empty() {
+                    t(T::AskFolderDeleteBody).to_owned()
+                } else {
+                    fill(t(T::AskFolderReplaceBody), &[new])
+                };
+                let counts = [&*number(f.total), &*number(f.files)];
+                (fill(t(T::AskFolderReplace), &counts), body, T::ReplaceThis, None)
+            }
             // Güvenli seçenek (vazgeç) öne çıkar.
             Prompt::BackupFailed { error } => (
                 t(T::AskQuitAnyway).to_owned(),

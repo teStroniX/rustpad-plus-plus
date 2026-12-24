@@ -1,8 +1,8 @@
 //! Değiştirme metninin açılması.
-use crate::Replacements;
 use crate::merge::Merger;
 use crate::pattern::Compiled;
 use crate::scan::{CONTEXT, Scan, Source};
+use crate::{Replacement, Replacements};
 use regex_automata::util::captures::Captures;
 use regex_automata::{Anchored, Input, PatternID};
 use std::ops::Range;
@@ -21,6 +21,55 @@ pub(crate) fn replace_all<S: Source>(
     positions: &[usize],
     max: usize,
 ) -> Option<Replacements> {
+    let each = |f: &mut dyn FnMut(Range<usize>)| {
+        scan.each(range, &mut |m| {
+            f(m);
+            true
+        });
+    };
+    replace(scan, each, text, false, positions, max, &mut |_| {})
+}
+
+/// `replace_all` gibi, ama yalnızca verilen eşleşmeleri; yeni metinlerin yerlerini de verir.
+pub(crate) fn replace_ranges<S: Source>(
+    scan: &Scan<S>,
+    ranges: &[Range<usize>],
+    with: &Replacement,
+    positions: &[usize],
+    max: usize,
+) -> Option<(Replacements, Vec<Range<usize>>)> {
+    let each = |f: &mut dyn FnMut(Range<usize>)| {
+        for r in ranges {
+            if scan.cancel.is_cancelled() {
+                return;
+            }
+            f(r.clone());
+        }
+    };
+    let mut places = Vec::with_capacity(ranges.len());
+    let done = replace(
+        scan,
+        each,
+        &with.text,
+        with.preserve_case,
+        positions,
+        max,
+        &mut |r| {
+            places.push(r);
+        },
+    )?;
+    Some((done, places))
+}
+
+fn replace<S: Source>(
+    scan: &Scan<S>,
+    each: impl FnOnce(&mut dyn FnMut(Range<usize>)),
+    text: &str,
+    preserve_case: bool,
+    positions: &[usize],
+    max: usize,
+    placed: &mut dyn FnMut(Range<usize>),
+) -> Option<Replacements> {
     let parts = parse(scan.c, text);
     let mut caps = scan.c.re.create_captures();
     let mut out = Merger::new(scan.src, max);
@@ -31,17 +80,21 @@ pub(crate) fn replace_all<S: Source>(
     order.sort_unstable_by_key(|&i| positions[i]);
     let mut order = order.into_iter().peekable();
     let mut shift = 0isize;
-    scan.each(range, &mut |m| {
+    each(&mut |m| {
         insert.clear();
         build(scan.c, scan.src, m.clone(), &parts, &mut caps, &mut insert);
+        if preserve_case {
+            insert = keep_case(&scan.src.load(m.clone()), std::mem::take(&mut insert));
+        }
         // Eşleşmenin içindeki konum başına gider; sonundaki konum değiştirmenin sonunda kalır.
         while let Some(i) = order.next_if(|&i| positions[i] < m.end || positions[i] <= m.start) {
             mapped[i] = positions[i].min(m.start).saturating_add_signed(shift);
         }
+        let start = m.start.saturating_add_signed(shift);
+        placed(start..start + insert.len());
         shift += insert.len() as isize - m.len() as isize;
         count += 1;
         out.push(m, &insert);
-        true
     });
     for i in order {
         mapped[i] = positions[i].saturating_add_signed(shift);
@@ -51,6 +104,51 @@ pub(crate) fn replace_all<S: Source>(
         count,
         positions: mapped,
     })
+}
+
+/// Eşleşmenin harf düzenini yeni metne uygular: tümü büyük, tümü küçük ya da baş harfi büyük.
+/// `-` veya `_` ile ayrılmış parça sayısı aynıysa her parça kendi düzenini alır.
+pub(crate) fn keep_case(found: &[u8], new: Vec<u8>) -> Vec<u8> {
+    let (Ok(found), Ok(text)) = (std::str::from_utf8(found), std::str::from_utf8(&new)) else {
+        return new;
+    };
+    for sep in ['-', '_'] {
+        let n = found.matches(sep).count();
+        if n > 0 && n == text.matches(sep).count() {
+            let parts = found.split(sep).zip(text.split(sep));
+            let parts: Vec<_> = parts.map(|(f, t)| case_like(f, t)).collect();
+            return parts.join(sep.encode_utf8(&mut [0; 4])).into_bytes();
+        }
+    }
+    case_like(found, text).into_bytes()
+}
+
+fn case_like(found: &str, text: &str) -> String {
+    let mut letters = found.chars().filter(|c| c.is_lowercase() || c.is_uppercase());
+    let Some(first) = letters.next() else {
+        return text.to_owned();
+    };
+    let (mut upper, mut lower, mut more) = (first.is_uppercase(), first.is_lowercase(), false);
+    for c in letters {
+        more = true;
+        upper &= c.is_uppercase();
+        lower &= c.is_lowercase();
+    }
+    let head = |up: bool| {
+        let mut c = text.chars();
+        let first: String = match c.next() {
+            Some(f) if up => f.to_uppercase().collect(),
+            Some(f) => f.to_lowercase().collect(),
+            None => String::new(),
+        };
+        first + c.as_str()
+    };
+    match () {
+        () if upper && more => text.to_uppercase(),
+        () if lower && more => text.to_lowercase(),
+        // Karışık düzende (`fooBar`) yalnızca ilk harf uyar.
+        () => head(found.chars().next().is_some_and(char::is_uppercase)),
+    }
 }
 
 pub(crate) fn expand<S: Source>(c: &Compiled, src: &S, m: Range<usize>, text: &str) -> Vec<u8> {

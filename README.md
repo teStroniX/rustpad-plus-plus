@@ -105,12 +105,15 @@ Record a change once and let Rustpad++ repeat it. For example, to put `python ` 
 
 Typing, cursor movements, searches and line operations are recorded. One undo takes back the whole replay, however many times it ran.
 
-### Git marks
+### Git changes
 
-![Added, changed and removed lines marked next to the line numbers](docs/images/git.png)
+![The text of the last commit shown under a changed line, with a button to revert it](docs/images/git.png)
 
 - In a file that belongs to a Git repository, the lines you changed since the last commit are marked next to the text: green for added, blue for changed, and a small red arrow where lines were removed.
 - The scroll bar shows the same marks for the whole file. F7 and Shift+F7 go to the next and previous change.
+- **Click a mark** to see the text of the last commit. From there you can revert the change, copy the old text or go to the next change.
+- Ctrl+Alt+Z reverts the change at the cursor, or all changes in the selection. Undo brings them back.
+- Ctrl+Shift+F7 compares the whole file with the last commit, side by side.
 - The marks follow your typing, and disappear when you commit, also from another program.
 - Git must be installed. The marks can be turned off in the settings.
 
@@ -118,8 +121,30 @@ Typing, cursor movements, searches and line operations are recorded. One undo ta
 
 - Find and replace with match case, whole word, regular expression, wrap around and search in selection.
 - Every match can be marked in the text, and the number of matches is shown.
-- **Find in folder** lists the results by file and can follow the rules in `.gitignore`.
 - Go to a line, or to a line and column.
+
+### Find and replace in a folder
+
+![Results in the sidebar, with the old text crossed out next to the new text](docs/images/search.png)
+
+Press Ctrl+Shift+F to search the open folder, or Ctrl+Shift+H to replace in it.
+
+- **Results appear while you type.** Searching 26,000 files (610 MB) takes under half a second on our test computer.
+- **Open documents are searched as you see them**, including unsaved text, and the results follow your editing.
+- **Every change is shown before it is made:** the old text crossed out, the new text next to it. Take a match or a file off the list to leave it as it is.
+- Replace one match, one file or everything. Regular expression groups (`$1`) work in the new text, and upper and lower case can be kept.
+- **Undo the whole replace** with one button in the panel, also in files that are not open.
+- A file that changed after the search is left alone, and you are told about it.
+- Limit the search with patterns such as `*.rs, src` or `!*.log`, to the open files, or to one folder from the context menu of the folder tree. The rules in `.gitignore` can be followed.
+- F4 and Shift+F4 go to the next and previous result. ↑ and ↓ in the search box bring back earlier searches.
+
+### Go to a file or a symbol
+
+![The outline of a TypeScript file in the sidebar, and the list of files that match the letters typed](docs/images/files.png)
+
+- **Ctrl+P** opens a file of the folder by a few letters of its name, in order: `crt` finds `cart.ts`. Type `cart.ts:20` to go to a line. With nothing typed, Enter returns to the previous file.
+- **The outline** in the sidebar lists the functions, types and modules of the code, the headings of a Markdown file, or the sections of a settings file. The one around the cursor is highlighted; click another one to go to it.
+- **Ctrl+Alt+O** searches in the same list. Typing `@` in the file list does the same, and `>` lists the commands.
 
 ### Log files
 
@@ -257,16 +282,20 @@ On macOS, use ⌘ instead of Ctrl and ⌥ instead of Alt. These differ: replace 
 | Ctrl+S / Ctrl+Alt+S / Ctrl+Shift+S | Save / save as / save all |
 | Ctrl+W / Ctrl+Shift+T | Close tab / reopen the closed tab |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
+| Ctrl+P | Go to a file of the folder |
 | Ctrl+Shift+O | Recent files |
 | Ctrl+Shift+M | Markdown preview, CSV table or JSON tree |
 | **Panels** | |
 | Ctrl+Shift+E / Ctrl+Shift+K / Ctrl+Shift+B | Folder tree / quick access / open tabs in the sidebar |
 | F8 | Go to the other half of the split view |
 | **Search** | |
-| Ctrl+F / Ctrl+H / Ctrl+Shift+F | Find / replace / find in folder |
+| Ctrl+F / Ctrl+H | Find / replace |
 | F3 / Shift+F3 | Next / previous match |
+| Ctrl+Shift+F / Ctrl+Shift+H | Find / replace in the folder |
+| F4 / Shift+F4 | Next / previous result in the folder |
 | Ctrl+Shift+L | Show only matching lines |
 | Ctrl+G | Go to line |
+| Ctrl+Alt+O | Go to a function, type or heading |
 | Ctrl+B | Go to the matching bracket |
 | Ctrl+F2 / F2 / Shift+F2 | Toggle / next / previous bookmark |
 | **Editing** | |
@@ -283,8 +312,10 @@ On macOS, use ⌘ instead of Ctrl and ⌥ instead of Alt. These differ: replace 
 | **Running and terminal** | |
 | F5 | Run the open file |
 | Shift+F5 / Ctrl+Shift+F5 | Show or hide the terminal / new terminal |
-| **Comparison** | |
+| **Comparison and Git** | |
 | Ctrl+F7 | Start / end comparison |
+| Ctrl+Shift+F7 | Compare with the last commit |
+| Ctrl+Alt+Z | Revert the Git change at the cursor |
 | F7 / Shift+F7 | Next / previous difference, or change since the last commit |
 | F9 / Shift+F9 | Copy the difference to the right / left |
 
@@ -308,6 +339,8 @@ Settings and backups are stored in `%APPDATA%\Rustpad++` on Windows, `~/.config/
 - The CSV table and the JSON tree are for reading; editing is done in the text. JSON files over 1 GB are not shown as a tree.
 - Macros are kept until the program closes. Mouse actions are not recorded.
 - Git marks are not shown for documents over 64 MB.
+- Find in folder lists the first 50,000 matches. Files with encodings that cannot be written back exactly are not changed by a replace. A replace that touches more than 256 MB of files that are not open, or one such file over 64 MB, cannot be undone.
+- The outline is made for documents up to 8 MB, in the languages whose definitions mark functions and types.
 - There are no plugins, printing or right-to-left text.
 
 ## Building
@@ -327,10 +360,10 @@ cargo test --workspace
 | Crate | Purpose |
 |---|---|
 | `rp-text` | Piece tree, line index, undo, encodings, safe saving |
-| `rp-search` | Document and folder search |
+| `rp-search` | Search and replace in documents and folders |
 | `rp-ops` | Line and selection operations, formatting |
 | `rp-diff` | Line and in-line differences between two documents |
-| `rp-syntax` | Language detection, highlighting |
+| `rp-syntax` | Language detection, highlighting, outline |
 | `rp-editor` | egui editor widget |
 | `rp-app` | The application |
 

@@ -99,14 +99,14 @@ pub struct Highlighter {
 }
 
 /// Satırın içeriği `buf`'a okunur (uzun satırda okunmaz).
-struct LineInfo {
+pub struct LineInfo {
     /// Satır sonu dahil uzunluk.
-    len: usize,
-    has_next: bool,
+    pub len: usize,
+    pub has_next: bool,
 }
 
 /// `pos` konumundaki satırı okur. Sonraki satırın yeri henüz bilinmiyorsa `None`.
-fn read_line(s: &Snapshot, line: usize, pos: usize, buf: &mut Vec<u8>) -> Option<LineInfo> {
+pub fn read_line(s: &Snapshot, line: usize, pos: usize, buf: &mut Vec<u8>) -> Option<LineInfo> {
     buf.clear();
     let window = MAX_LINE + 2;
     for chunk in s.chunks(pos..pos.saturating_add(window)) {

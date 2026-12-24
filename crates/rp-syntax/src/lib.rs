@@ -3,10 +3,12 @@ mod highlighter;
 mod keywords;
 mod kind;
 mod lang;
+mod outline;
 mod parse;
 
 pub use highlighter::Highlighter;
 pub use keywords::keywords;
+pub use outline::{Symbol, SymbolKind, outline};
 
 use std::ops::Range;
 use std::path::Path;

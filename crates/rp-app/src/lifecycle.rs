@@ -2,6 +2,7 @@
 use crate::app::{App, parent_dir};
 use crate::documents::{BackupRef, DiskAlert, DocId, Document, Goto, IfMissing, Marks, Pane, Tab, path_key};
 use crate::files::{self, DialogRequest, Expect, Opened, SaveOutcome};
+use crate::folder_replace::What;
 use crate::i18n::{T, fill};
 use crate::jobs::{DialogResult, Fault, Msg};
 use crate::prompts::{Answer, Prompt};
@@ -552,7 +553,8 @@ impl App {
             }
             DialogResult::SearchFolder(p) => {
                 if let Some(p) = p {
-                    self.folder.root = p.to_string_lossy().into_owned();
+                    self.folder.root = Some(p);
+                    self.folder.typed();
                 }
             }
             DialogResult::Compare(doc, p) => {
@@ -641,6 +643,8 @@ impl App {
             (Prompt::Changed { doc }, Answer::Secondary) => self.keep_mine(doc),
             // Karar sonraya kalır; editörün üstündeki uyarı durur.
             (Prompt::Changed { .. }, Answer::Cancel) => {}
+            (Prompt::ReplaceInFolder, Answer::Primary) => self.replace_in_folder(What::All),
+            (Prompt::ReplaceInFolder, _) => {}
             (
                 Prompt::Close { doc }
                 | Prompt::Conflict { doc, .. }

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Find in folder is now a panel in the sidebar: it searches while you type, keeps up with the documents you are editing, and shows results from unsaved text
+- Replace in folder: preview every change, leave out the ones you do not want, replace one match, one file or everything, and undo it all at once
+- Choose the files to search with patterns such as `*.rs, src`, or search only the open files
+- Go to file: type a few letters of a name to open a file of the folder, `name:line` to go to a line
+- Document outline: functions, types and headings in the sidebar, or as a list to search in
+- Click a Git mark to see the text of the last commit and revert the change
+- Compare a file with the last commit
+
 ## 0.3.0
 
 - Follow a growing log file live, with error and warning lines in color

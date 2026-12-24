@@ -158,6 +158,8 @@ pub struct EditorResponse {
     pub rejected: bool,
     /// Son yazılan karakter bir sözcüğe aitti.
     pub typed: bool,
+    /// Kenardaki değişiklik işareti tıklanan satır.
+    pub change: Option<usize>,
     /// Metin alanının egui yanıtı (ör. sağ tık menüsü için).
     pub response: Option<egui::Response>,
 }

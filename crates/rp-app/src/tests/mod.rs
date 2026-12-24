@@ -5,11 +5,13 @@ mod files;
 mod follow;
 mod git;
 mod json_tree;
+mod jump;
 mod last;
 mod macros;
 mod preview;
 mod regress;
 mod sealed;
+mod search;
 mod settings;
 mod shell;
 mod table;
@@ -130,6 +132,24 @@ impl Env {
     }
     pub fn dirty(&self) -> bool {
         self.h.state().ws.active_doc().unwrap().is_dirty()
+    }
+    pub fn press_at(&mut self, pos: egui::Pos2) {
+        self.h.hover_at(pos);
+        self.h.step();
+        for pressed in [true, false] {
+            self.h.event(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+            self.h.step();
+        }
+        self.h.run_steps(2);
+    }
+    pub fn sees(&self, label: &str) -> bool {
+        use egui_kittest::kittest::Queryable;
+        self.h.query_by_label(label).is_some()
     }
     pub fn click(&mut self, label: &str) {
         use egui_kittest::kittest::Queryable;

@@ -17,6 +17,8 @@ impl App {
             SidebarView::Folder => {}
             SidebarView::Quick => return self.quick_panel(ui),
             SidebarView::Tabs => return self.open_panel(ui),
+            SidebarView::Search => return self.search_panel(ui),
+            SidebarView::Outline => return self.outline_panel(ui),
         }
         let p = theme::of(ui);
         let Some(root) = self.tree.root.clone() else {
@@ -55,6 +57,7 @@ impl App {
         let rows = self.tree.rows();
         let active = self.active_path().map(|p| path_key(&p));
         let (mut clicked, mut terminal, mut problem, mut quick) = (None, None, None, None);
+        let mut search = None;
         ui.spacing_mut().item_spacing.y = 0.0;
         let area = ScrollArea::vertical().id_salt("tree").auto_shrink(false);
         area.show_rows(ui, ROW, rows.len(), |ui, range| {
@@ -77,6 +80,9 @@ impl App {
                     theme::menu_style(ui.style_mut());
                     ui.set_min_width(190.0);
                     let path = &t.entry.path;
+                    if t.entry.is_dir && ui.button(self.t(T::SearchHere)).clicked() {
+                        search = Some(path.clone());
+                    }
                     if ui.button(self.t(T::TerminalHere)).clicked() {
                         let dir = if t.entry.is_dir {
                             Some(&**path)
@@ -102,6 +108,9 @@ impl App {
                 }
             }
         });
+        if let Some(dir) = search {
+            self.search_in(&dir);
+        }
         if let Some(dir) = terminal {
             self.start_terminal(self.settings.terminal, &dir);
         }

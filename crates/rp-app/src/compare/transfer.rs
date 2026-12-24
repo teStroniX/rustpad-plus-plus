@@ -8,7 +8,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 /// Satırların metni, hedefin satır sonlarıyla; son satırın sonu yoktur.
-fn lines_text(s: &Snapshot, lines: &Range<usize>, eol: &[u8]) -> Vec<u8> {
+pub fn lines_text(s: &Snapshot, lines: &Range<usize>, eol: &[u8]) -> Vec<u8> {
     let mut out = vec![];
     for l in lines.clone() {
         if l > lines.start {
@@ -21,7 +21,7 @@ fn lines_text(s: &Snapshot, lines: &Range<usize>, eol: &[u8]) -> Vec<u8> {
 
 /// `texts[to]` içindeki farklı satırları öbür tarafınkilerle değiştiren düzenleme ve değişen
 /// satırların düzenleme içindeki başı.
-fn edit(texts: &[Snapshot; 2], h: &Hunk, to: usize, eol: &[u8]) -> (Edit, usize) {
+pub fn edit(texts: &[Snapshot; 2], h: &Hunk, to: usize, eol: &[u8]) -> (Edit, usize) {
     let (dst, src) = (&texts[to], &texts[1 - to]);
     let (old, new) = (side(h, to), side(h, 1 - to));
     let mut insert = lines_text(src, new, eol);

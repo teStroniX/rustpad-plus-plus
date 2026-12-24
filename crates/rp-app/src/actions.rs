@@ -79,6 +79,11 @@ impl App {
                 self.dialog(DialogRequest::Folder { dir }, frame);
             }
             Cmd::Recent => self.open_pick(PickKind::Recent),
+            Cmd::GoToFile => self.open_files(),
+            Cmd::GoToSymbol => self.open_symbols(),
+            Cmd::ShowChange => self.show_change(),
+            Cmd::RevertChange => self.revert_change(),
+            Cmd::CompareCommit => self.compare_with_commit(),
             Cmd::ReopenClosed => self.reopen_closed(),
             Cmd::Save => {
                 if let Some(id) = self.ws.active_id() {
@@ -139,12 +144,14 @@ impl App {
                 }
                 self.find.mark_all ^= true;
             }
-            Cmd::FindInFolder => self.open_folder_search(),
+            Cmd::FindInFolder | Cmd::ReplaceInFolder => self.open_folder_search(cmd == Cmd::ReplaceInFolder),
+            Cmd::NextResult | Cmd::PrevResult => self.step_hit(cmd == Cmd::NextResult),
             Cmd::GoToLine => self.goto_input = Some(String::new()),
             Cmd::Rename => self.open_rename(),
             Cmd::Palette => self.open_pick(PickKind::Commands),
             Cmd::QuickAccess => self.toggle_sidebar(SidebarView::Quick),
             Cmd::OpenTabs => self.toggle_sidebar(SidebarView::Tabs),
+            Cmd::Outline => self.toggle_sidebar(SidebarView::Outline),
             Cmd::AddQuick => {
                 if let Some(p) = self.active_path() {
                     self.add_quick(&[p], None);
@@ -460,6 +467,8 @@ impl App {
             Cmd::Sidebar => s.sidebar && s.sidebar_view == SidebarView::Folder,
             Cmd::QuickAccess => s.sidebar && s.sidebar_view == SidebarView::Quick,
             Cmd::OpenTabs => s.sidebar && s.sidebar_view == SidebarView::Tabs,
+            Cmd::Outline => s.sidebar && s.sidebar_view == SidebarView::Outline,
+            Cmd::FindInFolder => s.sidebar && s.sidebar_view == SidebarView::Search,
             Cmd::WordWrap => s.word_wrap,
             Cmd::Whitespace => s.show_whitespace,
             Cmd::IndentGuides => s.indent_guides,
@@ -511,6 +520,9 @@ impl App {
             Cmd::FocusOtherView => self.ws.panes.len() > 1,
             Cmd::MoveToOtherView => self.ws.panes.len() > 1 || self.ws.panes[0].tabs.len() > 1,
             Cmd::ReopenClosed => !self.closed.is_empty(),
+            Cmd::NextResult | Cmd::PrevResult => self.folder.total > 0,
+            Cmd::ShowChange | Cmd::RevertChange => self.has_git_marks(),
+            Cmd::CompareCommit => self.has_commit_text(),
             Cmd::Recent => !self.state.recent.is_empty(),
             _ => true,
         }
@@ -615,6 +627,8 @@ impl App {
                 let doc = self.ws.active_id();
                 self.dialog_request = doc.map(|doc| DialogRequest::Compare { doc, dir });
             }
+            PickAction::OpenAt(p, at) => self.open_path(p, at),
+            PickAction::Symbol(range, line) => self.go_to_symbol(range, line),
             PickAction::Open(p) => self.open_with(p, None, IfMissing::Forget),
         }
     }
@@ -633,7 +647,7 @@ impl App {
         }
     }
 
-    fn editor_command(&mut self, c: Command, ctx: &Context) {
+    pub fn editor_command(&mut self, c: Command, ctx: &Context) {
         let pane = self.ws.focused;
         let options = self.ws.active_doc().map(|d| self.editor_options(d));
         let places = matches!(c, Command::Undo | Command::Redo)
@@ -965,40 +979,6 @@ impl App {
         }
     }
 
-    fn open_folder_search(&mut self) {
-        if let Some(s) = self.selected_line_text() {
-            self.folder.query.pattern = s;
-        }
-        if self.folder.root.is_empty()
-            && let Some(d) = self.tree.root.clone().or_else(|| self.active_dir())
-        {
-            self.folder.root = d.to_string_lossy().into_owned();
-        }
-        self.folder.open = true;
-        self.folder.focus = true;
-        self.focus_editor = false;
-    }
-
-    /// Klasör araması sonucuna gider.
-    pub fn open_hit(&mut self, group: usize, hit: usize) {
-        let Some(g) = self.folder.groups.get(group) else {
-            return;
-        };
-        let h = &g.hits[hit];
-        let (path, line, range) = (g.path.clone(), h.line, h.range.clone());
-        // Kaydedilmemiş değişiklik varsa diskteki ofsetler tutmaz.
-        let edited = self
-            .ws
-            .find_path(&path)
-            .is_some_and(|id| self.ws.docs[&id].is_dirty());
-        let goto = if edited {
-            Goto::Line(line, 0)
-        } else {
-            Goto::Range(range, line)
-        };
-        self.open_path(path, Some(goto));
-    }
-
     /// "Satıra git" girdisi: `satır` veya `satır:sütun`.
     pub fn go_to_line(&mut self, input: &str) -> bool {
         let mut parts = input.split([':', ',']).map(|p| p.trim().parse::<usize>());
@@ -1046,7 +1026,7 @@ fn sentence(s: &str, lang: Lang) -> String {
     }
 }
 
-fn escape_regex(s: &str) -> String {
+pub fn escape_regex(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         if r"\.+*?()|[]{}^$#&-~".contains(c) {

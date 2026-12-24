@@ -357,6 +357,8 @@ impl App {
                 (SidebarView::Folder, T::FolderTab, Cmd::Sidebar),
                 (SidebarView::Quick, T::QuickAccess, Cmd::QuickAccess),
                 (SidebarView::Tabs, T::TabsTab, Cmd::OpenTabs),
+                (SidebarView::Search, T::SearchTab, Cmd::FindInFolder),
+                (SidebarView::Outline, T::OutlineTab, Cmd::Outline),
             ] {
                 let on = view == own;
                 if ui.selectable_label(on, self.t(name)).clicked() && !on {

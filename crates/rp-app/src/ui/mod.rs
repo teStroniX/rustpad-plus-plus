@@ -4,16 +4,18 @@ mod complete_list;
 mod editor_area;
 mod filter_bar;
 mod find_bar;
-mod folder_panel;
+mod git_peek;
 pub(crate) mod json_tree;
 pub(crate) mod keys_page;
 mod menu;
 mod open_panel;
+mod outline_panel;
 pub(crate) mod overlays;
 pub(crate) mod preview;
 pub(crate) mod quick_panel;
 pub(crate) mod run_page;
 mod scroll;
+mod search_panel;
 pub(crate) mod settings_page;
 mod sidebar_panel;
 mod status;
@@ -77,20 +79,12 @@ impl App {
                 .size_range(90.0..=900.0)
                 .show(ui, |ui| self.terminal_panel(ui));
         }
-        if self.folder.open {
-            Panel::bottom("folder_search")
-                .frame(bar.inner_margin(Margin::symmetric(8, 6)))
-                .resizable(true)
-                .default_size(230.0)
-                .size_range(120.0..=700.0)
-                .show(ui, |ui| self.folder_panel(ui));
-        }
         if self.settings.sidebar {
             Panel::left("sidebar")
                 .frame(bar.inner_margin(Margin::symmetric(4, 4)))
                 .resizable(true)
-                .default_size(256.0)
-                .size_range(140.0..=600.0)
+                .default_size(310.0)
+                .size_range(140.0..=900.0)
                 .show(ui, |ui| self.sidebar_panel(ui));
         }
         if self.find.open {
