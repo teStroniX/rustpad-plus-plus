@@ -454,6 +454,23 @@ strings! {
     KeyAltMenus: "Alt tek başına menüleri açar; Ctrl ile birlikte kullanın", "Alt alone opens the menus; combine it with Ctrl";
     KeyNeedsCtrl: "Ctrl ile birlikte bir tuş veya F1-F24 kullanın", "Use a key together with Ctrl, or F1-F24";
     KeyTypes: "Bu tuşlar klavyenizde bir karakter yazıyor", "These keys type a character on your keyboard";
+    // Kod parçacıkları
+    PageSnippets: "Kod parçacıkları", "Snippets";
+    Snippet: "Kod parçacığı", "Snippet";
+    InsertSnippet: "Kod parçacığı ekle…", "Insert snippet…";
+    SnippetEdit: "Kod parçacıklarını düzenle…", "Edit snippets…";
+    SnippetHelp: "Adı yazıp Tab'a basınca kalıp açılır; Tab sonraki boş yere geçer.", "Type the name and press Tab to insert the snippet; Tab moves to the next field.";
+    SnippetMarks: "$1, $2: doldurulacak yerler. ${1:ad}: varsayılan yazısıyla. $0: en son gidilecek yer. Aynı numaralılar birlikte yazılır. Olağan $ için: \\$", "$1, $2: fields to fill in. ${1:name}: with a default text. $0: where the caret ends. Fields with the same number are typed together. For a plain $: \\$";
+    SnippetReady: "Hazır kalıpları kullan", "Use the ready-made snippets";
+    SnippetReadyHint: "Aynı adlı kendi kalıbınız hazır olanın yerine geçer", "Your own snippet with the same name replaces the ready-made one";
+    SnippetOwn: "Kendi kalıplarınız", "Your snippets";
+    SnippetNone: "Henüz yok. Editörde bir metin seçip Düzen menüsünden de ekleyebilirsiniz.", "None yet. You can also select text in the editor and add it from the Edit menu.";
+    SnippetAdd: "Yeni ekle", "Add new";
+    SnippetName: "Kısa ad", "Short name";
+    SnippetAnyLanguage: "Her dil", "Any language";
+    SnippetRemove: "Kalıbı sil", "Remove snippet";
+    SnippetCustomize: "Kopyasını düzenle", "Edit a copy";
+    SnippetCopied: "Kalıplarınıza eklendi; en üstte düzenleyebilirsiniz", "Added to your snippets; edit it at the top";
     // Git geçmişi
     GitHistory: "Geçmiş", "History";
     FileHistory: "Bu dosyanın geçmişi", "History of this file";

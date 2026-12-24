@@ -152,6 +152,7 @@ impl App {
         let modal = self.has_modal();
         if !modal {
             self.completion_keys(ui, pane);
+            self.snippet_keys(ui, pane);
         }
         let mut options = self.editor_options(&self.ws.docs[&id]);
         let diff = self.compare_layer(pane);
@@ -249,6 +250,11 @@ impl App {
         }
         if resp.zoom_steps != 0 {
             self.zoom(resp.zoom_steps);
+        }
+        if resp.focused {
+            self.snippets.focused = Some(pane);
+        } else if self.snippets.focused == Some(pane) {
+            self.snippets.focused = None;
         }
         if resp.focused {
             self.editor_focused = ui.memory(|m| m.focused());

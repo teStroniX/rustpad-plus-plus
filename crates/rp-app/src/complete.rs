@@ -20,6 +20,8 @@ const FAR: usize = 8 << 20;
 /// Belge başına saklanan sözcük sayısı.
 const MAX_WORDS: usize = 50_000;
 const MAX_ITEMS: usize = 100;
+/// Yarım yazılmış kalıp adları bu kadar sözcüğün ardından gelir; tam yazılan en üsttedir.
+const SNIPPETS_AT: usize = 3;
 
 type WordSet = Arc<HashSet<Box<str>>>;
 
@@ -32,7 +34,15 @@ pub struct Words {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Suggestion {
     pub text: String,
-    pub keyword: bool,
+    pub kind: Kind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Word,
+    Keyword,
+    /// Kabul edilince kalıbı açılır.
+    Snippet,
 }
 
 /// Açık öneri listesi.
@@ -125,7 +135,7 @@ fn nearby(s: &Snapshot, skip: Range<usize>) -> Vec<Box<str>> {
 }
 
 /// İmlecin solundaki sözcük parçası.
-fn prefix_at(s: &Snapshot, head: usize) -> (usize, String) {
+pub fn prefix_at(s: &Snapshot, head: usize) -> (usize, String) {
     let from = head.saturating_sub(MAX_WORD);
     let text = s.read(from..head);
     let n = text.iter().rev().take_while(|b| is_word_byte(**b)).count();
@@ -177,7 +187,11 @@ fn suggest<'a>(
         };
         list.push(Suggestion {
             text: w.to_owned(),
-            keyword: keywords.contains(&w),
+            kind: if keywords.contains(&w) {
+                Kind::Keyword
+            } else {
+                Kind::Word
+            },
         });
     }
     exact.append(&mut loose);
@@ -327,6 +341,10 @@ impl App {
 
     /// Yazılan bölüme uyan önerileri yeniler. Hiç yoksa liste görünmez; taranan belgelerden gelebilir.
     pub fn fill_completion(&mut self) {
+        let snippets = self.completion.popup.as_ref().and_then(|p| {
+            let d = self.ws.docs.get(&p.doc)?;
+            Some(self.snippets_for(d.hl.language().name, &p.prefix))
+        });
         let Some(p) = &mut self.completion.popup else {
             return;
         };
@@ -334,6 +352,15 @@ impl App {
         let old = p.items.get(p.selected).filter(|_| p.chosen).cloned();
         let far = self.completion.words.values().flat_map(|w| w.1.iter());
         p.items = suggest(&p.prefix, &p.near, &keywords(d, &p.prefix), far.map(|w| &**w));
+        for (i, text) in snippets.unwrap_or_default().into_iter().enumerate() {
+            let at = if text == p.prefix {
+                0
+            } else {
+                (SNIPPETS_AT + i).min(p.items.len())
+            };
+            let kind = Kind::Snippet;
+            p.items.insert(at, Suggestion { text, kind });
+        }
         p.selected = old
             .and_then(|o| p.items.iter().position(|i| *i == o))
             .unwrap_or(0);
@@ -379,6 +406,10 @@ impl App {
         let here = self.ws.active_tab().map(|t| (t.doc, t.view.primary()));
         if self.ws.focused != p.pane || here != Some((p.doc, Selection::caret(head))) {
             return;
+        }
+        if item.kind == Kind::Snippet {
+            let name = item.text.clone();
+            return self.expand_named(p.start..head, &name);
         }
         let edit = Edit {
             range: p.start..head,
@@ -459,7 +490,10 @@ mod tests {
         let near: Vec<Box<str>> = ["Deger", "deger_iki", "deg"].map(Into::into).to_vec();
         let far = ["delta", "degisken", "baska"];
         let got = suggest("deg", &near, &["degree"], far.into_iter());
-        let got: Vec<_> = got.iter().map(|s| (s.text.as_str(), s.keyword)).collect();
+        let got: Vec<_> = got
+            .iter()
+            .map(|s| (s.text.as_str(), s.kind == Kind::Keyword))
+            .collect();
         assert_eq!(
             got,
             [

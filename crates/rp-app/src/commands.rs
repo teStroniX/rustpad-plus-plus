@@ -46,6 +46,9 @@ pub enum Cmd {
     MacroRepeat,
     /// Yazılan sözcük için öneri listesi.
     Complete,
+    /// Dilin kod parçacıklarından seçtirir.
+    Snippets,
+    EditSnippets,
     /// Dosyanın sonuna eklenenleri canlı gösterir.
     Follow,
     FindInFolder,
@@ -462,6 +465,8 @@ pub static COMMANDS: &[Def] = &[
     def(E, Cmd::Complete, T::CompleteWord, &[ctrl(Key::Space)])
         .mac(&[alt(key(Key::Escape))])
         .ed(),
+    def(E, Cmd::Snippets, T::InsertSnippet, &[]),
+    def(E, Cmd::EditSnippets, T::SnippetEdit, &[]),
     def(E, Cmd::Edit(C::Indent), T::Indent, &[])
         .ed()
         .sep()

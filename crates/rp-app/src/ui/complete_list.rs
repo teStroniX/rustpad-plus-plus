@@ -1,6 +1,7 @@
 //! İmlecin altında açılan öneri listesi.
 use super::widgets::{row, text_in};
 use crate::app::App;
+use crate::complete::Kind;
 use crate::i18n::T;
 use crate::theme;
 use egui::{Area, FontId, Frame, Id, Margin, Order, Rect, ScrollArea, Ui, pos2, vec2};
@@ -63,11 +64,16 @@ impl App {
                                     ui.scroll_to_rect(rect, None);
                                 }
                                 paint_word(ui, rect, &item.text, &typed, &font);
-                                if item.keyword {
+                                let sign = match item.kind {
+                                    Kind::Word => None,
+                                    Kind::Keyword => Some(("ƒ", T::Keyword)),
+                                    Kind::Snippet => Some(("{}", T::Snippet)),
+                                };
+                                if let Some((sign, tip)) = sign {
                                     let w = 12.0;
                                     let at = pos2(rect.right() - w - 4.0, rect.center().y);
-                                    text_in(ui, at, w + 4.0, "ƒ", 12.0, c.weak);
-                                    r.clone().on_hover_text(self.lang.t(T::Keyword));
+                                    text_in(ui, at, w + 4.0, sign, 12.0, c.weak);
+                                    r.clone().on_hover_text(self.lang.t(tip));
                                 }
                                 if r.clicked() {
                                     clicked = Some(i);

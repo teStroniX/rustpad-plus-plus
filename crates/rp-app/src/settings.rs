@@ -226,6 +226,8 @@ pub struct Settings {
     pub git_blame: bool,
     /// Kod yazarken öneri listesi kendiliğinden açılır.
     pub completion: bool,
+    /// Uygulamayla gelen kod parçacıkları önerilir ve Tab ile açılır.
+    pub ready_snippets: bool,
     pub line_numbers: bool,
     pub minimap: bool,
     pub toolbar: bool,
@@ -279,6 +281,7 @@ impl Default for Settings {
             git_marks: true,
             git_blame: true,
             completion: true,
+            ready_snippets: true,
             line_numbers: true,
             minimap: false,
             toolbar: true,

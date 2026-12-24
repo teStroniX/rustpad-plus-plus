@@ -16,6 +16,7 @@ mod sealed;
 mod search;
 mod settings;
 mod shell;
+mod snippets;
 mod table;
 mod ui;
 #[cfg(not(windows))]

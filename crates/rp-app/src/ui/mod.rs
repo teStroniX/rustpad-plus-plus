@@ -22,6 +22,7 @@ mod search_panel;
 pub(crate) mod settings_page;
 mod side_rail;
 mod sidebar_panel;
+mod snippets_page;
 mod status;
 mod tabbar;
 pub(crate) mod table;

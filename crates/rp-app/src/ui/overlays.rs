@@ -92,6 +92,7 @@ impl App {
             PickKind::Files => T::PickFileHint,
             PickKind::Symbols => T::PickSymbolHint,
             PickKind::Branches => T::GitBranchHint,
+            PickKind::Snippets => T::InsertSnippet,
         });
         // Denenen tema gölgesiz görünsün.
         let shade = if pick.kind == PickKind::Theme { 0 } else { 40 };

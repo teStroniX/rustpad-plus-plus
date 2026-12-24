@@ -30,6 +30,8 @@ pub enum PickKind {
     Symbols,
     /// Git dalları; yazılan ad yeni dal da olabilir.
     Branches,
+    /// Kod parçacıkları.
+    Snippets,
 }
 
 #[derive(Clone, Debug)]
@@ -48,6 +50,8 @@ pub enum PickAction {
     Macro(Option<usize>),
     OpenAt(PathBuf, Option<Goto>),
     Symbol(std::ops::Range<usize>, usize),
+    /// Kalıbın metni.
+    Snippet(String),
     Git(crate::scm::Act),
 }
 
@@ -219,6 +223,7 @@ impl Pick {
             | PickKind::MacroTimes
             | PickKind::Files
             | PickKind::Symbols
+            | PickKind::Snippets
             | PickKind::Branches => vec![],
         };
         Self::from_items(kind, items)

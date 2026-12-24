@@ -43,6 +43,7 @@ impl App {
                 | Cmd::Op(_)
                 | Cmd::FilterLines
                 | Cmd::Complete
+                | Cmd::Snippets
                 | Cmd::Find
                 | Cmd::Replace
                 | Cmd::FindNext
@@ -129,6 +130,8 @@ impl App {
             Cmd::Op(op) => self.run_op(op, None),
             Cmd::Follow => self.toggle_follow(),
             Cmd::Complete => self.open_completion(),
+            Cmd::Snippets => self.open_snippets(),
+            Cmd::EditSnippets => self.edit_snippets(),
             Cmd::FilterLines => self.toggle_filter(),
             Cmd::Find | Cmd::Replace => self.open_find(cmd == Cmd::Replace),
             Cmd::FindNext | Cmd::FindPrev => {
@@ -522,6 +525,7 @@ impl App {
             | Cmd::Eol(_)
             | Cmd::ConvertEncoding
             | Cmd::Complete
+            | Cmd::Snippets
             | Cmd::Edit(Command::Cut | Command::Indent | Command::Outdent) => !self.is_read_only(),
             Cmd::MacroRecord => self.macros.playing.is_none(),
             Cmd::MacroPlay | Cmd::MacroRepeat => {
@@ -649,6 +653,7 @@ impl App {
                 let doc = self.ws.active_id();
                 self.dialog_request = doc.map(|doc| DialogRequest::Compare { doc, dir });
             }
+            PickAction::Snippet(text) => self.insert_snippet(&text),
             PickAction::Git(act) => self.git_act(act),
             PickAction::OpenAt(p, at) => self.open_path(p, at),
             PickAction::Symbol(range, line) => self.go_to_symbol(range, line),

@@ -21,6 +21,7 @@ use crate::search::{Find, SearchMsg};
 use crate::session::Session;
 use crate::settings::{self, MachineState, Problem, Settings, ThemePref};
 use crate::sidebar::Tree;
+use crate::snippets::Snippets;
 use crate::toasts::Toasts;
 use crate::ui::MenuKeys;
 use crate::ui::quick_panel::QuickArea;
@@ -93,6 +94,7 @@ pub struct App {
     pub tree: Tree,
     pub quick: Quick,
     pub completion: crate::complete::Completion,
+    pub snippets: crate::snippets::Snippets,
     pub macros: crate::macros::Macros,
     pub git: crate::git::Git,
     pub scm: crate::scm::Scm,
@@ -171,6 +173,7 @@ impl App {
             Err(e) => (None, Default::default(), Some(e.to_string())),
         };
         let (quick, quick_problem) = Quick::load(cfg.data_dir.join("quick-access.json"));
+        let (snippets, snippet_problem) = Snippets::load(cfg.data_dir.join("snippets.toml"));
         let unread = session.as_ref().map(Session::unread).unwrap_or_default();
         let mut app = Self {
             ws: Workspace::default(),
@@ -194,6 +197,7 @@ impl App {
             tree: Tree::default(),
             quick,
             completion: Default::default(),
+            snippets,
             macros: Default::default(),
             git: Default::default(),
             scm: Default::default(),
@@ -246,7 +250,10 @@ impl App {
         if let Some(s) = cfg.server {
             s.run(app.jobs.clone());
         }
-        for problem in [loaded.problem, state.problem].into_iter().flatten() {
+        for problem in [loaded.problem, state.problem, snippet_problem]
+            .into_iter()
+            .flatten()
+        {
             let text = match problem {
                 Problem::Corrupt(p) => fill(app.t(T::SettingsCorrupt), &[&p.to_string_lossy()]),
                 Problem::Unreadable(e) => fill(app.t(T::SettingsUnreadable), &[&e]),
@@ -322,6 +329,7 @@ impl App {
             self.find.on_edit(before, step);
         }
         self.extend_relocations(pane, before, &steps);
+        self.move_snippet(before.id, &steps);
         if !steps.is_empty() {
             self.backup.touch();
         }
@@ -886,6 +894,7 @@ impl eframe::App for App {
         self.pump_macro(ctx);
         self.shortcuts(ctx, frame);
         self.lifecycle(ctx, frame);
+        self.save_snippets();
         self.sync_git();
         self.sync_scm(ctx);
         self.sync_history();

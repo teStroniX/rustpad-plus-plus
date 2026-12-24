@@ -30,19 +30,21 @@ pub enum Page {
     Files,
     Types,
     Format,
+    Snippets,
     Keys,
     Run,
     Terminal,
 }
 
 impl Page {
-    pub const ALL: [(Self, T); 9] = [
+    pub const ALL: [(Self, T); 10] = [
         (Self::General, T::PageGeneral),
         (Self::Look, T::PageLook),
         (Self::Editor, T::PageEditor),
         (Self::Files, T::PageFiles),
         (Self::Types, T::PageTypes),
         (Self::Format, T::PageFormat),
+        (Self::Snippets, T::PageSnippets),
         (Self::Keys, T::PageKeys),
         (Self::Run, T::PageRun),
         (Self::Terminal, T::PageTerminal),
@@ -174,6 +176,7 @@ impl App {
                                 Page::Files => self.files_page(ui, p),
                                 Page::Types => self.types_page(ui, p),
                                 Page::Format => self.format_page(ui, p),
+                                Page::Snippets => self.snippets_page(ui, p),
                                 Page::Keys => self.keys_page(ui, p),
                                 Page::Run => self.run_page(ui),
                                 Page::Terminal => self.terminal_page(ui, p),

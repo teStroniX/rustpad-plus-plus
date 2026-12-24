@@ -47,6 +47,7 @@ mod session;
 mod settings;
 mod shell;
 mod sidebar;
+mod snippets;
 mod terminal;
 #[cfg(test)]
 mod tests;
