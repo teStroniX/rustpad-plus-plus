@@ -26,6 +26,7 @@ mod input;
 mod instance;
 mod jobs;
 mod json;
+mod jwt;
 mod lifecycle;
 #[cfg(target_os = "macos")]
 mod macos;

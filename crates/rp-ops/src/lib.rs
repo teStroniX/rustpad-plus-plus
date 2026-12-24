@@ -3,7 +3,8 @@
 //!
 //! **Kapsam.** Sıralama, ters çevirme, yinelenen/boş satır silme, kırpma ve sekme dönüşümü:
 //! boş olmayan seçimlerin satırları; hiç seçim yoksa tüm belge. Çoğalt/sil/taşı/birleştir/yorum:
-//! imleç veya seçim satırları. Harf dönüşümü: yalnızca seçili metin. Biçimlendirme ve küçültme: seçili metin, yoksa
+//! imleç veya seçim satırları. Harf dönüşümü: yalnızca seçili metin. Kodlama
+//! dönüşümleri: seçili metin, yoksa hata; `NewGuid` seçimlerin yerine, imleçlere yazar. Biçimlendirme ve küçültme: seçili metin, yoksa
 //! tüm belge. `ConvertEol`: her zaman tüm belge.
 //!
 //! **Son satır.** Belge `\n` ile bitiyorsa sondaki boş satır gerçek satır sayılmaz: sıralanmaz,
@@ -17,6 +18,7 @@
 //! Tek fark, `İ` küçültülünce birleşik noktalı `i̇` yerine düz `i` olur.
 mod case;
 mod collate;
+mod encode;
 mod format;
 mod lines;
 mod map;
@@ -26,6 +28,7 @@ mod text;
 #[cfg(test)]
 mod tests;
 
+pub use encode::{base64_decode, utc_date};
 pub use format::{FormatOptions, KeywordCase, Syntax, SyntaxError};
 use rp_text::{Edit, Eol, Selection, Snapshot};
 
@@ -54,6 +57,17 @@ pub enum Op {
     Lower,
     TitleCase,
     InvertCase,
+    Base64Encode,
+    Base64Decode,
+    UrlEncode,
+    UrlDecode,
+    /// Unix zamanını UTC tarihe çevirir.
+    TimeToDate,
+    DateToTime,
+    /// Metnin UTF-8 baytlarının özeti.
+    Sha256,
+    /// Her imlece ayrı bir rastgele GUID yazar.
+    NewGuid,
     ToggleLineComment,
     /// Belge türüne göre biçimlendirir.
     Format,
@@ -94,6 +108,15 @@ pub enum OpError {
     NoComment,
     /// Bu tür için biçimlendirici yok.
     NoFormat,
+    /// Dönüştürülecek metin seçilmemiş.
+    NoSelection,
+    NotBase64,
+    /// Çözülen veri metin değil.
+    NotText,
+    NotTime,
+    NotDate,
+    /// İşletim sistemi rastgele sayı vermedi.
+    NoRandom,
 }
 
 impl OpError {
@@ -103,6 +126,18 @@ impl OpError {
             Self::Syntax(e) => e.message(turkish),
             Self::NoFormat if turkish => "bu belge türü için biçimlendirme desteklenmiyor".into(),
             Self::NoFormat => "formatting is not supported for this document type".into(),
+            Self::NoSelection if turkish => "önce dönüştürülecek metni seçin".into(),
+            Self::NoSelection => "select the text to convert first".into(),
+            Self::NotBase64 if turkish => "seçili metin geçerli Base64 değil".into(),
+            Self::NotBase64 => "the selected text is not valid Base64".into(),
+            Self::NotText if turkish => "çözülen veri UTF-8 metin değil; metin değiştirilmedi".into(),
+            Self::NotText => "the decoded data is not UTF-8 text; nothing was changed".into(),
+            Self::NotTime if turkish => "seçili metin Unix zamanı değil (örnek: 1766587919)".into(),
+            Self::NotTime => "the selected text is not a Unix time (example: 1766587919)".into(),
+            Self::NotDate if turkish => "seçili metin tarih değil (örnek: 2026-12-24 14:51:59)".into(),
+            Self::NotDate => "the selected text is not a date (example: 2026-12-24 14:51:59)".into(),
+            Self::NoRandom if turkish => "sistemden rastgele sayı alınamadı".into(),
+            Self::NoRandom => "the system did not provide random numbers".into(),
             Self::NoComment if turkish => "bu dil için satır yorumu tanımlı değil".into(),
             Self::NoComment => "no line comment is defined for this language".into(),
         }
@@ -165,6 +200,14 @@ pub fn apply(op: Op, s: &Snapshot, selections: &[Selection], ctx: &OpContext) ->
         Op::TabsToSpaces => text::tabs_to_spaces(s, &sels, ctx.tab_width.max(1)),
         Op::SpacesToTabs => text::spaces_to_tabs(s, &sels, ctx.tab_width.max(1)),
         Op::Upper | Op::Lower | Op::TitleCase | Op::InvertCase => case::convert(s, &sels, op),
+        Op::Base64Encode
+        | Op::Base64Decode
+        | Op::UrlEncode
+        | Op::UrlDecode
+        | Op::TimeToDate
+        | Op::DateToTime
+        | Op::Sha256
+        | Op::NewGuid => encode::convert(s, &sels, op)?,
         Op::ToggleLineComment => {
             let marker = ctx
                 .line_comment

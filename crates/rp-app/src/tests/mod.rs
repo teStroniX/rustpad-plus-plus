@@ -1,6 +1,7 @@
 //! Kabuğun uçtan uca testleri: gerçek `App`, penceresiz egui.
 mod compare;
 mod complete;
+mod encode;
 mod files;
 mod follow;
 mod git;

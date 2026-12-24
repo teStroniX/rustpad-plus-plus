@@ -838,3 +838,109 @@ fn whole_document_ops_keep_the_selection() {
     assert_eq!(c.edits.len(), 2);
     assert_eq!(c.selections, [Selection { anchor: 2, head: 4 }]);
 }
+
+#[test]
+fn encodings_convert_the_selection() {
+    check(
+        Base64Encode,
+        &[("a ‹Çay?›", "a ‹w4dheT8=›"), ("›ab‹ ‹c›", "‹YWI=› ‹Yw==›")],
+    );
+    check(
+        Base64Decode,
+        &[
+            ("‹ w4dheT8=\n›", " ‹Çay?›\n"),
+            ("‹w4dheT8›", "‹Çay?›"),
+            ("‹Pz8-Pz8_›", "‹??>???›"),
+            ("‹Pz8+\r\nPz8/›", "‹??>???›"),
+        ],
+    );
+    check(UrlEncode, &[("‹a b/ş&~›", "‹a%20b%2F%C5%9F%26~›")]);
+    check(
+        UrlDecode,
+        &[("‹a%20b%2f%C5%9F+100%›", "‹a b/ş+100%›"), ("‹%2›", "‹%2›")],
+    );
+    check(
+        TimeToDate,
+        &[
+            ("‹0›", "‹1970-01-01T00:00:00Z›"),
+            (
+                "‹-1› ‹1766587919›",
+                "‹1969-12-31T23:59:59Z› ‹2025-12-24T14:51:59Z›",
+            ),
+            ("‹1766587919123›", "‹2025-12-24T14:51:59.123Z›"),
+            ("‹1766587919000›", "‹2025-12-24T14:51:59Z›"),
+            ("‹1766587919000001›", "‹2025-12-24T14:51:59.000001Z›"),
+        ],
+    );
+    check(
+        DateToTime,
+        &[
+            ("‹2025-12-24T14:51:59Z›", "‹1766587919›"),
+            ("‹2025-12-24 17:51:59 +03:00›", "‹1766587919›"),
+            ("‹2025-12-24T10:21:59.1234-0430›", "‹1766587919123›"),
+            ("‹1970-01-02›", "‹86400›"),
+            ("‹1970-01-01 00:01›", "‹60›"),
+        ],
+    );
+    let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    check(Sha256, &[("‹abc›", &format!("‹{abc}›"))]);
+}
+
+#[test]
+fn encodings_refuse_what_they_cannot_convert() {
+    for (op, text, error) in [
+        (Base64Encode, "ab|", OpError::NoSelection),
+        (Sha256, "ab|", OpError::NoSelection),
+        (Base64Decode, "‹a*b›", OpError::NotBase64),
+        (Base64Decode, "‹YWI=› ‹!›", OpError::NotBase64),
+        (Base64Decode, "‹/w==›", OpError::NotText),
+        (UrlDecode, "‹%FF›", OpError::NotText),
+        (UrlDecode, "‹%00›", OpError::NotText),
+        (TimeToDate, "‹12a›", OpError::NotTime),
+        (TimeToDate, "‹ ›", OpError::NotTime),
+        (DateToTime, "‹2025-02-29›", OpError::NotDate),
+        (DateToTime, "‹2025-00-10›", OpError::NotDate),
+        (DateToTime, "‹2025-01-01 24:00›", OpError::NotDate),
+        (DateToTime, "‹2025-01-01T10:00+ş›", OpError::NotDate),
+        (DateToTime, "‹ş025-01-01›", OpError::NotDate),
+        (DateToTime, "‹2025-01-01 10:00:00.ş›", OpError::NotDate),
+    ] {
+        let (doc, sels) = parse(text);
+        assert_eq!(
+            run(op, doc.as_bytes(), &sels, &ctx()).unwrap_err(),
+            error,
+            "{op:?} {text}"
+        );
+        assert_ne!(error.message(true), error.message(false));
+    }
+}
+
+#[test]
+fn guid_goes_to_every_caret() {
+    let (doc, sels) = parse("a|\n‹old›\n|");
+    let (out, after) = run(NewGuid, doc.as_bytes(), &sels, &ctx()).unwrap();
+    let out = String::from_utf8(out).unwrap();
+    let lines: Vec<_> = out.lines().collect();
+    assert_eq!([lines[0].len(), lines[1].len(), lines[2].len()], [37, 36, 36]);
+    assert_ne!(lines[1], lines[2]);
+    assert_eq!(after, [37, 74, 111].map(Selection::caret));
+}
+
+proptest! {
+    #[test]
+    fn encodings_round_trip(text in "[^\0]{1,60}", secs in -62_167_219_200i64..253_402_300_800) {
+        let whole = |t: &str| [Selection { anchor: 0, head: t.len() }];
+        for (to, from) in [(Base64Encode, Base64Decode), (UrlEncode, UrlDecode)] {
+            let (out, sels) = run(to, text.as_bytes(), &whole(&text), &ctx()).unwrap();
+            prop_assert!(out.is_ascii());
+            prop_assert_eq!(run(from, &out, &sels, &ctx()).unwrap().0, text.as_bytes());
+        }
+        // Anlamsız metin çökertmez.
+        for op in [Base64Decode, UrlDecode, TimeToDate, DateToTime] {
+            let _ = run(op, text.as_bytes(), &whole(&text), &ctx());
+        }
+        let t = utc_date(secs).unwrap();
+        let (out, _) = run(DateToTime, t.as_bytes(), &whole(&t), &ctx()).unwrap();
+        prop_assert_eq!(out, secs.to_string().into_bytes());
+    }
+}

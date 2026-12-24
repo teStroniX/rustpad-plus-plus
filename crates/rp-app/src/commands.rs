@@ -33,6 +33,8 @@ pub enum Cmd {
     Edit(rp_editor::Command),
     Paste,
     Op(Op),
+    /// Seçili belirtecin içeriğini yeni sekmede açar.
+    ReadJwt,
     Find,
     Replace,
     FindNext,
@@ -455,6 +457,32 @@ pub static COMMANDS: &[Def] = &[
     def(E, Cmd::Op(Op::SpacesToTabs), T::SpacesToTabs, &[])
         .ed()
         .sub(T::SubBlank),
+    def(E, Cmd::Op(Op::Base64Encode), T::Base64Encode, &[])
+        .ed()
+        .sub(T::SubEncode),
+    def(E, Cmd::Op(Op::Base64Decode), T::Base64Decode, &[])
+        .ed()
+        .sub(T::SubEncode),
+    def(E, Cmd::Op(Op::UrlEncode), T::UrlEncode, &[])
+        .ed()
+        .sub(T::SubEncode)
+        .sep(),
+    def(E, Cmd::Op(Op::UrlDecode), T::UrlDecode, &[])
+        .ed()
+        .sub(T::SubEncode),
+    def(E, Cmd::Op(Op::TimeToDate), T::TimeToDate, &[])
+        .ed()
+        .sub(T::SubEncode)
+        .sep(),
+    def(E, Cmd::Op(Op::DateToTime), T::DateToTime, &[])
+        .ed()
+        .sub(T::SubEncode),
+    def(E, Cmd::ReadJwt, T::ReadJwt, &[]).sub(T::SubEncode).sep(),
+    def(E, Cmd::Op(Op::Sha256), T::Sha256, &[]).ed().sub(T::SubEncode),
+    def(E, Cmd::Op(Op::NewGuid), T::NewGuid, &[])
+        .ed()
+        .sub(T::SubEncode)
+        .sep(),
     def(
         E,
         Cmd::Op(Op::ToggleLineComment),

@@ -44,6 +44,7 @@ strings! {
     SubLines: "Satır işlemleri", "Line operations";
     SubCase: "Büyük/küçük harf", "Convert case";
     SubBlank: "Boşluk işlemleri", "Blank operations";
+    SubEncode: "Kodla ve dönüştür", "Encode and convert";
     SubCarets: "Çoklu imleç", "Multiple carets";
     SubEol: "Satır sonu", "Line ending";
     // Dosya
@@ -94,6 +95,19 @@ strings! {
     TrimLeading: "Satır başı boşluklarını sil", "Trim leading spaces";
     TabsToSpaces: "Sekmeleri boşluğa çevir", "Convert tabs to spaces";
     SpacesToTabs: "Boşlukları sekmeye çevir", "Convert spaces to tabs";
+    Base64Encode: "Base64'e çevir", "Encode as Base64";
+    Base64Decode: "Base64'ü çöz", "Decode Base64";
+    UrlEncode: "URL için kodla", "Encode for URL";
+    UrlDecode: "URL kodlamasını çöz", "Decode URL";
+    TimeToDate: "Unix zamanını tarihe çevir", "Unix time to date";
+    DateToTime: "Tarihi Unix zamanına çevir", "Date to Unix time";
+    ReadJwt: "JWT içeriğini göster", "Show JWT contents";
+    NotJwt: "Seçili metin JWT değil", "The selected text is not a JWT";
+    JwtRead: "JWT okundu. İmzası doğrulanmadı", "JWT read. Its signature was not verified";
+    JwtExpires: "Son geçerlilik: {0}. İmza doğrulanmadı", "Expires: {0}. The signature was not verified";
+    JwtExpired: "Süresi dolmuş: {0}. İmza doğrulanmadı", "Expired: {0}. The signature was not verified";
+    Sha256: "SHA-256 özetine çevir", "Replace with SHA-256";
+    NewGuid: "GUID ekle", "Insert GUID";
     ToggleComment: "Yorumu aç/kapat", "Toggle comment";
     Indent: "Girintiyi artır", "Indent";
     Outdent: "Girintiyi azalt", "Outdent";

@@ -41,6 +41,7 @@ impl App {
                 Cmd::Edit(_)
                 | Cmd::Paste
                 | Cmd::Op(_)
+                | Cmd::ReadJwt
                 | Cmd::FilterLines
                 | Cmd::Complete
                 | Cmd::Snippets
@@ -128,6 +129,7 @@ impl App {
             Cmd::Edit(c) => self.editor_command(c, ctx),
             Cmd::Paste => self.paste(),
             Cmd::Op(op) => self.run_op(op, None),
+            Cmd::ReadJwt => self.read_jwt(),
             Cmd::Follow => self.toggle_follow(),
             Cmd::Complete => self.open_completion(),
             Cmd::Snippets => self.open_snippets(),
@@ -799,6 +801,14 @@ impl App {
                 | Op::Lower
                 | Op::TitleCase
                 | Op::InvertCase
+                | Op::Base64Encode
+                | Op::Base64Decode
+                | Op::UrlEncode
+                | Op::UrlDecode
+                | Op::TimeToDate
+                | Op::DateToTime
+                | Op::Sha256
+                | Op::NewGuid
                 | Op::Indent
                 | Op::Outdent
         );

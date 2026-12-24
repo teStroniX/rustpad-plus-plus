@@ -21,6 +21,8 @@ rp-diff = { path = "crates/rp-diff" }
 egui = "0.38.1"
 eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "system_fonts"] }
 egui_kittest = "0.38.1"
+base64 = "0.23"
+getrandom = "0.4"
 memmap2 = "0.9.12"
 encoding_rs = "0.8.44"
 chardetng = "1.0.0"

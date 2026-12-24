@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Encode and convert the selected text: Base64, URL encoding, Unix time and dates, SHA-256
+- Show the contents of a JWT in a new tab
+- Insert a random GUID at every cursor
+
 ## 0.4.0
 
 - The views of the sidebar are now icons on the left edge of the window; click one to open its view, click it again to close the sidebar

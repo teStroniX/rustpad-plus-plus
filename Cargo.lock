@@ -3799,10 +3799,13 @@ dependencies = [
 name = "rp-ops"
 version = "0.4.0"
 dependencies = [
+ "base64 0.23.1",
+ "getrandom",
  "memchr",
  "proptest",
  "rp-text",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

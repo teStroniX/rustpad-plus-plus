@@ -72,6 +72,11 @@ To make it the default app for a file type, select a file in Finder, choose File
 - **Multiple cursors:** add cursors above and below, select the next occurrence of the same text, or select a column with Alt+drag. Typing, pasting and line operations work at every cursor.
 - **Line operations:** duplicate, delete, move, join and reverse lines; remove duplicate or empty lines; sort ascending, descending or naturally (`a2` before `a10`).
 - **Text operations:** upper, lower, title and inverted case; trim leading or trailing spaces; convert between tabs and spaces; toggle comments with the syntax of the language.
+- **Encode and convert** the selected text with Edit > Encode and convert. Nothing leaves your computer, so it is safe for keys and tokens:
+  - Base64 and URL encoding, in both directions. Base64 with the URL-safe alphabet, without padding or split into lines is also decoded.
+  - Unix time to a UTC date and back. Seconds, milliseconds, microseconds and nanoseconds are recognized by their size; a date without a time zone counts as UTC.
+  - The contents of a JWT in a new tab, with its expiry date. Put the cursor on the token or select it. The signature is not checked.
+  - The SHA-256 of the text, and a random GUID at every cursor.
 - **Typing help:** automatic indentation, automatic closing of brackets and quotes, matching bracket highlighting and jumping.
 - **Indent guides** in a different color for each level. The block around the cursor stands out, so you can see where it starts and ends. The step is detected from the file. A toolbar button turns them on or off.
 - **Bookmarks** on lines, which move with the text.
