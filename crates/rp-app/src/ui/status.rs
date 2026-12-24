@@ -18,6 +18,15 @@ impl App {
         let p = theme::of(ui);
         let tab_width = self.settings.tab_width;
         let macros = self.macro_status();
+        let u = &self.updates;
+        let update = match &u.found {
+            _ if u.ready => Some(self.t(T::UpdateRestart).to_owned()),
+            Some(r) => Some(fill(
+                self.t(T::UpdateNew),
+                &[&crate::update::version_text(r.version)],
+            )),
+            None => None,
+        };
         let Some((tab, doc)) = self.ws.active_mut() else {
             return;
         };
@@ -127,6 +136,13 @@ impl App {
                 let name = if plain { t(T::PlainText) } else { language };
                 if link(ui, name, t(T::PickLanguage)).clicked() {
                     self.open_pick(PickKind::Language);
+                }
+                if let Some(text) = &update {
+                    let label = RichText::new(text).color(p.accent);
+                    let r = ui.add(Button::new(label).frame_when_inactive(false));
+                    if r.on_hover_text(t(T::Updates)).clicked() {
+                        self.queue.push(Cmd::Updates);
+                    }
                 }
             });
         });

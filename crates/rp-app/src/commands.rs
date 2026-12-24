@@ -127,6 +127,7 @@ pub enum Cmd {
     Theme,
     Settings,
     About,
+    Updates,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -656,7 +657,8 @@ pub static COMMANDS: &[Def] = &[
         &[],
     ),
     def(X, Cmd::Settings, T::Settings, &[ctrl(Key::Comma)]).sep(),
-    def(X, Cmd::About, T::About, &[]).sep(),
+    def(X, Cmd::Updates, T::CheckUpdates, &[]).sep(),
+    def(X, Cmd::About, T::About, &[]),
 ];
 
 pub const COPY_RIGHT: Cmd = Cmd::CopyDiff {

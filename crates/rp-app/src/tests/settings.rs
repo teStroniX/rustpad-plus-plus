@@ -458,8 +458,24 @@ fn run_uses_the_panel_and_its_tab_again() {
     // Bir tuş sekmeyi, sonuncusuysa paneli de kapatır.
     e.app().terminals.focus = true;
     e.h.run_steps(3);
-    e.keys(Modifiers::NONE, Key::Enter);
-    e.until("kapanma", |a| a.terminals.list.is_empty() && !a.terminals.open);
+    close_with_a_key(&mut e);
+}
+
+/// Bitiş bildirimi, kabuk tuş beklemeye başlamadan az önce gelir; o arada basılan tuş yutulabilir.
+#[cfg(windows)]
+fn close_with_a_key(e: &mut Env) {
+    for _ in 0..50 {
+        e.keys(Modifiers::NONE, Key::Enter);
+        for _ in 0..20 {
+            if e.app().terminals.list.is_empty() {
+                assert!(!e.app().terminals.open);
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            e.h.step();
+        }
+    }
+    panic!("sekme kapanmadı");
 }
 
 #[cfg(windows)]
@@ -482,8 +498,7 @@ fn interrupted_run_keeps_its_output_until_a_key() {
     e.until("durma", |a| a.terminals.list[0].finished());
     e.h.run_steps(5);
     assert!(screen(&e.app().terminals.list[0]).contains("ready"));
-    e.keys(Modifiers::NONE, Key::Enter);
-    e.until("kapanma", |a| a.terminals.list.is_empty() && !a.terminals.open);
+    close_with_a_key(&mut e);
 }
 
 #[cfg(windows)]

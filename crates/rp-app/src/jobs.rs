@@ -43,6 +43,7 @@ pub enum Msg {
     Tree(crate::ui::json_tree::TreeMsg),
     Git(crate::git::GitMsg),
     Scm(crate::scm::ScmMsg),
+    Update(crate::update::UpdateMsg),
     Dialog(DialogResult),
     Op {
         key: DocKey,

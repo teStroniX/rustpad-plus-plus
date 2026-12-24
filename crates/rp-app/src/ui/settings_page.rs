@@ -255,12 +255,15 @@ impl App {
                 None,
                 &mut s.search_respects_gitignore,
             );
+            let hint = Some(T::UpdateCheckHint);
+            check(ui, lang, T::UpdateCheck, hint, &mut s.update_check);
         });
         let d = Settings::default();
         reset(ui, lang, s, |s| {
             s.language = d.language;
             s.restore_session = d.restore_session;
             s.search_respects_gitignore = d.search_respects_gitignore;
+            s.update_check = d.update_check;
         });
     }
 

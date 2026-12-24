@@ -56,6 +56,7 @@ mod themes;
 mod tidy;
 mod toasts;
 mod ui;
+mod update;
 mod vault;
 
 use app::{App, Config};
@@ -66,7 +67,13 @@ fn main() -> eframe::Result {
     platform::learn_path();
     let data_dir = settings::data_dir(|k| std::env::var_os(k));
     let cwd = std::env::current_dir().unwrap_or_default();
-    let args = cli::parse(std::env::args_os().skip(1), &cwd);
+    let mut args = cli::parse(std::env::args_os().skip(1), &cwd);
+    // Yeni sürüm eski bir pencereye katılmaz.
+    args.new_window |= update::wait_for_previous();
+    #[cfg(windows)]
+    if let Ok(exe) = std::env::current_exe() {
+        std::thread::spawn(move || update::clean(&exe));
+    }
     let server = match instance::start(&data_dir, &args.targets, args.new_window) {
         instance::Start::Forwarded => return Ok(()),
         instance::Start::Own(server) => server,
@@ -94,7 +101,7 @@ fn main() -> eframe::Result {
             }),
         ..Default::default()
     };
-    eframe::run_native(
+    let result = eframe::run_native(
         "Rustpad++",
         options,
         Box::new(move |cc| {
@@ -109,5 +116,7 @@ fn main() -> eframe::Result {
                 },
             )))
         }),
-    )
+    );
+    update::restart();
+    result
 }

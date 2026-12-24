@@ -81,7 +81,7 @@ fn parse(out: &str) -> Vec<Commit> {
             author,
             time: time.parse().unwrap_or(0),
             date,
-            refs: refs.trim_start_matches("HEAD -> ").to_owned(),
+            refs: refs.replace("HEAD -> ", "").replace("tag: ", ""),
             message: message.trim().to_owned(),
             file: changes(files.filter(|f| !f.is_empty())).into_iter().next(),
         })
@@ -168,7 +168,7 @@ pub enum HistoryMsg {
         sides: [Side; 2],
         /// Sağ yanda gösterilecek satır.
         line: Option<usize>,
-        texts: Option<[Option<LoadedFile>; 2]>,
+        texts: Option<Box<[Option<LoadedFile>; 2]>>,
     },
 }
 
@@ -335,7 +335,7 @@ impl App {
                 let texts = read(&sides[0]).zip(read(&sides[1]));
                 Msg::Scm(ScmMsg::History(HistoryMsg::Versions {
                     id,
-                    texts: texts.map(|(a, b)| [a, b]),
+                    texts: texts.map(|(a, b)| Box::new([a, b])),
                     sides,
                     line,
                 }))
@@ -383,7 +383,7 @@ impl App {
                 line,
                 texts,
             } if id == h.asked => match texts {
-                Some(texts) => self.show_versions(sides, texts, line),
+                Some(texts) => self.show_versions(sides, *texts, line),
                 None => self.toasts.error(self.t(T::VersionUnread)),
             },
             _ => {}

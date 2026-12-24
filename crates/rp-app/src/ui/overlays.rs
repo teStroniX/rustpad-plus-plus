@@ -54,6 +54,7 @@ impl App {
         self.goto_window(ctx);
         self.rename_window(ctx);
         self.about_window(ctx);
+        self.update_window(ctx);
         self.prompt_window(ctx);
         self.toast_area(ctx, p);
     }
@@ -533,7 +534,7 @@ fn password_fields(ui: &mut Ui, lang: Lang, prompt: &Prompt, f: &mut Fields) -> 
     (ready, entered)
 }
 
-fn dialog<R>(ctx: &Context, id: Id, content: impl FnOnce(&mut Ui) -> R) -> R {
+pub(super) fn dialog<R>(ctx: &Context, id: Id, content: impl FnOnce(&mut Ui) -> R) -> R {
     let frame = Frame::popup(&ctx.global_style()).inner_margin(Margin::same(18));
     let show = |ui: &mut Ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
@@ -543,7 +544,7 @@ fn dialog<R>(ctx: &Context, id: Id, content: impl FnOnce(&mut Ui) -> R) -> R {
 }
 
 /// Sağa yaslı düğme satırı; ilk eklenen en sağdadır.
-fn buttons<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
+pub(super) fn buttons<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
     ui.add_space(4.0);
     let size = vec2(ui.available_width(), 27.0);
     ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), content)

@@ -454,6 +454,27 @@ strings! {
     KeyAltMenus: "Alt tek başına menüleri açar; Ctrl ile birlikte kullanın", "Alt alone opens the menus; combine it with Ctrl";
     KeyNeedsCtrl: "Ctrl ile birlikte bir tuş veya F1-F24 kullanın", "Use a key together with Ctrl, or F1-F24";
     KeyTypes: "Bu tuşlar klavyenizde bir karakter yazıyor", "These keys type a character on your keyboard";
+    // Güncelleme
+    Updates: "Güncelleme", "Update";
+    CheckUpdates: "Güncellemeleri denetle…", "Check for updates…";
+    UpdateCheck: "Yeni sürümü denetle", "Check for new versions";
+    UpdateCheckHint: "Günde bir kez GitHub'a sorulur; hakkınızda bilgi gönderilmez", "Asks GitHub once a day; nothing about you is sent";
+    UpdateInstalled: "Kurulu sürüm: {0}", "Installed version: {0}";
+    UpdateNew: "Yeni sürüm: {0}", "New version: {0}";
+    UpdateChecking: "Denetleniyor…", "Checking…";
+    UpdateLatest: "En yeni sürümü kullanıyorsunuz.", "You are using the newest version.";
+    UpdateAgain: "Yeniden denetle", "Check again";
+    UpdateInstall: "İndir ve kur", "Download and install";
+    UpdatePage: "Yayın sayfasını aç", "Open release page";
+    UpdateProgress: "{0} / {1} MB", "{0} / {1} MB";
+    UpdateHide: "Arka planda indir", "Download in background";
+    UpdateReady: "Yeni sürüm kuruldu; yeniden başlatınca açılır.", "The new version is installed; it opens after a restart.";
+    UpdateRestart: "Yeniden başlat", "Restart";
+    UpdateNoTool: "Denetim için gereken curl programı bulunamadı.", "The curl program needed to check was not found.";
+    UpdateNetwork: "GitHub'a ulaşılamadı. {0}", "Could not reach GitHub. {0}";
+    UpdateMismatch: "İnen dosya doğrulanamadı; kurulmadı.", "The downloaded file could not be verified and was not installed.";
+    UpdatePlace: "Yeni sürüm yerine konamadı: {0}", "Could not put the new version in place: {0}";
+    Later: "Sonra", "Later";
     // Kod parçacıkları
     PageSnippets: "Kod parçacıkları", "Snippets";
     Snippet: "Kod parçacığı", "Snippet";

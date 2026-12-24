@@ -155,6 +155,9 @@ if ($Uninstall) {
     Update-Explorer
     if (Test-Path -LiteralPath $shortcut) { Remove-Item -LiteralPath $shortcut }
     if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe }
+    # Uygulama içinden güncellemenin bıraktığı önceki sürüm.
+    $old = Join-Path $Target 'rustpad.old.exe'
+    if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old }
     Write-Output $text.Removed
     return
 }

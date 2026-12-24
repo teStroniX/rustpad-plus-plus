@@ -82,7 +82,11 @@ impl App {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 let label = RichText::new(name).monospace().strong();
-                ui.add_sized([70.0, 24.0], egui::Label::new(label).halign(egui::Align::Min));
+                let left = egui::Layout::left_to_right(egui::Align::Center);
+                ui.allocate_ui_with_layout(egui::vec2(64.0, 24.0), left, |ui| {
+                    ui.set_min_width(64.0);
+                    ui.label(label);
+                });
                 let tip = format!("{}: {name}", t(T::SnippetCustomize));
                 if icon_button(ui, Icon::Copy, &tip).clicked() {
                     copy = Some(Snippet {

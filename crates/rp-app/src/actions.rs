@@ -246,6 +246,7 @@ impl App {
             Cmd::Theme => self.open_theme_pick(),
             Cmd::Settings => self.open_settings(self.settings_ui.page),
             Cmd::About => self.about_open = true,
+            Cmd::Updates => self.open_updates(),
         }
     }
 

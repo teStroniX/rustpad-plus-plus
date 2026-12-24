@@ -115,6 +115,7 @@ impl App {
             self.try_finish();
         }
         if self.quit == Quit::Done {
+            self.leave_for_update();
             self.save_state();
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
@@ -452,6 +453,7 @@ impl App {
         self.save_queue.clear();
         self.close_queue.clear();
         self.quit = Quit::No;
+        self.cancel_restart();
         // Çalışma sürüyor: atılması seçilen belgeler yeniden yedeklenmeli.
         self.backup.discard.clear();
         self.backup.touch();

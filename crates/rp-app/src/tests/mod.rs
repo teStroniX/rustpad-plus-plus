@@ -21,6 +21,7 @@ mod table;
 mod ui;
 #[cfg(not(windows))]
 mod unix;
+mod update;
 
 use crate::app::{App, Config};
 use crate::cli::OpenTarget;

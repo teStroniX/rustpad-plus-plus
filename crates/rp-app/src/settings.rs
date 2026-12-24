@@ -226,6 +226,8 @@ pub struct Settings {
     pub git_blame: bool,
     /// Kod yazarken öneri listesi kendiliğinden açılır.
     pub completion: bool,
+    /// Yeni sürüm günde bir kez denetlenir.
+    pub update_check: bool,
     /// Uygulamayla gelen kod parçacıkları önerilir ve Tab ile açılır.
     pub ready_snippets: bool,
     pub line_numbers: bool,
@@ -281,6 +283,7 @@ impl Default for Settings {
             git_marks: true,
             git_blame: true,
             completion: true,
+            update_check: true,
             ready_snippets: true,
             line_numbers: true,
             minimap: false,
@@ -379,6 +382,9 @@ pub struct MachineState {
     pub recent: Vec<String>,
     pub window: Option<[f32; 2]>,
     pub maximized: bool,
+    /// Son güncelleme denetimi (Unix saniyesi) ve o sırada yayında olan sürüm.
+    pub update_checked: u64,
+    pub update_seen: String,
 }
 
 impl MachineState {

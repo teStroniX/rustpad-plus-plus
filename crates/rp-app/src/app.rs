@@ -112,6 +112,7 @@ pub struct App {
     pub settings_open: bool,
     pub settings_ui: SettingsUi,
     pub about_open: bool,
+    pub updates: crate::update::Updates,
     /// Açıksa çalıştırma komutları penceresinin satırları.
     pub run_rows: Option<Vec<crate::ui::run_page::Row>>,
     pub toasts: Toasts,
@@ -212,6 +213,7 @@ impl App {
             settings_open: false,
             settings_ui: SettingsUi::default(),
             about_open: false,
+            updates: Default::default(),
             run_rows: None,
             toasts: Toasts::default(),
             backup: Backup::new(session),
@@ -558,6 +560,7 @@ impl App {
             Msg::Tree(m) => self.on_tree(m),
             Msg::Git(m) => self.on_git(m),
             Msg::Scm(m) => self.on_scm(m),
+            Msg::Update(m) => self.on_update(m),
             Msg::Words(w) => {
                 self.on_words(w);
             }
@@ -812,6 +815,7 @@ impl App {
             || self.goto_input.is_some()
             || self.renaming.is_some()
             || self.about_open
+            || self.updates.open
     }
 
     /// Yolu açar: klasörse kenar paneline, olmayan dosyaysa yeni belgeye.
@@ -895,6 +899,7 @@ impl eframe::App for App {
         self.shortcuts(ctx, frame);
         self.lifecycle(ctx, frame);
         self.save_snippets();
+        self.sync_updates();
         self.sync_git();
         self.sync_scm(ctx);
         self.sync_history();

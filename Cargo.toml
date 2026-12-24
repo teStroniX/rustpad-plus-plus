@@ -36,6 +36,7 @@ alacritty_terminal = { version = "0.26.0", default-features = false }
 arboard = "3.7.0"
 pulldown-cmark = { version = "0.13.6", default-features = false }
 serde = { version = "1.0.230", features = ["derive"] }
+sha2 = "0.11"
 serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
 toml = "1.2.3"
 tempfile = "3.27.0"
