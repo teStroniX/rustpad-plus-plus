@@ -152,6 +152,21 @@ fn page<P: PartialEq + Copy>(ui: &mut Ui, now: &mut P, to: P, name: &str, count:
     }
 }
 
+/// Menü açan düğme. Ok, yazı tipinde bulunmayabileceği için çizilir.
+fn drop_button(ui: &mut Ui, text: String, color: Color32, width: f32) -> egui::Response {
+    let arrow = egui::IdSalt::new("arrow");
+    let height = if width > 0.0 { 28.0 } else { 0.0 };
+    let button = Button::new((
+        RichText::new(text).color(color),
+        egui::Atom::custom(arrow, vec2(12.0, 12.0)),
+    ));
+    let r = button.min_size(vec2(width, height)).atom_ui(ui);
+    if let Some(rect) = r.rect(arrow) {
+        super::widgets::paint(ui, Icon::Down, rect.center(), 13.0, color);
+    }
+    r.response
+}
+
 /// Tek satırlık alan.
 fn field(ui: &mut Ui, id: Id, text: &mut String, width: f32, hint: &str, name: &str) -> egui::Response {
     let edit = TextEdit::singleline(text)
@@ -557,7 +572,7 @@ fn form(
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         if !wide {
-            let list = ui.button(format!("{} / {} ⏷", c.selected + 1, c.count()));
+            let list = drop_button(ui, format!("{} / {}", c.selected + 1, c.count()), p.text, 0.0);
             Popup::menu(&list).style(theme::menu_style).show(|ui| {
                 ui.set_min_width(280.0);
                 ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
@@ -596,7 +611,7 @@ fn form(
             });
             let name = c.env.clone().unwrap_or_else(|| t(T::HttpNoEnv).to_owned());
             let color = if c.env.is_some() { p.accent } else { p.weak };
-            let env = ui.button(RichText::new(format!("{name} ⏷")).color(color));
+            let env = drop_button(ui, name, color, 0.0);
             env.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, t(T::HttpEnv)));
             if env.clicked() {
                 act = Some(Act::ReadEnvs);
@@ -621,9 +636,8 @@ fn form(
     });
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
-        let text = RichText::new(format!("{} ⏷", c.draft.method)).strong();
-        let m =
-            ui.add(Button::new(text.color(method_color(&c.draft.method, theme))).min_size(vec2(84.0, 28.0)));
+        let color = method_color(&c.draft.method, theme);
+        let m = drop_button(ui, c.draft.method.clone(), color, 84.0);
         m.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, t(T::HttpMethod)));
         Popup::menu(&m).style(theme::menu_style).show(|ui| {
             for name in METHODS {
@@ -919,7 +933,7 @@ fn tests_page(ui: &mut Ui, c: &mut Client, id: Id, theme: &Theme, lang: Lang) ->
     let t = |k| lang.t(k);
     let d = &mut c.draft;
     let mut changed = false;
-    let add = ui.button(format!("{} ⏷", t(T::HttpAddTest)));
+    let add = drop_button(ui, t(T::HttpAddTest).to_owned(), p.text, 0.0);
     Popup::menu(&add).style(theme::menu_style).show(|ui| {
         for (name, rule) in [
             (T::HttpTestStatus, "status == 200"),
