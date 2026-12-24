@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - The views of the sidebar are now icons on the left edge of the window; click one to open its view, click it again to close the sidebar
 - Find in folder is now a panel in the sidebar: it searches while you type, keeps up with the documents you are editing, and shows results from unsaved text
