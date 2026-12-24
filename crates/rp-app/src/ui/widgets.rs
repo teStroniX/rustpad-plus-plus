@@ -23,6 +23,12 @@ pub enum Icon {
     Replace,
     Collapse,
     Stop,
+    Minus,
+    Check,
+    Undo,
+    /// Yan yana iki metin.
+    Compare,
+    Branch,
 }
 
 /// Simgeyi 16x16'lık bir alana göre çizer.
@@ -50,6 +56,32 @@ pub fn paint(ui: &Ui, icon: Icon, center: Pos2, size: f32, color: Color32) {
         Icon::Plus => {
             line(&[(8.0, 3.5), (8.0, 12.5)]);
             line(&[(3.5, 8.0), (12.5, 8.0)]);
+        }
+        Icon::Minus => line(&[(3.5, 8.0), (12.5, 8.0)]),
+        Icon::Check => line(&[(3.0, 8.5), (6.6, 12.0), (13.0, 4.5)]),
+        Icon::Undo => {
+            let arc = (0..=10)
+                .map(|i| {
+                    let a = (i as f32 / 10.0 - 0.5) * std::f32::consts::PI;
+                    p(9.0 + 3.5 * a.cos(), 8.7 + 3.5 * a.sin())
+                })
+                .collect();
+            g.add(Shape::line(arc, s));
+            line(&[(9.0, 5.2), (3.0, 5.2)]);
+            line(&[(5.6, 2.6), (3.0, 5.2), (5.6, 7.8)]);
+            line(&[(9.0, 12.2), (5.0, 12.2)]);
+        }
+        Icon::Compare => {
+            let r = |a, b| Rect::from_two_pos(a, b);
+            g.rect_stroke(r(p(2.5, 3.0), p(13.5, 13.0)), 1.5 * k, s, StrokeKind::Middle);
+            line(&[(8.0, 3.0), (8.0, 13.0)]);
+        }
+        Icon::Branch => {
+            for (x, y) in [(4.5, 3.5), (4.5, 12.5), (11.5, 5.0)] {
+                g.circle_stroke(p(x, y), 1.7 * k, s);
+            }
+            line(&[(4.5, 5.2), (4.5, 10.8)]);
+            line(&[(11.5, 6.7), (11.0, 8.3), (9.5, 9.0), (6.0, 9.4), (4.5, 10.8)]);
         }
         Icon::Up => line(&[(4.0, 10.0), (8.0, 6.0), (12.0, 10.0)]),
         Icon::Down => line(&[(4.0, 6.0), (8.0, 10.0), (12.0, 6.0)]),

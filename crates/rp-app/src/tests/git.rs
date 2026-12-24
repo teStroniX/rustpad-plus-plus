@@ -7,7 +7,7 @@ use std::ops::Range;
 use std::path::Path;
 use std::process::Command;
 
-fn git(dir: &Path, args: &[&str]) {
+pub fn git(dir: &Path, args: &[&str]) {
     let out = Command::new("git")
         .arg("-C")
         .arg(dir)
@@ -146,4 +146,25 @@ fn changes_are_shown_reverted_and_compared() {
     e.h.run_steps(3);
     assert_eq!((base(e.app()), e.app().ws.panes.len()), (None, 1));
     assert_eq!(e.app().ws.docs.len(), 1);
+}
+
+#[test]
+fn typing_while_a_commit_is_read_does_not_freeze_the_marks() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path().join("depo");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("a.txt");
+    fs::write(&file, "bir\niki\n").unwrap();
+    git(&dir, &["init", "-q"]);
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-qm", "ilk"]);
+    fs::write(&file, "bir\nİKİ\n").unwrap();
+    let mut e = start(&d.path().join("data"), &[&file]);
+    wait(&mut e, &[(1..2, Changed)]);
+    git(&dir, &["commit", "-qam", "ikinci"]);
+    // Commit fark edilip okunurken belge de değişir.
+    let repo = crate::git::find_repo(&file).unwrap().git_dir;
+    e.app().on_git(crate::git::GitMsg::Moved(vec![repo]));
+    e.type_text("x");
+    wait(&mut e, &[(0..1, Changed)]);
 }

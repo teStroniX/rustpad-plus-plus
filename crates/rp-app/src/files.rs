@@ -367,7 +367,7 @@ impl Drop for Watcher {
     }
 }
 
-fn changes(files: &Watched) -> Vec<DiskChange> {
+pub fn changes(files: &Watched) -> Vec<DiskChange> {
     files
         .iter()
         .filter_map(|(id, path, old)| match FileStamp::of(path) {

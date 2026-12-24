@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The views of the sidebar are now icons on the left edge of the window; click one to open its view, click it again to close the sidebar
 - Find in folder is now a panel in the sidebar: it searches while you type, keeps up with the documents you are editing, and shows results from unsaved text
 - Replace in folder: preview every change, leave out the ones you do not want, replace one match, one file or everything, and undo it all at once
 - Choose the files to search with patterns such as `*.rs, src`, or search only the open files
@@ -9,6 +10,10 @@
 - Document outline: functions, types and headings in the sidebar, or as a list to search in
 - Click a Git mark to see the text of the last commit and revert the change
 - Compare a file with the last commit
+- Git panel in the sidebar: stage, commit, push, pull and fetch, switch and create branches, stash, and resolve conflicts
+- The status bar shows the current Git branch
+- Fixed: a file that Git or another program deletes and writes again at once could be reported as deleted
+- Fixed: Git marks could stay outdated if the text changed at the moment of a commit
 
 ## 0.3.0
 

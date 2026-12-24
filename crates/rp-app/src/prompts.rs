@@ -34,6 +34,14 @@ pub enum Prompt {
     RemoveFolder { id: u64, name: String },
     /// Klasör aramasının bütün sonuçları değiştirilecek.
     ReplaceInFolder,
+    /// Yarıda duran Git işleminden vazgeçilecek.
+    GitAbort { ongoing: crate::scm::Ongoing },
+    /// Hazırlanmamış değişiklikler atılacak. `one`: tek dosyaysa adı.
+    GitDiscard {
+        act: crate::scm::Act,
+        one: Option<String>,
+        deletes: bool,
+    },
     /// Çıkışta yedek yazılamadı.
     BackupFailed { error: String },
 }

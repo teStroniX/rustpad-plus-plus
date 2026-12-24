@@ -775,3 +775,34 @@ fn run_commands_window_edits_the_rules() {
     e.keys(Modifiers::NONE, Key::F5);
     assert!(runs.lock().unwrap()[0].contains("sqlcmd -E -i"));
 }
+
+#[test]
+fn the_icons_on_the_left_open_and_close_the_panel() {
+    use crate::settings::SidebarView;
+    use egui_kittest::kittest::Queryable;
+    let d = tempfile::tempdir().unwrap();
+    let mut e = super::start(d.path(), &[]);
+    assert!(!e.app().settings.sidebar);
+    for (label, view) in [
+        ("Search (Ctrl+Shift+F)", SidebarView::Search),
+        ("Outline", SidebarView::Outline),
+        ("Tabs (Ctrl+Shift+B)", SidebarView::Tabs),
+    ] {
+        e.click(label);
+        let s = &e.app().settings;
+        assert!(s.sidebar && s.sidebar_view == view, "{label}");
+    }
+    // Açık görünümün simgesi paneli kapatır.
+    e.click("Tabs (Ctrl+Shift+B)");
+    assert!(!e.app().settings.sidebar);
+    // Üstünde beklenince adı görünür.
+    let shown = |e: &super::Env| e.h.query_all_by_label("Outline").count();
+    assert_eq!(shown(&e), 1);
+    let icon = e.h.get_by_label("Outline").rect();
+    e.h.hover_at(icon.center());
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while shown(&e) < 2 {
+        assert!(std::time::Instant::now() < end, "ipucu görünmedi");
+        e.h.step();
+    }
+}

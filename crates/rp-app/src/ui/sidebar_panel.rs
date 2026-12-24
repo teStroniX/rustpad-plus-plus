@@ -12,13 +12,14 @@ const ROW: f32 = 22.0;
 
 impl App {
     pub(super) fn sidebar_panel(&mut self, ui: &mut Ui) {
-        self.sidebar_tabs(ui);
+        self.sidebar_title(ui);
         match self.settings.sidebar_view {
             SidebarView::Folder => {}
             SidebarView::Quick => return self.quick_panel(ui),
             SidebarView::Tabs => return self.open_panel(ui),
             SidebarView::Search => return self.search_panel(ui),
             SidebarView::Outline => return self.outline_panel(ui),
+            SidebarView::Git => return self.scm_panel(ui),
         }
         let p = theme::of(ui);
         let Some(root) = self.tree.root.clone() else {

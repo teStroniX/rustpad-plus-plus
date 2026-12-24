@@ -1,7 +1,6 @@
 //! Kolay erişim listesi: açma, klasörleme, sürükleyerek taşıma.
 use super::widgets::{Icon, icon_button, paint, row, text_in};
 use crate::app::App;
-use crate::commands::Cmd;
 use crate::documents::path_key;
 use crate::files::DialogRequest;
 use crate::i18n::{T, fill};
@@ -343,34 +342,5 @@ impl App {
             Act::Move(id, place) => self.quick.relocate(id, place),
         };
         self.quick_done(done);
-    }
-
-    /// Kenar panelinin görünümleri arasında geçiş.
-    pub(super) fn sidebar_tabs(&mut self, ui: &mut Ui) {
-        // Panel dardaysa sekmeler alt satıra geçer.
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 1.0;
-            ui.spacing_mut().button_padding.x = 6.0;
-            ui.add_space(2.0);
-            let view = self.settings.sidebar_view;
-            for (own, name, cmd) in [
-                (SidebarView::Folder, T::FolderTab, Cmd::Sidebar),
-                (SidebarView::Quick, T::QuickAccess, Cmd::QuickAccess),
-                (SidebarView::Tabs, T::TabsTab, Cmd::OpenTabs),
-                (SidebarView::Search, T::SearchTab, Cmd::FindInFolder),
-                (SidebarView::Outline, T::OutlineTab, Cmd::Outline),
-            ] {
-                let on = view == own;
-                if ui.selectable_label(on, self.t(name)).clicked() && !on {
-                    self.queue.push(cmd);
-                }
-            }
-            if view == SidebarView::Quick {
-                self.quick_add_button(ui);
-            }
-            if view == SidebarView::Tabs && icon_button(ui, Icon::Plus, self.t(T::New)).clicked() {
-                self.queue.push(Cmd::New);
-            }
-        });
     }
 }

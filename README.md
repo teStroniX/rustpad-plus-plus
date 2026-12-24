@@ -105,7 +105,20 @@ Record a change once and let Rustpad++ repeat it. For example, to put `python ` 
 
 Typing, cursor movements, searches and line operations are recorded. One undo takes back the whole replay, however many times it ran.
 
-### Git changes
+### Git
+
+![The Git panel with a commit message, staged changes and changed files](docs/images/git-panel.png)
+
+Press Ctrl+Shift+G, or click the branch name in the status bar, to work with the repository of the open file or folder.
+
+- **Commit:** write a message and press Ctrl+Enter. Add only the files you choose with `+`; if you choose none, all changes are committed.
+- **Push and pull** with one button each. The arrows show how many commits are waiting on either side. Open documents are refreshed after a pull.
+- **Branches:** click the branch name to switch, or type a new name to create one. A new branch is published with one button.
+- **Conflicts** are listed separately. Fix the file in the editor and mark it as resolved, take one side from its context menu, or abort the whole operation.
+- Discard the changes in a file, stash and restore changes, undo the last commit that you have not pushed, or create a repository.
+- Your own Git runs the commands, so your sign-in, SSH keys, hooks and settings apply. Errors are shown in the panel as Git reports them.
+
+### Git changes in the text
 
 ![The text of the last commit shown under a changed line, with a button to revert it](docs/images/git.png)
 
@@ -168,6 +181,7 @@ Press Ctrl+Shift+F to search the open folder, or Ctrl+Shift+H to replace in it.
 
 - Tabs above the editor, or as a list in the sidebar; reorder them by dragging. A closed tab can be reopened.
 - **Split view** with two editors side by side, also for two places in the same document.
+- **Icons on the left edge** open the folder tree, search, Git, outline, quick access and open tabs. Point at one to see its name; click the active one to hide the sidebar.
 - **Folder tree** of the folder you are working in.
 - **Quick access** for the files you use often: group them in folders of your own and arrange them by dragging. It is only a list; the files stay where they are on disk.
 - **Command palette** with every command and its shortcut, and a list of recent files.
@@ -313,6 +327,7 @@ On macOS, use ⌘ instead of Ctrl and ⌥ instead of Alt. These differ: replace 
 | F5 | Run the open file |
 | Shift+F5 / Ctrl+Shift+F5 | Show or hide the terminal / new terminal |
 | **Comparison and Git** | |
+| Ctrl+Shift+G | Git panel (no default shortcut on macOS) |
 | Ctrl+F7 | Start / end comparison |
 | Ctrl+Shift+F7 | Compare with the last commit |
 | Ctrl+Alt+Z | Revert the Git change at the cursor |
@@ -338,6 +353,7 @@ Settings and backups are stored in `%APPDATA%\Rustpad++` on Windows, `~/.config/
 - Comparison does not count line ending types (CRLF/LF) as differences and turns word wrap off. Differences inside lines longer than 4 KB are not marked. In changed blocks longer than about 4000 lines, lines are paired in order rather than by similarity.
 - The CSV table and the JSON tree are for reading; editing is done in the text. JSON files over 1 GB are not shown as a tree.
 - Macros are kept until the program closes. Mouse actions are not recorded.
+- The Git panel does not clone repositories, show the history, force a push or add part of a file to a commit; use the terminal for these. Git 2.26 or later is needed.
 - Git marks are not shown for documents over 64 MB.
 - Find in folder lists the first 50,000 matches. Files with encodings that cannot be written back exactly are not changed by a replace. A replace that touches more than 256 MB of files that are not open, or one such file over 64 MB, cannot be undone.
 - The outline is made for documents up to 8 MB, in the languages whose definitions mark functions and types.

@@ -42,6 +42,12 @@ pub enum Tool {
     Eye,
     Table,
     Tree,
+    /// Üst üste iki sayfa.
+    Files,
+    Star,
+    Tabs,
+    Outline,
+    Branch,
 }
 
 /// Çizgi kalınlığı (piksel) ve bir konumu o kalınlıktaki çizginin bulaşmadan oturacağı yere
@@ -264,6 +270,52 @@ pub fn paint(ui: &Ui, tool: Tool, center: Pos2, size: f32, color: Color32) {
                 (12.5, 9.8)
             };
             line(&[(9.6, back), (12.0, tip), (14.4, back)]);
+        }
+        Tool::Files => {
+            line(&[
+                (5.5, 1.5),
+                (10.5, 1.5),
+                (13.5, 4.5),
+                (13.5, 11.5),
+                (5.5, 11.5),
+                (5.5, 1.5),
+            ]);
+            line(&[(10.5, 1.5), (10.5, 4.5), (13.5, 4.5)]);
+            line(&[(5.5, 4.5), (2.5, 4.5), (2.5, 14.5), (10.5, 14.5), (10.5, 11.5)]);
+        }
+        Tool::Star => {
+            let at = |i: i32| {
+                let r = if i % 2 == 0 { 6.8 } else { 3.0 };
+                let a = i as f32 / 10.0 * std::f32::consts::TAU;
+                (8.0 + r * a.sin(), 8.5 - r * a.cos())
+            };
+            slant(&(0..=10).map(at).collect::<Vec<_>>());
+        }
+        Tool::Tabs => {
+            frame(1.5, 2.5, 14.5, 13.5);
+            line(&[(1.5, 6.0), (14.5, 6.0)]);
+            line(&[(6.0, 2.5), (6.0, 6.0)]);
+            line(&[(10.5, 2.5), (10.5, 6.0)]);
+        }
+        Tool::Outline => {
+            for (x, y) in [(2.5, 3.0), (5.5, 8.0), (5.5, 13.0)] {
+                line(&[(x, y), (x + 1.0, y)]);
+                line(&[(x + 3.0, y), (14.0, y)]);
+            }
+        }
+        Tool::Branch => {
+            for (x, y) in [(4.5, 3.2), (4.5, 12.8), (11.8, 5.2)] {
+                circle(x, y, 1.8);
+            }
+            line(&[(4.5, 5.0), (4.5, 11.0)]);
+            slant(&[
+                (11.8, 7.0),
+                (11.3, 8.4),
+                (10.0, 9.0),
+                (6.4, 9.4),
+                (5.0, 10.4),
+                (4.5, 11.2),
+            ]);
         }
         Tool::Sidebar => {
             frame(1.5, 2.5, 14.5, 13.5);

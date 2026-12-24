@@ -93,27 +93,39 @@ impl Git {
     }
 }
 
-/// Dosyayı kapsayan çalışma klasörünün `.git` klasörü. Alt modül ve ek çalışma klasöründe
-/// `.git` bir dosyadır ve asıl yeri gösterir.
-fn git_dir(file: &Path) -> Option<PathBuf> {
+pub struct Repo {
+    /// Çalışma klasörünün kökü.
+    pub root: PathBuf,
+    pub git_dir: PathBuf,
+}
+
+/// Dosyayı kapsayan depo. Alt modül ve ek çalışma klasöründe `.git` bir dosyadır ve asıl yeri
+/// gösterir.
+pub fn find_repo(file: &Path) -> Option<Repo> {
     let dot = file
         .ancestors()
         .skip(1)
         .map(|d| d.join(".git"))
         .find(|d| d.exists())?;
     if dot.is_dir() {
-        return Some(dot);
+        return Some(Repo {
+            root: dot.parent()?.to_path_buf(),
+            git_dir: dot,
+        });
     }
     let text = std::fs::read_to_string(&dot).ok()?;
     let to = text.strip_prefix("gitdir:")?.trim();
-    Some(dot.parent()?.join(to))
+    let root = dot.parent()?.to_path_buf();
+    Some(Repo {
+        git_dir: root.join(to),
+        root,
+    })
 }
 
-/// Git'i konsol penceresi açmadan çalıştırır.
-fn git(dir: &Path, args: &[&str]) -> io::Result<Output> {
+/// Konsol penceresi açmayan ve konsolda soru sormayan Git komutu.
+pub fn command(dir: &Path) -> Command {
     let mut c = Command::new("git");
-    c.arg("-C").arg(dir).args(args);
-    c.env("GIT_OPTIONAL_LOCKS", "0").env("GIT_TERMINAL_PROMPT", "0");
+    c.arg("-C").arg(dir).env("GIT_TERMINAL_PROMPT", "0");
     c.stdin(Stdio::null());
     #[cfg(windows)]
     {
@@ -121,12 +133,16 @@ fn git(dir: &Path, args: &[&str]) -> io::Result<Output> {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         c.creation_flags(CREATE_NO_WINDOW);
     }
-    c.output()
+    c
+}
+
+fn git(dir: &Path, args: &[&str]) -> io::Result<Output> {
+    command(dir).args(args).env("GIT_OPTIONAL_LOCKS", "0").output()
 }
 
 /// Dosyanın HEAD'deki hali. Git yoksa, dosya depoda değilse ya da henüz eklenmemişse `base` yoktur.
 fn load(source: &Source) -> Loaded {
-    let Some(repo) = git_dir(&source.path) else {
+    let Some(repo) = find_repo(&source.path).map(|r| r.git_dir) else {
         return Loaded {
             repo: None,
             base: None,
@@ -277,7 +293,8 @@ impl App {
             Arc::make_mut(l).shift(caret.saturating_sub(delta.max(0) as usize), delta);
             t.lines = s.line_count();
         }
-        if t.compared == Some(key) || t.comparing {
+        // Son commit yeniden okunurken başlayan karşılaştırma, okunanın numarasını ezip onu düşürürdü.
+        if t.compared == Some(key) || t.comparing || t.loading {
             return t.layer.clone();
         }
         if t.compared.is_some() && s.len() > LIVE_BYTES {
@@ -368,6 +385,7 @@ impl App {
                 }
             }
             GitMsg::Moved(repos) => {
+                self.scm.refresh();
                 let mut again = vec![];
                 for (doc, t) in &mut self.git.docs {
                     let repo = t.loaded.as_ref().and_then(|l| l.repo.as_ref());

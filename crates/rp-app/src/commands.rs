@@ -60,6 +60,12 @@ pub enum Cmd {
     ShowChange,
     RevertChange,
     CompareCommit,
+    /// Kenar panelinde Git.
+    GitPanel,
+    GitPull,
+    GitPush,
+    GitFetch,
+    GitBranch,
     GoToLine,
     /// Markdown önizlemesini açıp kapatır.
     Preview,
@@ -601,6 +607,14 @@ pub static COMMANDS: &[Def] = &[
     def(X, Cmd::Compare, T::Compare, &[ctrl(Key::F7)]).sep(),
     def(X, Cmd::NextDiff, T::NextDiff, &[key(Key::F7)]),
     def(X, Cmd::PrevDiff, T::PrevDiff, &[shift(key(Key::F7))]),
+    def(X, Cmd::GitPanel, T::GitPanel, &[shift(ctrl(Key::G))])
+        .mac(&[])
+        .sep()
+        .sub(T::SubGit),
+    def(X, Cmd::GitPull, T::GitPull, &[]).sub(T::SubGit),
+    def(X, Cmd::GitPush, T::GitPush, &[]).sub(T::SubGit),
+    def(X, Cmd::GitFetch, T::GitFetch, &[]).sub(T::SubGit),
+    def(X, Cmd::GitBranch, T::GitBranch, &[]).sub(T::SubGit),
     def(X, Cmd::CompareCommit, T::CompareCommit, &[shift(ctrl(Key::F7))]),
     def(X, Cmd::ShowChange, T::ShowChange, &[]),
     def(X, Cmd::RevertChange, T::RevertChange, &[alt(ctrl(Key::Z))]),

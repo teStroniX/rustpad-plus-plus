@@ -95,6 +95,7 @@ pub struct App {
     pub completion: crate::complete::Completion,
     pub macros: crate::macros::Macros,
     pub git: crate::git::Git,
+    pub scm: crate::scm::Scm,
     /// Kolay erişim listesinin son karedeki yeri; bırakılan dosyalar oraya eklenir.
     pub quick_area: QuickArea,
     pub sealing: Sealing,
@@ -194,6 +195,7 @@ impl App {
             completion: Default::default(),
             macros: Default::default(),
             git: Default::default(),
+            scm: Default::default(),
             quick_area: QuickArea::default(),
             sealing: Sealing::default(),
             quick_dialog: None,
@@ -511,11 +513,23 @@ impl App {
                         continue;
                     };
                     // Denetim sürerken belge kaydedildiyse ya da adı değiştiyse sonuç eskidir.
-                    if d.stamp != Some(old) || d.path != Some(path) || d.saving.is_some() || d.loading {
+                    if d.stamp != Some(old)
+                        || d.path.as_ref() != Some(&path)
+                        || d.saving.is_some()
+                        || d.loading
+                    {
                         continue;
                     }
                     if d.follow && !d.is_dirty() {
                         self.on_followed(id, now);
+                        continue;
+                    }
+                    // Git işlemi bitince belgeye yeniden bakılır; arada dosya bir an silinmiş görünebilir.
+                    if (now.is_none() || !d.is_dirty()) && self.scm.is_changing(&path) {
+                        continue;
+                    }
+                    // Dışarıda silinip hemen yeniden yazılan dosya; yeni hali sonraki denetimde gelir.
+                    if now.is_none() && path.exists() {
                         continue;
                     }
                     // Yüklenemeyen sürüm için yeniden denenmez; uyarı kalır.
@@ -533,6 +547,7 @@ impl App {
             Msg::Table(m) => self.on_table(m),
             Msg::Tree(m) => self.on_tree(m),
             Msg::Git(m) => self.on_git(m),
+            Msg::Scm(m) => self.on_scm(m),
             Msg::Words(w) => {
                 self.on_words(w);
             }
@@ -690,6 +705,7 @@ impl App {
         let gained = focused && !self.was_focused;
         self.watcher.update(files, followed, focused, gained);
         if gained {
+            self.scm.refresh();
             self.tree.refresh(&self.jobs);
             let r = self.quick.refresh();
             self.quick_done(r);
@@ -866,6 +882,7 @@ impl eframe::App for App {
         self.shortcuts(ctx, frame);
         self.lifecycle(ctx, frame);
         self.sync_git();
+        self.sync_scm(ctx);
         self.sync_folder();
         self.sync_outline();
         self.watch_disk(ctx);

@@ -39,6 +39,7 @@ pub enum SidebarView {
     Tabs,
     Search,
     Outline,
+    Git,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

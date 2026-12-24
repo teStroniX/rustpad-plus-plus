@@ -91,6 +91,7 @@ impl App {
             PickKind::MacroTimes => T::MacroTimesHint,
             PickKind::Files => T::PickFileHint,
             PickKind::Symbols => T::PickSymbolHint,
+            PickKind::Branches => T::GitBranchHint,
         });
         // Denenen tema gölgesiz görünsün.
         let shade = if pick.kind == PickKind::Theme { 0 } else { 40 };
@@ -330,6 +331,25 @@ impl App {
                 };
                 let counts = [&*number(f.total), &*number(f.files)];
                 (fill(t(T::AskFolderReplace), &counts), body, T::ReplaceThis, None)
+            }
+            Prompt::GitAbort { .. } => (
+                t(T::AskGitAbort).to_owned(),
+                t(T::AskGitAbortBody).to_owned(),
+                T::GitAbortNow,
+                None,
+            ),
+            Prompt::GitDiscard { one, deletes, .. } => {
+                let title = match one {
+                    Some(p) if *deletes => fill(t(T::AskGitDelete), &[p]),
+                    Some(p) => fill(t(T::AskGitDiscard), &[p]),
+                    None => t(T::AskGitDiscardAll).to_owned(),
+                };
+                let (body, ok) = if *deletes {
+                    (T::AskGitDeleteBody, T::GitDelete)
+                } else {
+                    (T::AskGitDiscardBody, T::GitDiscard)
+                };
+                (title, t(body).to_owned(), ok, None)
             }
             // Güvenli seçenek (vazgeç) öne çıkar.
             Prompt::BackupFailed { error } => (

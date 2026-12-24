@@ -492,6 +492,7 @@ impl App {
                     files::save(&self.jobs, d, p, expect);
                 } else {
                     d.close_after_save = false;
+                    self.scm.refresh();
                     self.run_saved(id);
                     // Kayıt sürerken yazıldıysa yeniden sorulur.
                     if close {
@@ -645,6 +646,10 @@ impl App {
             (Prompt::Changed { .. }, Answer::Cancel) => {}
             (Prompt::ReplaceInFolder, Answer::Primary) => self.replace_in_folder(What::All),
             (Prompt::ReplaceInFolder, _) => {}
+            (Prompt::GitDiscard { act, .. }, Answer::Primary) => self.git_act(act),
+            (Prompt::GitDiscard { .. }, _) => {}
+            (Prompt::GitAbort { ongoing }, Answer::Primary) => self.git_act(crate::scm::Act::Abort(ongoing)),
+            (Prompt::GitAbort { .. }, _) => {}
             (
                 Prompt::Close { doc }
                 | Prompt::Conflict { doc, .. }

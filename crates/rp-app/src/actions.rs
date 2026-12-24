@@ -9,6 +9,7 @@ use crate::macros::Step;
 use crate::pick::{Item, Pick, PickAction, PickKind};
 use crate::prompts::Prompt;
 use crate::run::{self, Refused};
+use crate::scm::Act;
 use crate::settings::{SidebarView, ThemePref};
 use crate::shell::Session;
 use crate::terminal::{self, StartIn, Terminal};
@@ -152,6 +153,14 @@ impl App {
             Cmd::QuickAccess => self.toggle_sidebar(SidebarView::Quick),
             Cmd::OpenTabs => self.toggle_sidebar(SidebarView::Tabs),
             Cmd::Outline => self.toggle_sidebar(SidebarView::Outline),
+            Cmd::GitPanel => {
+                self.toggle_sidebar(SidebarView::Git);
+                self.scm.focus = self.scm_visible();
+            }
+            Cmd::GitPull => self.git_act(Act::Pull),
+            Cmd::GitPush => self.git_act(Act::Push),
+            Cmd::GitFetch => self.git_act(Act::Fetch),
+            Cmd::GitBranch => self.open_branches(),
             Cmd::AddQuick => {
                 if let Some(p) = self.active_path() {
                     self.add_quick(&[p], None);
@@ -468,6 +477,7 @@ impl App {
             Cmd::QuickAccess => s.sidebar && s.sidebar_view == SidebarView::Quick,
             Cmd::OpenTabs => s.sidebar && s.sidebar_view == SidebarView::Tabs,
             Cmd::Outline => s.sidebar && s.sidebar_view == SidebarView::Outline,
+            Cmd::GitPanel => self.scm_visible(),
             Cmd::FindInFolder => s.sidebar && s.sidebar_view == SidebarView::Search,
             Cmd::WordWrap => s.word_wrap,
             Cmd::Whitespace => s.show_whitespace,
@@ -489,6 +499,9 @@ impl App {
     }
 
     pub fn enabled(&self, cmd: Cmd) -> bool {
+        if matches!(cmd, Cmd::GitPull | Cmd::GitPush | Cmd::GitFetch | Cmd::GitBranch) {
+            return self.scm.root.is_some() && self.scm.busy.is_none();
+        }
         let Some(d) = self.ws.active_doc() else {
             return true;
         };
@@ -627,6 +640,7 @@ impl App {
                 let doc = self.ws.active_id();
                 self.dialog_request = doc.map(|doc| DialogRequest::Compare { doc, dir });
             }
+            PickAction::Git(act) => self.git_act(act),
             PickAction::OpenAt(p, at) => self.open_path(p, at),
             PickAction::Symbol(range, line) => self.go_to_symbol(range, line),
             PickAction::Open(p) => self.open_with(p, None, IfMissing::Forget),

@@ -14,9 +14,11 @@ pub(crate) mod overlays;
 pub(crate) mod preview;
 pub(crate) mod quick_panel;
 pub(crate) mod run_page;
+mod scm_panel;
 mod scroll;
 mod search_panel;
 pub(crate) mod settings_page;
+mod side_rail;
 mod sidebar_panel;
 mod status;
 mod tabbar;
@@ -66,6 +68,12 @@ impl App {
                 .exact_size(25.0)
                 .show(ui, |ui| self.status_bar(ui));
         }
+        // Terminalin üstünde kalan kısım simgelere yetmeyebilir; şerit bu yüzden ondan önce yerleşir.
+        Panel::left("side_rail")
+            .frame(bar)
+            .resizable(false)
+            .exact_size(side_rail::WIDTH)
+            .show(ui, |ui| self.side_rail(ui));
         if self.terminals.open {
             Panel::bottom("terminal")
                 .frame(bar.inner_margin(Margin {
@@ -83,7 +91,7 @@ impl App {
             Panel::left("sidebar")
                 .frame(bar.inner_margin(Margin::symmetric(4, 4)))
                 .resizable(true)
-                .default_size(310.0)
+                .default_size(290.0)
                 .size_range(140.0..=900.0)
                 .show(ui, |ui| self.sidebar_panel(ui));
         }

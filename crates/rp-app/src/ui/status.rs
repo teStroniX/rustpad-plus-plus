@@ -5,6 +5,7 @@ use crate::documents::eol_name;
 use crate::i18n::{T, fill, number};
 use crate::pick::{PickKind, encoding_name};
 use crate::theme;
+use crate::ui::widgets::{Icon, paint};
 use egui::{Align, Button, Layout, RichText, Ui};
 use rp_ops::Op;
 use rp_text::{Selection, Snapshot};
@@ -31,6 +32,23 @@ impl App {
         let (saving, follow) = (doc.saving.is_some(), doc.follow);
         let lang = self.lang;
         let t = |k| lang.t(k);
+        // Dal ve uzakla fark; sayılar Git paneli kullanılınca bilinir.
+        let branch = self.scm.head.as_ref().map(|h| {
+            let s = self.scm.ready();
+            let count = |arrow, n| {
+                if n > 0 {
+                    format!(" {arrow}{}", number(n))
+                } else {
+                    String::new()
+                }
+            };
+            let (up, down) = s.map_or((0, 0), |s| (s.ahead, s.behind));
+            let mut name: String = h.chars().take(40).collect();
+            if name.len() < h.len() {
+                name.push('…');
+            }
+            format!("{name}{}{}", count('↓', down), count('↑', up))
+        });
 
         ui.style_mut().override_text_style = Some(egui::TextStyle::Small);
         ui.spacing_mut().item_spacing.x = 14.0;
@@ -40,6 +58,16 @@ impl App {
                 .on_hover_text(tip)
         };
         ui.horizontal_centered(|ui| {
+            if let Some(b) = branch {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                let (r, _) = ui.allocate_exact_size(egui::vec2(14.0, 16.0), egui::Sense::hover());
+                paint(ui, Icon::Branch, r.center(), 13.0, p.weak);
+                if link(ui, &b, t(T::GitPanel)).clicked() {
+                    self.queue.push(Cmd::GitPanel);
+                }
+                ui.spacing_mut().item_spacing.x = 14.0;
+                ui.add_space(12.0);
+            }
             let pos = fill(t(T::Position), &[&number(line + 1), &number(col + 1)]);
             if link(ui, &pos, t(T::GoToLine)).clicked() {
                 self.queue.push(Cmd::GoToLine);

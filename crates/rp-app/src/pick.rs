@@ -4,6 +4,7 @@ use crate::documents::{DocId, Document, Goto, eol_name};
 use crate::fuzzy;
 use crate::i18n::{Lang, T, fill, number};
 use crate::quick_open::Source;
+use crate::scm::Act;
 use crate::settings::ThemePref;
 use crate::terminal::Terminal;
 use rp_syntax::Language;
@@ -27,6 +28,8 @@ pub enum PickKind {
     Files,
     /// Belgenin ana hattı.
     Symbols,
+    /// Git dalları; yazılan ad yeni dal da olabilir.
+    Branches,
 }
 
 #[derive(Clone, Debug)]
@@ -45,6 +48,7 @@ pub enum PickAction {
     Macro(Option<usize>),
     OpenAt(PathBuf, Option<Goto>),
     Symbol(std::ops::Range<usize>, usize),
+    Git(crate::scm::Act),
 }
 
 pub struct Item {
@@ -82,6 +86,8 @@ pub struct Pick {
     pub scroll: bool,
     /// Yazılan sayıdan üretilen satırın kalıbı.
     times: Option<&'static str>,
+    /// Yazılan addan dal üreten satırın kalıbı; satır hep sondadır.
+    pub create: Option<&'static str>,
     /// Satırlar her sorguda buradan üretilir.
     pub source: Option<Source>,
 }
@@ -212,7 +218,8 @@ impl Pick {
             | PickKind::Terminal
             | PickKind::MacroTimes
             | PickKind::Files
-            | PickKind::Symbols => vec![],
+            | PickKind::Symbols
+            | PickKind::Branches => vec![],
         };
         Self::from_items(kind, items)
     }
@@ -226,6 +233,7 @@ impl Pick {
             scroll: true,
             times: None,
             source: None,
+            create: None,
         };
         p.filter();
         p.selected = p.shown.iter().position(|&i| p.items[i].current).unwrap_or(0);
@@ -267,6 +275,8 @@ impl Pick {
             (self.shown, self.selected, self.scroll) = (vec![4], 0, true);
             return;
         }
+        self.items
+            .retain(|i| !matches!(i.action, PickAction::Git(Act::Create(_))));
         let mut scored: Vec<(i32, usize)> = self
             .items
             .iter()
@@ -281,6 +291,15 @@ impl Pick {
             scored.sort();
         }
         self.shown = scored.into_iter().map(|s| s.1).collect();
+        // Dal adında boşluk olamaz.
+        let name = self.query.split_whitespace().collect::<Vec<_>>().join("-");
+        if let Some(create) = self.create.filter(|_| !name.is_empty())
+            && !self.items.iter().any(|i| i.label == name)
+        {
+            self.shown.push(self.items.len());
+            let act = PickAction::Git(Act::Create(name.clone()));
+            self.items.push(Item::new(fill(create, &[&name]), act));
+        }
         self.selected = 0;
         self.scroll = true;
     }

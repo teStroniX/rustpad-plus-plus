@@ -10,6 +10,7 @@ mod last;
 mod macros;
 mod preview;
 mod regress;
+mod scm;
 mod sealed;
 mod search;
 mod settings;

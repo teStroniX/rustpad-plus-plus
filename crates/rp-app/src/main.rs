@@ -39,6 +39,7 @@ mod quick_open;
 mod relocate;
 mod rename;
 mod run;
+mod scm;
 mod sealing;
 mod search;
 mod session;
