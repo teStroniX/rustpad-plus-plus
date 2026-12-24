@@ -48,6 +48,7 @@ fn jwt_opens_in_a_new_tab() {
         vec![rp_text::Selection::caret(20)],
     );
     let old = text(&mut e);
+    let first = e.app().ws.active_id().unwrap();
     run(&mut e, Cmd::ReadJwt);
     let json: serde_json::Value = serde_json::from_str(&text(&mut e)).unwrap();
     assert_eq!(json["payload"]["sub"], "a");
@@ -56,7 +57,6 @@ fn jwt_opens_in_a_new_tab() {
     assert!(e.app().toasts.0[0].text.contains("2025-12-24T14:51:59Z"));
     run(&mut e, Cmd::ReadJwt);
     assert_eq!(e.app().ws.docs.len(), 2, "JWT olmayan metin sekme açmaz");
-    let first = *e.app().ws.docs.keys().min().unwrap();
     let s = e.app().ws.docs[&first].buffer.snapshot();
     assert_eq!(s.read(0..s.len()), old.as_bytes());
 }
