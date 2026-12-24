@@ -6,6 +6,7 @@ use crate::terminal::{Plan, Terminal};
 use egui::{Event, Key, Modifiers};
 use std::fs;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 const NONE: Modifiers = Modifiers::NONE;
 
@@ -40,10 +41,18 @@ fn terminal_runs_inside_the_window() {
     e.type_text("echo wai''ting; sleep 60");
     e.keys(NONE, Key::Enter);
     e.until("bekleme", |a| text(a).contains("waiting"));
-    e.keys(Modifiers::CTRL, Key::C);
-    e.type_text("echo sto''pped");
-    e.keys(NONE, Key::Enter);
-    e.until("durma", |a| text(a).contains("stopped"));
+    // Kabuk yazıyı basmış ama `sleep`i henüz öne almamış olabilir; o anda gelen sinyal boşa gider.
+    let end = Instant::now() + Duration::from_secs(10);
+    while !text(e.app()).contains("stopped") {
+        assert!(Instant::now() < end, "durma: {}", text(e.app()));
+        e.keys(Modifiers::CTRL, Key::C);
+        e.type_text("echo sto''pped");
+        e.keys(NONE, Key::Enter);
+        for _ in 0..50 {
+            std::thread::sleep(Duration::from_millis(10));
+            e.h.step();
+        }
+    }
     e.type_text("exit");
     e.keys(NONE, Key::Enter);
     e.until("kapanma", |a| a.terminals.list.is_empty());
