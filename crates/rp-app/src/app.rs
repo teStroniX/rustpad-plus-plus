@@ -558,6 +558,7 @@ impl App {
             Msg::Filtered(r) => self.on_filtered(r),
             Msg::Table(m) => self.on_table(m),
             Msg::Tree(m) => self.on_tree(m),
+            Msg::Http(m) => self.on_http(m),
             Msg::Git(m) => self.on_git(m),
             Msg::Scm(m) => self.on_scm(m),
             Msg::Update(m) => self.on_update(m),

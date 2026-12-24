@@ -64,6 +64,8 @@ const SKIPPED: &[&str] = &[
     "Plain Text",
     "Highlight non-printables",
     "Command Help",
+    // Yerine istek dosyalarını da tanıyan kendi tanımımız kullanılır.
+    "HTTP Request and Response",
     "Separated Values",
     "camlp4",
     "dir",
@@ -159,6 +161,7 @@ fn line_comment(name: &str) -> Option<&'static str> {
         | "Git Rebase Todo"
         | "Gnuplot"
         | "GraphQL"
+        | "HTTP"
         | "JQ"
         | "Java Properties"
         | "Julia"
@@ -234,6 +237,7 @@ fn extension_override(ext: &str) -> Option<&'static str> {
         "psm1" | "psd1" | "ps1" => "PowerShell",
         "vb" | "vbs" | "bas" | "vba" => "Visual Basic",
         "csv" => "CSV",
+        "rest" => "HTTP",
         "hlsl" | "fx" | "cu" | "cuh" | "ino" | "ixx" | "cppm" | "tpp" => "C++",
         "mdx" => "Markdown",
         "eyaml" | "clang-format" | "clang-tidy" => "YAML",

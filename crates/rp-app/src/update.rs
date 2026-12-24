@@ -1,7 +1,7 @@
 //! Uygulama güncellemesi: yeni sürümü GitHub'dan öğrenir, onayla indirip kurar.
 //!
-//! İnternete yalnızca buradan, sistemin `curl` programıyla çıkılır; uygulama sürümünden ve
-//! kullanıcıdan hiçbir bilgi gönderilmez. İnen dosya, yayında bildirilen SHA-256 özetiyle
+//! Uygulama kendiliğinden internete yalnızca buradan, sistemin `curl` programıyla çıkar; uygulama
+//! sürümünden ve kullanıcıdan hiçbir bilgi gönderilmez. İnen dosya, yayında bildirilen SHA-256 özetiyle
 //! doğrulanmadan yerine konmaz. Windows dışında yalnızca haber verilir.
 use crate::app::App;
 use crate::i18n::T;
@@ -230,27 +230,13 @@ fn plain(notes: &str) -> String {
 
 #[cfg_attr(test, expect(dead_code))]
 fn curl() -> Command {
-    // PATH'te öne geçen başka bir program çalışmasın.
-    #[cfg(windows)]
-    let program = std::env::var_os("SystemRoot").map_or("curl.exe".into(), |r| {
-        PathBuf::from(r).join("System32").join("curl.exe")
-    });
-    #[cfg(not(windows))]
-    let program = PathBuf::from("curl");
-    let mut c = Command::new(program);
-    // `-q`: kullanıcının curl ayarları güvenlik seçeneklerini değiştirmesin.
-    c.args(["-q", "-sS", "--fail", "--location"]);
+    let mut c = crate::platform::curl();
+    c.args(["-sS", "--fail", "--location"]);
     c.args(["--proto", "=https", "--proto-redir", "=https"]);
     c.args(["--connect-timeout", "15", "--user-agent", "rustpad-plus-plus"]);
     c.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        c.creation_flags(CREATE_NO_WINDOW);
-    }
     c
 }
 

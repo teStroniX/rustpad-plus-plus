@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- HTTP client: build requests in a form or as text in a `.http` file, send them and see the answer
+- Test answers: status, time, headers, text and JSON fields; run all requests of a file in order
+- Use a value from one answer in the next requests; environments, cookies and copy as cURL
 - Encode and convert the selected text: Base64, URL encoding, Unix time and dates, SHA-256
 - Show the contents of a JWT in a new tab
 - Insert a random GUID at every cursor

@@ -20,6 +20,7 @@ mod fsutil;
 mod fuzzy;
 mod git;
 mod history;
+mod http;
 mod i18n;
 mod icon;
 mod input;

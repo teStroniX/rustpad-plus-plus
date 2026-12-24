@@ -30,6 +30,9 @@ const INLINE_OP: usize = 1024 * 1024;
 impl App {
     pub fn run(&mut self, cmd: Cmd, ctx: &Context, frame: &Frame) {
         self.backup.touch();
+        if self.run_in_response(cmd, ctx) {
+            return;
+        }
         if self.preview_mode() == Mode::Preview {
             if self.run_in_preview(cmd) {
                 return;
@@ -219,7 +222,10 @@ impl App {
                 let on = ctx.input(|i| i.viewport().fullscreen).unwrap_or(false);
                 ctx.send_viewport_cmd(ViewportCommand::Fullscreen(!on));
             }
+            Cmd::Run if self.is_http() => self.run_http(false),
             Cmd::Run => self.run_file(frame),
+            Cmd::NewHttp => self.new_http(),
+            Cmd::HttpRunAll => self.run_http(true),
             Cmd::Terminal => self.toggle_terminal(),
             Cmd::NewTerminal => {
                 let dir = self.terminal_dir();
@@ -523,6 +529,7 @@ impl App {
             Cmd::Edit(Command::Undo) => d.buffer.can_undo() && !self.is_read_only(),
             Cmd::Edit(Command::Redo) => d.buffer.can_redo() && !self.is_read_only(),
             Cmd::Run => !d.loading,
+            Cmd::HttpRunAll => self.is_http() && !d.loading,
             Cmd::Paste
             | Cmd::Op(_)
             | Cmd::Eol(_)

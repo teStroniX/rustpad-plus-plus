@@ -41,6 +41,7 @@ pub enum Msg {
     Words(crate::complete::Words),
     Table(crate::ui::table::TableMsg),
     Tree(crate::ui::json_tree::TreeMsg),
+    Http(crate::http::client::HttpMsg),
     Git(crate::git::GitMsg),
     Scm(crate::scm::ScmMsg),
     Update(crate::update::UpdateMsg),

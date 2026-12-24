@@ -354,6 +354,7 @@ mod list {
         ),
         plain("Git", ".gitignore .gitattributes .diff .patch"),
         plain("JSON", ".json .jsonc .json5"),
+        plain("HTTP", ".http .rest"),
         plain("XML", ".xml .xsd .xsl"),
         plain("YAML", ".yaml .yml"),
         plain("SQL", ".sql"),

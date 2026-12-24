@@ -8,6 +8,7 @@ fn custom_dump_is_current() {
     for source in [
         include_str!("../assets/PowerShell.sublime-syntax"),
         include_str!("../assets/VisualBasic.sublime-syntax"),
+        include_str!("../assets/Http.sublime-syntax"),
     ] {
         builder.add(SyntaxDefinition::load_from_str(source, true, None).unwrap());
     }
@@ -162,6 +163,8 @@ fn detection_table() {
         ("a.html.twig", "", "HTML (Twig)"),
         ("a.css", "", "CSS"),
         ("a.csv", "", "CSV"),
+        ("a.http", "", "HTTP"),
+        ("a.rest", "", "HTTP"),
         ("a.diff", "", "Diff"),
         ("a.lua", "", "Lua"),
         ("a.go", "", "Go"),

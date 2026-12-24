@@ -62,7 +62,7 @@ $registered = "$RegistryRoot\RegisteredApplications"
 # Varsayılan yapılan türler; uygulamadaki liste (filetypes.rs) ile aynı.
 $types = -split @'
 .txt .log .md .markdown .tsv .ini .cfg .conf .config .properties .env .editorconfig .gitignore .gitattributes
-.json .jsonc .json5 .xml .xsd .xsl .yaml .yml .toml .sql .css .scss .less .js .mjs .cjs .jsx .ts .tsx .vue .svelte
+.json .jsonc .json5 .http .rest .xml .xsd .xsl .yaml .yml .toml .sql .css .scss .less .js .mjs .cjs .jsx .ts .tsx .vue .svelte
 .rs .go .c .h .cpp .cc .cxx .hpp .cs .csproj .vb .java .kt .kts .gradle .swift .dart .rb .php .pl .pm .lua .r .jl
 .sh .bash .zsh .fish .ps1 .psm1 .psd1 .diff .patch .tex .srt .proto .graphql .tf .cmake .mk .age
 '@

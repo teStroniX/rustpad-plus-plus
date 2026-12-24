@@ -47,6 +47,7 @@ pub enum Kind {
     Markdown,
     Table,
     Tree,
+    Http,
 }
 
 /// Bir sekmenin önizlemesi.
@@ -64,11 +65,12 @@ pub struct Preview {
     code: HashMap<(String, String), Vec<Vec<Span>>>,
     offset: f32,
     /// Editörün izlenen üst konumu.
-    pub(super) followed: Option<usize>,
+    pub(crate) followed: Option<usize>,
     /// Editör önizlemenin isteğiyle kayıyor; önizleme onu izlemesin.
     pub(super) quiet: bool,
     pub table: super::table::Table,
     pub tree: super::json_tree::JsonTree,
+    pub http: crate::http::client::Client,
     jump: Option<Jump>,
 }
 
@@ -529,7 +531,7 @@ fn link_at(runs: &Inline, index: usize) -> Option<Rc<str>> {
 }
 
 /// Kod bloğunun satır satır renkleri.
-fn colors(lang: &str, text: &str) -> Vec<Vec<Span>> {
+pub(super) fn colors(lang: &str, text: &str) -> Vec<Vec<Span>> {
     if lang.is_empty() {
         return vec![];
     }
@@ -554,6 +556,7 @@ impl App {
         let kind = match d.hl.language().name {
             "Markdown" => Kind::Markdown,
             "JSON" => Kind::Tree,
+            "HTTP" => Kind::Http,
             "CSV" | "TSV" | "CSV (Semicolon)" | "CSV (Pipe)" => Kind::Table,
             _ => return None,
         };
@@ -610,6 +613,7 @@ impl App {
             Kind::Markdown => (T::PreviewOnly, Tool::Eye),
             Kind::Table => (T::TableOnly, Tool::Table),
             Kind::Tree => (T::TreeOnly, Tool::Tree),
+            Kind::Http => (T::HttpOnly, Tool::Send),
         };
         let p = theme::of(ui);
         let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), BAR), Sense::hover());
@@ -705,6 +709,9 @@ impl App {
         }
         if kind == Some(Kind::Tree) {
             return self.json_tree(ui, pane, size, alone, follow);
+        }
+        if kind == Some(Kind::Http) {
+            return self.http_view(ui, pane, follow);
         }
         let s = doc.buffer.snapshot();
         let view = &mut tab.preview;

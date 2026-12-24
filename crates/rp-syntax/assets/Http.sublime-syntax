@@ -1,0 +1,112 @@
+%YAML 1.2
+---
+name: HTTP
+file_extensions: [http]
+scope: source.http
+variables:
+  token: "[!#$%&'*+.^_`|~0-9A-Za-z-]+"
+contexts:
+  main:
+    - include: separator
+    - match: '^\s*(?:#|//)'
+      scope: punctuation.definition.comment.http
+      push: comment
+    - match: '^\s*(@)([^\s=]+)\s*(=)'
+      captures:
+        1: keyword.other.http
+        2: variable.other.http
+        3: keyword.operator.http
+      push: value
+    - match: '^\s*< \{%'
+      scope: comment.block.http
+      push: script
+    - match: '^\s*([A-Za-z][A-Za-z-]*)(?=\s+\S)'
+      captures:
+        1: keyword.control.http
+      set: [headers, url]
+    - match: '^\s*(?=\S)'
+      set: [headers, url]
+
+  separator:
+    - match: '^(###+)\s*(.*)$'
+      captures:
+        1: punctuation.definition.heading.http
+        2: entity.name.section.http
+      set: main
+
+  variable:
+    - match: '(\{\{)([^{}\n]*)(\}\})'
+      captures:
+        1: punctuation.section.interpolation.begin.http
+        2: variable.other.http
+        3: punctuation.section.interpolation.end.http
+
+  comment:
+    - meta_scope: comment.line.http
+    - match: '(@)(test|set|name|timeout|insecure|no-redirect)\b'
+      scope: keyword.other.http
+    - match: '$'
+      pop: true
+
+  script:
+    - meta_scope: comment.block.http
+    - match: '%\}'
+      pop: true
+
+  value:
+    - meta_content_scope: string.unquoted.http
+    - include: variable
+    - match: '$'
+      pop: true
+
+  url:
+    - meta_content_scope: string.unquoted.url.http
+    - match: '\s(HTTP/[\d.]+)\s*$'
+      captures:
+        1: constant.language.http
+    - include: variable
+    - match: '\n'
+      pop: true
+
+  headers:
+    - match: '^(?=###)'
+      set: main
+    - match: '^\s*$'
+      set: body
+    - match: '^\s+(?=[?&])'
+      push: url
+    - match: '^\s*(?:#|//)'
+      scope: punctuation.definition.comment.http
+      push: comment
+    - match: '^({{token}})(:)'
+      captures:
+        1: entity.name.tag.http
+        2: punctuation.separator.http
+      push: value
+
+  body:
+    - match: '^(?=###)'
+      set: main
+    - match: '^(<@?) (.*)$'
+      captures:
+        1: keyword.operator.http
+        2: string.unquoted.http
+    - match: '^>>?!? \{%'
+      scope: comment.block.http
+      push: script
+    - include: variable
+    - match: '"'
+      scope: punctuation.definition.string.begin.http
+      push: string
+    - match: '(?<![\w.-])-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?(?![\w.-])'
+      scope: constant.numeric.http
+    - match: '\b(?:true|false|null)\b'
+      scope: constant.language.http
+
+  string:
+    - meta_scope: string.quoted.double.http
+    - match: '\\.'
+      scope: constant.character.escape.http
+    - include: variable
+    - match: '"|$'
+      pop: true

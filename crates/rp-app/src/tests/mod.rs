@@ -6,6 +6,7 @@ mod files;
 mod follow;
 mod git;
 mod history;
+mod http;
 mod json_tree;
 mod jump;
 mod last;

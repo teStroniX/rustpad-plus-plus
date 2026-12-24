@@ -35,6 +35,9 @@ pub enum Cmd {
     Op(Op),
     /// Seçili belirtecin içeriğini yeni sekmede açar.
     ReadJwt,
+    /// İstek dosyası açar.
+    NewHttp,
+    HttpRunAll,
     Find,
     Replace,
     FindNext,
@@ -637,6 +640,8 @@ pub static COMMANDS: &[Def] = &[
     //
     def(X, Cmd::Run, T::Run, &[key(Key::F5)]),
     def(X, Cmd::RunCommands, T::RunCommands, &[]),
+    def(X, Cmd::NewHttp, T::HttpNew, &[]).sub(T::SubHttp),
+    def(X, Cmd::HttpRunAll, T::HttpRunAll, &[]).sub(T::SubHttp),
     def(X, Cmd::Terminal, T::OpenTerminal, &[shift(key(Key::F5))]).sep(),
     def(X, Cmd::NewTerminal, T::NewTerminal, &[shift(ctrl(Key::F5))]),
     def(X, Cmd::TerminalWindow, T::TerminalWindow, &[]),

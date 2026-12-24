@@ -42,6 +42,7 @@ pub enum Tool {
     Eye,
     Table,
     Tree,
+    Send,
     /// Üst üste iki sayfa.
     Files,
     Star,
@@ -403,6 +404,11 @@ pub fn paint(ui: &Ui, tool: Tool, center: Pos2, size: f32, color: Color32) {
             line(&[(2.0, 2.5), (9.0, 2.5)]);
             line(&[(9.0, 7.0), (14.0, 7.0)]);
             line(&[(9.0, 12.5), (14.0, 12.5)]);
+        }
+        Tool::Send => {
+            let plane = [(1.8, 7.2), (14.2, 1.8), (9.4, 14.2), (7.2, 9.0), (1.8, 7.2)];
+            slant(&plane);
+            slant(&[(7.2, 9.0), (14.2, 1.8)]);
         }
         Tool::Table => {
             frame(1.5, 2.5, 14.5, 13.5);

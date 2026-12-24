@@ -157,6 +157,15 @@ fn guid(mut b: [u8; 16]) -> String {
     out
 }
 
+pub fn base64_encode(data: &[u8]) -> String {
+    STANDARD.encode(data)
+}
+
+/// Yeni rastgele GUID; sistem rastgele sayı veremezse `None`.
+pub fn new_guid() -> Option<String> {
+    random().ok().map(guid)
+}
+
 const DAY: i64 = 86_400;
 
 /// Unix saniyesinin UTC tarihi; 0000-9999 yılları dışında `None`.

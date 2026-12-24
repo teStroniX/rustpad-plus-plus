@@ -247,6 +247,43 @@ Open a JSON file and choose the tree with the same buttons or with Ctrl+Shift+M:
 - Double-click a value to go to it in the text. Open branches stay open while you edit.
 - Comments, trailing commas and files with one JSON value per line are accepted. If there is an error, its line is shown and the tree is drawn up to that point.
 
+### HTTP client
+
+![Four requests with their results, and the tests of the selected one](docs/images/http.png)
+
+Send HTTP requests and test the answers without leaving the editor. Choose **Tools > HTTP client > New HTTP request**, or open a `.http` or `.rest` file and choose the request view with the same buttons or with Ctrl+Shift+M.
+
+- **A form for each request**: method, URL, query parameters, authorization, headers and body. Ctrl+Enter sends it.
+- **Requests are plain text.** The form edits the `.http` file, so requests can be kept in Git, compared and shared. In the text, F5 sends the request at the caret.
+- **The answer** shows the status, time, size, headers and the body, with JSON laid out and coloured. Copy it or open it in a new tab.
+- **Tests** check the status, the time, a header, the text or a JSON field of the answer.
+- **Run all requests** of a file in order and see which ones passed. It starts without the cookies and values of earlier runs.
+- **Use an answer in the next request**: save a field such as a token as a variable. Cookies are kept too. Both stay in memory and are gone when the tab closes.
+- **Environments** such as `dev` and `test` are read from `http-client.env.json` next to the file. Keep secrets in `http-client.private.env.json` and leave that file out of Git.
+- **Copy as cURL** to use the request in a terminal.
+
+```http
+@host = https://example.com
+
+### Sign in
+# @test status == 200
+# @set token = body.token
+POST {{host}}/login
+Content-Type: application/json
+
+{"user": "ada", "password": "{{password}}"}
+
+### List orders
+# @test time < 500
+# @test header Content-Type contains json
+# @test body.items.length > 0
+# @test body.items[0].id exists
+GET {{host}}/orders?page=1
+Authorization: Bearer {{token}}
+```
+
+Tests compare with `==`, `!=`, `<`, `<=`, `>`, `>=`, `contains`, `matches` (a regular expression) and `exists`. `{{$guid}}`, `{{$timestamp}}`, `{{$isoTimestamp}}` and `{{$randomInt 1 100}}` give a new value each time. A line such as `< ./file.json` in the body sends the contents of a file, and `# @no-redirect`, `# @insecure` and `# @timeout 10` set the options of a request.
+
 ### Safety of your work
 
 - Your session is restored at the next start: open files, cursor positions and unsaved text.
@@ -307,7 +344,7 @@ Open a JSON file and choose the tree with the same buttons or with Ctrl+Shift+M:
 
 ![The update window with the notes of the new version](docs/images/update.png)
 
-- Once a day, Rustpad++ asks GitHub whether there is a new version, and shows it in the status bar. This is the only time the program itself connects to the internet, and it sends nothing about you or your files. Turn it off under Settings > General.
+- Once a day, Rustpad++ asks GitHub whether there is a new version, and shows it in the status bar. Apart from the Git commands and HTTP requests you start yourself, this is the only time the program connects to the internet, and it sends nothing about you or your files. Turn it off under Settings > General.
 - On Windows, one click downloads and installs the new version. The download is checked against the SHA-256 checksum published with the release. Your open files and unsaved text come back after the restart.
 - On Linux and macOS, the button opens the release page.
 - Tools > Check for updates asks right away.
@@ -331,7 +368,7 @@ On macOS, use ⌘ instead of Ctrl and ⌥ instead of Alt. These differ: replace 
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Ctrl+P | Go to a file of the folder |
 | Ctrl+Shift+O | Recent files |
-| Ctrl+Shift+M | Markdown preview, CSV table or JSON tree |
+| Ctrl+Shift+M | Markdown preview, CSV table, JSON tree or HTTP request |
 | **Panels** | |
 | Ctrl+Shift+E / Ctrl+Shift+K / Ctrl+Shift+B | Folder tree / quick access / open tabs in the sidebar |
 | F8 | Go to the other half of the split view |
@@ -385,6 +422,7 @@ Settings and backups are stored in `%APPDATA%\Rustpad++` on Windows, `~/.config/
 - After sorting a very large document, bookmarks reach their places with a short delay (about 1 s for 100 MB).
 - Comparison does not count line ending types (CRLF/LF) as differences and turns word wrap off. Differences inside lines longer than 4 KB are not marked. In changed blocks longer than about 4000 lines, lines are paired in order rather than by similarity.
 - The CSV table and the JSON tree are for reading; editing is done in the text. JSON files over 1 GB are not shown as a tree.
+- The HTTP client does not run scripts written for other programs, and does not support WebSocket, gRPC or client certificates. It shows the first 50 MB of an answer. It needs `curl`, which Windows and macOS include.
 - Macros are kept until the program closes. Mouse actions are not recorded.
 - The Git panel does not clone repositories, force a push or add part of a file to a commit; use the terminal for these. Git 2.26 or later is needed.
 - Git marks are not shown for documents over 64 MB, and the author of a line for documents over 4 MB.

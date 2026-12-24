@@ -28,7 +28,7 @@ mod text;
 #[cfg(test)]
 mod tests;
 
-pub use encode::{base64_decode, utc_date};
+pub use encode::{base64_decode, base64_encode, new_guid, utc_date};
 pub use format::{FormatOptions, KeywordCase, Syntax, SyntaxError};
 use rp_text::{Edit, Eol, Selection, Snapshot};
 

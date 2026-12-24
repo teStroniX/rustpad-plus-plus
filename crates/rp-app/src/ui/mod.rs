@@ -7,6 +7,7 @@ mod filter_bar;
 mod find_bar;
 mod git_peek;
 mod history_panel;
+pub(crate) mod http_view;
 pub(crate) mod json_tree;
 pub(crate) mod keys_page;
 mod menu;

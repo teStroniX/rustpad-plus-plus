@@ -15,6 +15,27 @@ pub fn home() -> PathBuf {
     home.map_or_else(|| root.into(), PathBuf::from)
 }
 
+/// Sistemin `curl` programı; uygulama ağa yalnızca onunla çıkar.
+pub fn curl() -> Command {
+    // PATH'te öne geçen başka bir program çalışmasın.
+    #[cfg(windows)]
+    let program = std::env::var_os("SystemRoot").map_or("curl.exe".into(), |r| {
+        PathBuf::from(r).join("System32").join("curl.exe")
+    });
+    #[cfg(not(windows))]
+    let program = PathBuf::from("curl");
+    let mut c = Command::new(program);
+    // Kullanıcının curl ayarları güvenlik seçeneklerini değiştirmesin.
+    c.arg("-q");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        c.creation_flags(CREATE_NO_WINDOW);
+    }
+    c
+}
+
 /// Programların arandığı `PATH`.
 #[cfg(windows)]
 pub fn search_path() -> OsString {
