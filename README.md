@@ -41,6 +41,8 @@ The script also asks whether Rustpad++ should be the **default app** for text an
 
 The same files are also available as the NuGet package `RustpadPlusPlus` in [Packages](https://github.com/teStroniX/rustpad-plus-plus/pkgs/nuget/RustpadPlusPlus). GitHub asks for an account and a token with the `read:packages` permission to download NuGet packages.
 
+Later versions can be installed from inside the program: see [Updates](#updates).
+
 ### Linux
 
 Extract the archive and run the script in it. It installs the program to `~/.local/bin` and adds Rustpad++ to the application menu, for your user only. It also asks whether Rustpad++ should be the default app for text and code files (`--default` and `--no-default` answer in advance). Run the script of a new version to update; `--uninstall` removes everything except your settings and backups.
@@ -92,6 +94,15 @@ To make it the default app for a file type, select a file in Finder, choose File
 - Tab accepts the suggestion, ↑ and ↓ choose another one, and Esc closes the list.
 - Ctrl+Space opens the list anywhere, also in plain text. The automatic list can be turned off in the settings.
 
+### Snippets
+
+![A SELECT query made from the letters sel, with the first field selected](docs/images/snippets.png)
+
+- Type a short name such as `sel` in a SQL file and press Tab: it becomes a ready-made `SELECT` query. Tab goes to the next field to fill in, Shift+Tab goes back, and Esc ends it.
+- Fields that repeat, such as the counter of a `for` loop, are typed together.
+- There are ready-made snippets for SQL, C#, JavaScript, TypeScript, Python, Rust, Go, Java, PowerShell, Bash, HTML, CSS and Markdown. Edit > Insert snippet lists the ones for the current language.
+- Add your own under Settings > Snippets, for one language or for all. To start from existing text, select it and choose Edit > Edit snippets. Your snippet replaces a ready-made one with the same name.
+
 ### Macros
 
 ![A macro that has changed three lines, and the list for repeating it](docs/images/macro.png)
@@ -117,6 +128,14 @@ Press Ctrl+Shift+G, or click the branch name in the status bar, to work with the
 - **Conflicts** are listed separately. Fix the file in the editor and mark it as resolved, take one side from its context menu, or abort the whole operation.
 - Discard the changes in a file, stash and restore changes, undo the last commit that you have not pushed, or create a repository.
 - Your own Git runs the commands, so your sign-in, SSH keys, hooks and settings apply. Errors are shown in the panel as Git reports them.
+
+### Git history
+
+![The history of a repository, with an old version of a file next to the next one](docs/images/history.png)
+
+- The History tab of the Git panel lists the commits. Click one to see its files, and click a file to see what the commit changed, side by side.
+- Choose "History of this file" from the context menu of the text to follow a single file, also through renames. Click a version to compare it with the file as it is today.
+- The end of the current line shows who last changed it, when and in which commit. Its context menu opens that commit. This can be turned off in the settings.
 
 ### Git changes in the text
 
@@ -279,6 +298,15 @@ Open a JSON file and choose the tree with the same buttons or with Ctrl+Shift+M:
 - **File types:** choose which types open with Rustpad++ when you double-click them. A type you turn off returns to its previous app. For types that already have an app chosen in Windows, the page opens the Windows window for choosing another one (Windows; on Linux, all text and code types are set together).
 - Every shortcut can be changed.
 
+### Updates
+
+![The update window with the notes of the new version](docs/images/update.png)
+
+- Once a day, Rustpad++ asks GitHub whether there is a new version, and shows it in the status bar. This is the only time the program itself connects to the internet, and it sends nothing about you or your files. Turn it off under Settings > General.
+- On Windows, one click downloads and installs the new version. The download is checked against the SHA-256 checksum published with the release. Your open files and unsaved text come back after the restart.
+- On Linux and macOS, the button opens the release page.
+- Tools > Check for updates asks right away.
+
 ## Shortcuts
 
 These are the defaults; change them in Settings > Shortcuts. The command palette lists the rest.
@@ -353,8 +381,10 @@ Settings and backups are stored in `%APPDATA%\Rustpad++` on Windows, `~/.config/
 - Comparison does not count line ending types (CRLF/LF) as differences and turns word wrap off. Differences inside lines longer than 4 KB are not marked. In changed blocks longer than about 4000 lines, lines are paired in order rather than by similarity.
 - The CSV table and the JSON tree are for reading; editing is done in the text. JSON files over 1 GB are not shown as a tree.
 - Macros are kept until the program closes. Mouse actions are not recorded.
-- The Git panel does not clone repositories, show the history, force a push or add part of a file to a commit; use the terminal for these. Git 2.26 or later is needed.
-- Git marks are not shown for documents over 64 MB.
+- The Git panel does not clone repositories, force a push or add part of a file to a commit; use the terminal for these. Git 2.26 or later is needed.
+- Git marks are not shown for documents over 64 MB, and the author of a line for documents over 4 MB.
+- Snippets are not expanded while a macro is recorded.
+- An update does not change the "Open with" menu entries; run the install script of the new version if its notes ask for it.
 - Find in folder lists the first 50,000 matches. Files with encodings that cannot be written back exactly are not changed by a replace. A replace that touches more than 256 MB of files that are not open, or one such file over 64 MB, cannot be undone.
 - The outline is made for documents up to 8 MB, in the languages whose definitions mark functions and types.
 - There are no plugins, printing or right-to-left text.

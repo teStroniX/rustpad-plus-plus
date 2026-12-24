@@ -12,6 +12,10 @@
 - Compare a file with the last commit
 - Git panel in the sidebar: stage, commit, push, pull and fetch, switch and create branches, stash, and resolve conflicts
 - The status bar shows the current Git branch
+- Git history: the commits of the repository or of one file; compare any version side by side
+- The end of the current line shows who last changed it and in which commit
+- Snippets: type a short name and press Tab to insert a template; ready-made ones for 13 languages, and your own
+- Updates: tells you about a new version, and installs it on Windows when you approve; the daily check can be turned off
 - Fixed: a file that Git or another program deletes and writes again at once could be reported as deleted
 - Fixed: Git marks could stay outdated if the text changed at the moment of a commit
 
