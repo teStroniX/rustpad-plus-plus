@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 - HTTP client: build requests in a form or as text in a `.http` file, send them and see the answer
 - Test answers: status, time, headers, text and JSON fields; run all requests of a file in order
